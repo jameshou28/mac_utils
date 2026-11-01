@@ -94,11 +94,6 @@ func duration(_ t: TimeInterval) -> String {
     return "\(m)m"
 }
 
-/// Usage thresholds (percent) that fire a one-time alert per reset window.
-let thresholds: [Double] = [80, 95]
-func crossed(_ pct: Double, alreadyFired: Set<Double>) -> Double? {
-    thresholds.filter { pct >= $0 && !alreadyFired.contains($0) }.max()
-}
 
 // MARK: - Process → terminal app
 
@@ -123,7 +118,6 @@ func hostApp(_ pid: pid_t) -> NSRunningApplication? {
 final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotificationCenterDelegate {
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     var lastStatus: [String: String] = [:]
-    var firedThresholds: [String: Set<Double>] = [:]  // key: account + reset time
     var sessions: [Session] = []
     var usage: [Usage] = []
     var tick = 0
@@ -145,11 +139,15 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         item.menu = menu
         let center = UNUserNotificationCenter.current()
         center.delegate = self
+        item.button?.title = "✳"
+        // Start polling only once permission is known, so launch-time alerts use real notifications.
         center.requestAuthorization(options: [.alert, .sound]) { ok, _ in
-            DispatchQueue.main.async { self.notificationsAllowed = ok }
+            DispatchQueue.main.async {
+                self.notificationsAllowed = ok
+                self.refresh()
+                Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { _ in self.refresh() }
+            }
         }
-        refresh()
-        Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { _ in self.refresh() }
     }
 
     func refresh() {
@@ -158,7 +156,6 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         usage = readUsage()
         for (s, e) in events(previous: lastStatus, current: sessions) { notify(s, e) }
         lastStatus = Dictionary(sessions.map { ($0.id, $0.status) }, uniquingKeysWith: { a, _ in a })
-        checkThresholds()
         updateTitle()
     }
 
@@ -273,19 +270,6 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         }
     }
 
-    func checkThresholds() {
-        for u in usage {
-            for (label, l) in [("5-hour", u.fiveHour), ("Weekly", u.weekly)] {
-                guard let l else { continue }
-                let key = "\(u.account)|\(label)|\(Int(l.resetsAt.timeIntervalSince1970))"
-                guard let t = crossed(l.pct, alreadyFired: firedThresholds[key] ?? []) else { continue }
-                firedThresholds[key, default: []].formUnion(thresholds.filter { $0 <= t })
-                post(title: "Claude \(label) limit: \(Int(l.pct))% used",
-                     body: "Resets in \(duration(l.resetsAt.timeIntervalSinceNow)).", pid: 0)
-            }
-        }
-    }
-
     func post(title: String, body: String, pid: pid_t) {
         NSLog("%@", "notify: \(title) — \(body) [system notifications: \(notificationsAllowed)]")
         guard notificationsAllowed else {
@@ -330,7 +314,6 @@ func selftest() {
     assert(ev.map { $0.0.id } == ["a", "b"], "\(ev.map { $0.0.id })")
     assert(ev[0].1 == .done && ev[1].1 == .needsInput("dialog open"))
     assert(duration(59) == "0m" && duration(3 * 3600 + 20 * 60) == "3h 20m" && duration(2 * 86400 + 4 * 3600) == "2d 4h")
-    assert(crossed(85, alreadyFired: []) == 80 && crossed(97, alreadyFired: [80]) == 95 && crossed(85, alreadyFired: [80]) == nil)
     let past = limit(["used_percentage": 50.0, "resets_at": 1.0], now: Date())
     assert(past?.pct == 0)
     // render the real title + menu against live data
