@@ -2,10 +2,21 @@
 
 Menu bar app that shows your Claude usage limits and pings you when a Claude Code session is done or needs you.
 
+The menu bar always shows a ✳ star. Its color is the most urgent session state:
+
+| Star | Meaning |
+|------|---------|
+| 🔴 red | a session is waiting on you (permission prompt or dialog) |
+| 🔵 blue | a session is working |
+| 🟠 dark orange | all sessions are idle, ready for your next prompt |
+
+Next to the star:
+- **Count**: how many sessions are working or waiting. It's hidden when all are idle.
+- **%**: share of your 5-hour limit used. It turns yellow at 60% and red at 80%.
+
 ```
-✳  3%      all sessions idle, 3% of 5-hour limit used
-◐ 2  41%   2 sessions working (spins like Claude Code's title icon)
-● 1  82%   a session is waiting on you (permission/dialog); usage turns red at 80%
+✳  3%      idle, 3% of 5-hour limit used
+✳ 2  41%   2 sessions working or waiting
 ```
 
 Click it for 5-hour + weekly bars with reset times, and a list of live sessions. Click a session to jump to its terminal.
