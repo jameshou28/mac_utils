@@ -5,8 +5,7 @@ import UserNotifications
 // MARK: - Data sources
 // Claude Code keeps one JSON per live session in <config>/sessions/<pid>.json with
 // status "busy" | "idle" | "waiting" (+ waitingFor) — the same state behind its ✳/◐ title icon.
-// Usage comes from <config>/usage/latest.json, written by the statusline from the
-// rate_limits Claude Code gets back from your account on every request.
+// Usage comes from the official CLIs (see Accounts.swift).
 
 let home = FileManager.default.homeDirectoryForCurrentUser
 // MENUBARAI_DIRS=/a:/b overrides the config dirs (used for testing).
@@ -53,91 +52,6 @@ func readSessions() -> [Session] {
         }
     }
     return out.sorted { $0.name < $1.name }
-}
-
-func limit(_ label: String, pct: Double?, resets: Double?, now: Date) -> Limit? {
-    guard let pct, let resets else { return nil }
-    let at = Date(timeIntervalSince1970: resets)
-    // ponytail: data only refreshes while a session runs; a passed reset means 0% used
-    return Limit(label: label, pct: at <= now ? 0 : pct, resetsAt: at)
-}
-
-func readUsage(now: Date = Date()) -> [Usage] {
-    let claude: [Usage] = accounts.compactMap { acct in
-        guard let j = json(acct.dir.appendingPathComponent("usage/latest.json")),
-              let rl = j["rate_limits"] as? [String: Any] else { return nil }
-        let five = rl["five_hour"] as? [String: Any], week = rl["seven_day"] as? [String: Any]
-        return Usage(source: acct.name == "Personal" ? "Claude" : "Claude · \(acct.name)",
-                     limits: [limit("5-hour", pct: five?["used_percentage"] as? Double, resets: five?["resets_at"] as? Double, now: now),
-                              limit("Weekly", pct: week?["used_percentage"] as? Double, resets: week?["resets_at"] as? Double, now: now)].compactMap { $0 },
-                     updated: Date(timeIntervalSince1970: j["ts"] as? Double ?? 0))
-    }
-    return claude + [readCodexUsage(now: now)].compactMap { $0 }
-}
-
-// Codex logs its rate limits into ~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl ("token_count" events).
-let env = ProcessInfo.processInfo.environment
-let codexRoot: URL? = env["MENUBARAI_CODEX"].map { URL(fileURLWithPath: $0) }
-    ?? (env["MENUBARAI_DIRS"] == nil ? home.appendingPathComponent(".codex/sessions") : nil)
-
-struct CodexRaw { var limits: [(label: String, pct: Double, resets: Double)]; var updated: Date }
-var codexCache: (key: String, raw: CodexRaw?)?
-
-func windowLabel(_ minutes: Int) -> String {
-    switch minutes {
-    case 300: return "5-hour"
-    case 10080: return "Weekly"
-    case 43200: return "Monthly"
-    default: return minutes % 1440 == 0 ? "\(minutes / 1440)-day" : "\(minutes / 60)-hour"
-    }
-}
-
-func newestRollouts(_ root: URL, limit: Int) -> [URL] {
-    func desc(_ u: URL) -> [URL] {
-        ((try? FileManager.default.contentsOfDirectory(at: u, includingPropertiesForKeys: nil)) ?? [])
-            .sorted { $0.lastPathComponent > $1.lastPathComponent }
-    }
-    var out: [URL] = []
-    for y in desc(root) { for m in desc(y) { for d in desc(m) {
-        for f in desc(d) where f.pathExtension == "jsonl" { out.append(f); if out.count >= limit { return out } }
-    } } }
-    return out
-}
-
-/// Last rate_limits record in the tail of a rollout file (logs grow to MBs, so only the tail is read).
-func codexLimits(in file: URL) -> CodexRaw? {
-    guard let h = try? FileHandle(forReadingFrom: file) else { return nil }
-    defer { try? h.close() }
-    let size = (try? h.seekToEnd()) ?? 0
-    try? h.seek(toOffset: size > 262_144 ? size - 262_144 : 0)
-    guard let data = try? h.readToEnd(), let text = String(data: data, encoding: .utf8) else { return nil }
-    let iso = ISO8601DateFormatter()
-    iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    for line in text.split(separator: "\n").reversed() where line.contains("\"rate_limits\":{") {
-        guard let j = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
-              let rl = (j["payload"] as? [String: Any])?["rate_limits"] as? [String: Any] else { continue }
-        let limits = ["primary", "secondary"].compactMap { k -> (String, Double, Double)? in
-            guard let w = rl[k] as? [String: Any], let pct = w["used_percent"] as? Double,
-                  let mins = w["window_minutes"] as? Int, let r = w["resets_at"] as? Double else { return nil }
-            return (windowLabel(mins), pct, r)
-        }
-        guard !limits.isEmpty else { continue }
-        return CodexRaw(limits: limits.map { (label: $0.0, pct: $0.1, resets: $0.2) },
-                        updated: (j["timestamp"] as? String).flatMap { iso.date(from: $0) } ?? .distantPast)
-    }
-    return nil
-}
-
-func readCodexUsage(now: Date) -> Usage? {
-    guard let root = codexRoot else { return nil }
-    let files = newestRollouts(root, limit: 8)
-    guard let newest = files.first else { return nil }
-    let mtime = (try? newest.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-    let key = "\(newest.path)|\(mtime.timeIntervalSince1970)"
-    if codexCache?.key != key { codexCache = (key, files.lazy.compactMap(codexLimits).first) }
-    guard let raw = codexCache?.raw else { return nil }
-    return Usage(source: "Codex", limits: raw.limits.compactMap { limit($0.label, pct: $0.pct, resets: $0.resets, now: now) },
-                 updated: raw.updated)
 }
 
 // MARK: - Pure logic (covered by --selftest)
@@ -189,6 +103,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
     var usage: [Usage] = []
     var notificationsAllowed = false
     var settingsWindow: NSWindow?
+    var lastFetch = Date.distantPast
+    var fetching = false
 
     func applicationDidFinishLaunching(_ n: Notification) {
         let menu = NSMenu()
@@ -198,25 +114,47 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         center.delegate = self
         item.button?.title = "✳"
         // Settings changes (symbols, colors, % toggle) show up immediately.
+        var shownSources = Prefs.sources.filter(Prefs.shows)
         NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { _ in
             self.updateTitle()
+            // a provider was just turned on: fetch it now instead of waiting for the next 3-minute round
+            let now = Prefs.sources.filter(Prefs.shows)
+            if now != shownSources { shownSources = now; self.fetchUsage() }
         }
         // Start polling only once permission is known, so launch-time alerts use real notifications.
         center.requestAuthorization(options: [.alert, .sound]) { ok, _ in
             DispatchQueue.main.async {
                 self.notificationsAllowed = ok
                 self.refresh()
+                self.fetchUsage()
                 Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { _ in self.refresh() }
+                Timer.scheduledTimer(withTimeInterval: 180, repeats: true) { _ in self.fetchUsage() }
             }
         }
     }
 
     func refresh() {
         sessions = readSessions()
-        usage = readUsage()
         for (s, e) in events(previous: lastStatus, current: sessions) { notify(s, e) }
         lastStatus = Dictionary(sessions.map { ($0.id, $0.status) }, uniquingKeysWith: { a, _ in a })
         updateTitle()
+    }
+
+    /// Usage from `claude /usage` and the Codex app-server, off the main thread (each takes ~1s).
+    func fetchUsage() {
+        guard !fetching else { return }
+        fetching = true
+        DispatchQueue.global().async {
+            let fresh = [Prefs.shows("Claude") ? fetchClaudeUsage() : nil,
+                         Prefs.shows("Codex") ? fetchCodex()?.usage : nil].compactMap { $0 }
+            DispatchQueue.main.async {
+                self.fetching = false
+                self.lastFetch = Date()
+                // keep the last good numbers for a source that failed this round
+                self.usage = Prefs.sources.filter(Prefs.shows).compactMap { src in fresh.first { $0.source == src } ?? self.usage.first { $0.source == src } }
+                self.updateTitle()
+            }
+        }
     }
 
     func updateTitle() {
@@ -225,9 +163,11 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
             : sessions.contains { $0.status == "busy" } ? "working" : "idle"
         let glyph = Prefs.symbol(state)
         let title = NSMutableAttributedString(string: glyph, attributes: [.foregroundColor: Prefs.color(state)])
-        if Prefs.showPercent, let five = usage.first(where: { $0.source == "Claude" })?.limits.first(where: { $0.label == "5-hour" }) {
-            let pctColor = UsagePalette.current.nsColor(used: five.pct)
-            title.append(NSAttributedString(string: "  \(Int(five.pct))%", attributes: [.foregroundColor: pctColor]))
+        let pick = Prefs.menuPercent.split(separator: "|").map(String.init)
+        if pick.count == 2, Prefs.shows(pick[0]),
+           let lim = usage.first(where: { $0.source == pick[0] })?.limits.first(where: { $0.label == pick[1] }) {
+            let pctColor = UsagePalette.current.nsColor(used: lim.pct)
+            title.append(NSAttributedString(string: "  \(Int(lim.pct))%", attributes: [.foregroundColor: pctColor]))
         }
         let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
         title.addAttribute(.font, value: font, range: NSRange(location: 0, length: title.length))
@@ -241,13 +181,18 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         refresh()
+        if Date().timeIntervalSince(lastFetch) > 60 { fetchUsage() }
         menu.removeAllItems()
         let now = Date(), style = Prefs.style
-        if usage.isEmpty {
-            menu.addItem(view(Text("No usage data yet. Open Settings to set up usage sync.").font(.system(size: 12)).foregroundStyle(.secondary)))
+        let shown = usage.filter { Prefs.shows($0.source) }
+        if Prefs.sources.contains(where: Prefs.shows) {
+            if shown.isEmpty {
+                menu.addItem(view(Text(fetching ? "Loading usage…" : "No usage yet. Sign in to Claude or Codex in Settings.")
+                    .font(.system(size: 12)).foregroundStyle(.secondary)))
+            }
+            for u in shown { menu.addItem(view(UsageSection(usage: u, style: style, now: now))) }
+            menu.addItem(.separator())
         }
-        for u in usage { menu.addItem(view(UsageSection(usage: u, style: style, now: now))) }
-        menu.addItem(.separator())
         menu.addItem(view(SectionHeader(title: sessions.isEmpty ? "No Claude Code sessions" : "Sessions")))
         for s in sessions {
             let (glyph, text): (String, String) = switch s.status {
@@ -282,6 +227,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
     }
 
     @objc func openSettings() {
+        NotificationCenter.default.addObserver(forName: .accountsChanged, object: nil, queue: .main) { [weak self] _ in self?.fetchUsage() }
         if settingsWindow == nil {
             let w = NSWindow(contentViewController: NSHostingController(rootView: SettingsView()))
             w.title = "MenubarAI Settings"
@@ -353,36 +299,34 @@ func selftest() {
     assert(ev.map { $0.0.id } == ["a", "b"], "\(ev.map { $0.0.id })")
     assert(ev[0].1 == .done && ev[1].1 == .needsInput("dialog open"))
     assert(duration(59) == "0m" && duration(3 * 3600 + 20 * 60) == "3h 20m" && duration(2 * 86400 + 4 * 3600) == "2d 4h")
-    assert(limit("5-hour", pct: 50, resets: 1, now: Date())?.pct == 0, "passed reset reads as 0%")
-    assert(windowLabel(300) == "5-hour" && windowLabel(10080) == "Weekly" && windowLabel(43200) == "Monthly")
-    // usage sync: install wraps the original statusline, the helper saves rate_limits + runs it, remove restores it
-    let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("menubarai-sync-\(getpid())")
-    try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: tmp) }
-    let orig = "echo 'my status' $(cat | wc -c | tr -d ' ')"
-    try! JSONSerialization.data(withJSONObject: ["model": "opus", "statusLine": ["type": "command", "command": orig, "refreshInterval": 3]])
-        .write(to: UsageSync.settingsURL(tmp))
-    assert(UsageSync.state(tmp) == .off)
-    try! UsageSync.install(tmp, exe: CommandLine.arguments[0])
-    assert(UsageSync.state(tmp) == .ours)
-    let line = json(UsageSync.settingsURL(tmp))!["statusLine"] as! [String: Any]
-    assert(line["refreshInterval"] as? Int == 3 && json(UsageSync.settingsURL(tmp))!["model"] as? String == "opus", "other settings kept")
-    let p = Process(), inPipe = Pipe(), outPipe = Pipe()
-    p.executableURL = URL(fileURLWithPath: "/bin/sh"); p.arguments = ["-c", line["command"] as! String]
-    p.standardInput = inPipe; p.standardOutput = outPipe
-    try! p.run()
-    let sample = #"{"rate_limits":{"five_hour":{"used_percentage":12,"resets_at":4102444800}}}"#
-    inPipe.fileHandleForWriting.write(Data(sample.utf8)); try! inPipe.fileHandleForWriting.close()
-    let printed = String(data: outPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)!
-    p.waitUntilExit()
-    assert(printed == "my status \(sample.utf8.count)\n", "original statusline got stdin + printed: \(printed)")
-    let saved = json(tmp.appendingPathComponent("usage/latest.json"))
-    assert(((saved?["rate_limits"] as? [String: Any])?["five_hour"] as? [String: Any])?["used_percentage"] as? Int == 12, "rate_limits saved")
-    try! UsageSync.remove(tmp)
-    assert(UsageSync.command(tmp) == orig && UsageSync.state(tmp) == .external, "original restored")
+    // Claude `/usage` output → limits
+    let now = ISO8601DateFormatter().date(from: "2026-11-01T12:00:00Z")!
+    let sample = """
+    You are currently using your subscription to power your Claude Code usage
+
+    Current session: 35% used · resets Nov 1 at 12:20pm (America/New_York)
+    Current week (all models): 25% used · resets Nov 5 at 2am (America/New_York)
+    Current week (Sonnet only): 3% used · resets Nov 5 at 2am (America/New_York)
+      78%  Start fresh when you switch tasks · run /clear
+    """
+    let cl = parseClaudeUsage(sample, now: now)
+    assert(cl.map(\.label) == ["5-hour", "Weekly", "Weekly · Sonnet only"], "\(cl.map(\.label))")
+    assert(cl.map(\.pct) == [35, 25, 3])
+    assert(cl[0].resetsAt == ISO8601DateFormatter().date(from: "2026-11-01T17:20:00Z"), "12:20pm EST = 17:20Z: \(cl[0].resetsAt)")
+    assert(cl[1].resetsAt == ISO8601DateFormatter().date(from: "2026-11-05T07:00:00Z"), "2am EST: \(cl[1].resetsAt)")
+    assert(parseClaudeUsage("Current session: 0% used", now: now).first?.resetsAt == .distantFuture)
+    assert(parseResetTime("Jan 2 at 9am", tz: "UTC", now: ISO8601DateFormatter().date(from: "2026-12-30T00:00:00Z")!)
+           == ISO8601DateFormatter().date(from: "2027-01-02T09:00:00Z"), "rolls into next year")
+    // Codex app-server rateLimits → limits
+    let cx = parseCodexLimits(["rateLimits": ["primary": ["usedPercent": 12, "windowDurationMins": 300, "resetsAt": 1796132633],
+                                              "secondary": ["usedPercent": 40.5, "windowDurationMins": 10080, "resetsAt": 1796132633]]])
+    assert(cx.map(\.label) == ["5-hour", "Weekly"] && cx.map(\.pct) == [12, 40.5])
+    assert(windowLabel(43200) == "Monthly")
     // render the real title + menu against live data
     _ = NSApplication.shared
     let a = App(), m = NSMenu()
+    a.usage = [fetchClaudeUsage(), fetchCodex()?.usage].compactMap { $0 }  // live, through the real CLIs
+    a.lastFetch = Date()
     a.menuNeedsUpdate(m)
     print("title: \(a.item.button?.attributedTitle.string ?? "")")
     m.items.forEach { print($0.isSeparatorItem ? "  ———" : $0.view != nil ? "  [view \(Int($0.view!.frame.width))x\(Int($0.view!.frame.height))]" : "  " + $0.title) }
@@ -390,10 +334,20 @@ func selftest() {
     print("selftest ok")
 }
 
-if let i = CommandLine.arguments.firstIndex(of: "--statusline") {
-    exit(UsageSync.runHelper(Array(CommandLine.arguments[(i + 1)...])))
-}
 if CommandLine.arguments.contains("--selftest") { selftest(); exit(0) }
+// `--test-login claude|codex`: run the real in-app sign-in with the browser suppressed, check the link
+// (and Codex code) are parsed, then cancel. Careful: a Codex sign-in signs Codex out when it starts.
+if let i = CommandLine.arguments.firstIndex(of: "--test-login"), i + 1 < CommandLine.arguments.count {
+    let session = LoginSession(CommandLine.arguments[i + 1] == "codex" ? .codex : .claude)
+    session.extraEnv = ["BROWSER": "/usr/bin/true"]
+    session.start()
+    let end = Date().addingTimeInterval(25)
+    while session.state == .starting && Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.2)) }
+    print("state: \(session.state)  link host: \(session.url?.host ?? "none")  code: \(session.userCode.map { _ in "found" } ?? "none")  needsCode: \(session.needsCode)")
+    session.cancel()
+    print("after cancel: \(session.state)")
+    exit(session.url == nil ? 1 : 0)
+}
 // `--snapshot <dir>`: render Settings + both dropdown layouts (live data) to PNGs, for checking the UI.
 if let i = CommandLine.arguments.firstIndex(of: "--snapshot"), i + 1 < CommandLine.arguments.count {
     _ = NSApplication.shared
@@ -410,7 +364,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--snapshot"), i + 1 < CommandLi
         host.cacheDisplay(in: host.bounds, to: rep)
         try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: "\(dir)/\(name)-\(dark ? "dark" : "light").png"))
     }
-    let live = readUsage(), ses = readSessions()
+    let live = [fetchClaudeUsage(), fetchCodex()?.usage].compactMap { $0 }, ses = readSessions()
     for dark in [true, false] {
         for page in SettingsPage.allCases {
             shot(SettingsPageView(page: page).frame(width: 720, height: 1000).background(Color(nsColor: .windowBackgroundColor)),

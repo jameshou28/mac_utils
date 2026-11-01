@@ -20,7 +20,15 @@ enum Prefs {
         NSColor(hex: d.string(forKey: "color.\(k)") ?? "") ?? NSColor(hex: states.first { $0.key == k }!.hex)!
     }
     static var style: String { d.string(forKey: "style") ?? "compact" }
-    static var showPercent: Bool { d.object(forKey: "showPercent") as? Bool ?? true }
+    static let sources = ["Claude", "Codex"]
+    /// Hidden providers aren't fetched or shown.
+    static func shows(_ source: String) -> Bool { d.object(forKey: "show.\(source)") as? Bool ?? true }
+    /// "Source|Limit" shown next to the symbol, "" = none. Falls back to the old on/off `showPercent` key.
+    static var menuPercent: String {
+        d.string(forKey: "menuPercent") ?? (d.object(forKey: "showPercent") as? Bool == false ? "" : "Claude|5-hour")
+    }
+    static let percentChoices = [("", "None")] + ["Claude|5-hour", "Claude|Weekly", "Codex|5-hour", "Codex|Weekly", "Codex|Monthly"]
+        .map { ($0, $0.replacingOccurrences(of: "|", with: " · ")) }
     static var notifyDone: Bool { d.object(forKey: "notifyDone") as? Bool ?? true }
     static var notifyWaiting: Bool { d.object(forKey: "notifyWaiting") as? Bool ?? true }
     static var muteWhenFocused: Bool { d.object(forKey: "muteWhenFocused") as? Bool ?? true }
@@ -178,67 +186,9 @@ struct DropdownPreview: View {
     }
 }
 
-// MARK: - Accounts (status from the official CLIs; login runs them in Terminal)
-
-func findTool(_ name: String) -> String? {
-    ["\(home.path)/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"]
-        .map { "\($0)/\(name)" }.first { FileManager.default.isExecutableFile(atPath: $0) }
-}
-
-func runTool(_ name: String, _ args: [String]) -> String? {
-    guard let path = findTool(name) else { return nil }
-    let p = Process(), pipe = Pipe()
-    p.executableURL = URL(fileURLWithPath: path)
-    p.arguments = args
-    p.standardOutput = pipe
-    p.standardError = pipe
-    guard (try? p.run()) != nil else { return nil }
-    let data = pipe.fileHandleForReading.readDataToEndOfFile()
-    p.waitUntilExit()
-    return String(data: data, encoding: .utf8)
-}
-
-/// Opens the user's Terminal running `command` (a .command file needs no Automation permission).
-func openInTerminal(_ command: String) {
-    let url = FileManager.default.temporaryDirectory.appendingPathComponent("menubarai-\(UUID().uuidString.prefix(8)).command")
-    let script = "#!/bin/zsh\n\(command)\necho\necho 'Done. You can close this window.'\n"
-    try? script.write(to: url, atomically: true, encoding: .utf8)
-    try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
-    NSWorkspace.shared.open(url)
-}
-
-final class AccountStatus: ObservableObject {
-    @Published var claude = "Checking…"
-    @Published var codex = "Checking…"
-    @Published var claudeOK = false
-    @Published var codexOK = false
-
-    func refresh() {
-        DispatchQueue.global().async {
-            var claude = "Claude Code not found", claudeOK = false
-            if let out = runTool("claude", ["auth", "status", "--json"]),
-               let j = try? JSONSerialization.jsonObject(with: Data(out.utf8)) as? [String: Any] {
-                claudeOK = j["loggedIn"] as? Bool ?? false
-                let plan = (j["subscriptionType"] as? String).map { " · " + $0.capitalized } ?? ""
-                claude = claudeOK ? "Signed in as \(j["email"] as? String ?? "?")\(plan)" : "Not signed in"
-            }
-            var codex = "Codex CLI not found", codexOK = false
-            if let out = runTool("codex", ["login", "status"]) {
-                codex = out.trimmingCharacters(in: .whitespacesAndNewlines)
-                codexOK = codex.lowercased().hasPrefix("logged in")
-            }
-            DispatchQueue.main.async {
-                self.claude = claude; self.claudeOK = claudeOK
-                self.codex = codex; self.codexOK = codexOK
-            }
-        }
-    }
-}
-
 // MARK: - Settings window
 
-/// Claude config dir whose usage drives the menu bar (~/.claude, or the first MENUBARAI_DIRS entry).
-var accounts_first: URL { accounts[0].dir }
+extension Notification.Name { static let accountsChanged = Notification.Name("menubarai.accountsChanged") }
 
 struct StateStyleRow: View {
     let key: String, label: String, defSym: String, defHex: String
@@ -259,7 +209,8 @@ struct StateStyleRow: View {
                 .font(.system(size: 17, weight: .bold))
                 .foregroundStyle(Color(nsColor: NSColor(hex: hex) ?? .labelColor))
                 .frame(width: 28)
-            TextField("", text: $sym)
+            TextField("", text: $sym, prompt: Text(defSym))
+                .help("Type any symbol or emoji (up to 2 characters)")
                 .frame(width: 44)
                 .multilineTextAlignment(.center)
                 .onChange(of: sym) { v in if v.count > 2 { sym = String(v.prefix(2)) } }
@@ -356,8 +307,8 @@ struct HomePage: View {
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var notificationsBlocked = false
     @StateObject private var accounts = AccountStatus()
-    @State private var sync = UsageSync.state(accounts_first)
-    @State private var syncError = ""
+    @State private var login: LoginSession?
+    @State private var confirmCodexRelogin = false
 
     var body: some View {
         Form {
@@ -369,18 +320,17 @@ struct HomePage: View {
                     }
             }
             Section {
-                accountRow("Claude", accounts.claude, accounts.claudeOK, button: "Log in to Claude") {
-                    openInTerminal("'\(findTool("claude") ?? "claude")' auth login")
-                }
-                usageSyncRow
-                accountRow("Codex", accounts.codex, accounts.codexOK, button: "Log in to Codex") {
-                    openInTerminal("'\(findTool("codex") ?? "codex")' login")
-                }
+                accountRow(.claude, accounts.claude, accounts.claudeOK)
+                accountRow(.codex, accounts.codex, accounts.codexOK)
             } header: {
-                HStack {
-                    Text("Accounts")
-                    Spacer()
-                    Button("Refresh") { accounts.refresh() }.buttonStyle(.link).font(.caption)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack {
+                        Text("Accounts")
+                        Spacer()
+                        Button("Refresh") { accounts.refresh() }.buttonStyle(.link).font(.caption)
+                    }
+                    Text("Sign in with your Claude Code or Codex account. Refreshes every 3 minutes.")
+                        .font(.caption).fontWeight(.regular).foregroundStyle(.secondary)
                 }
             }
             Section {
@@ -401,59 +351,98 @@ struct HomePage: View {
                 DispatchQueue.main.async { notificationsBlocked = s.authorizationStatus != .authorized }
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
-            accounts.refresh()
-            sync = UsageSync.state(accounts_first)
-        }
     }
 
-    @ViewBuilder var usageSyncRow: some View {
-        HStack {
-            Image(systemName: sync == .off ? "chart.bar" : "chart.bar.fill").foregroundStyle(sync == .off ? Color.secondary : .green)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Claude usage sync").font(.subheadline)
-                Text(syncError.isEmpty ? syncText : syncError).font(.caption)
-                    .foregroundStyle(syncError.isEmpty ? Color.secondary : .red).lineLimit(2)
-            }
-            Spacer()
-            switch sync {
-            case .off: Button("Set up usage sync") { changeSync { try UsageSync.install(accounts_first, exe: Bundle.main.executablePath!) } }
-            case .ours: Button("Remove") { changeSync { try UsageSync.remove(accounts_first) } }
-            case .external: EmptyView()
-            }
-        }
-        .padding(.leading, 24)
-    }
-
-    var syncText: String {
-        switch sync {
-        case .off: return "Off. Adds MenubarAI to Claude Code's statusline to read your limits; your statusline keeps working."
-        case .ours: return "On, via Claude Code's statusline. Your original statusline still shows."
-        case .external: return "On. Your statusline already saves usage, nothing to set up."
-        }
-    }
-
-    func changeSync(_ f: () throws -> Void) {
-        do { try f(); syncError = "" } catch { syncError = "Couldn't update Claude settings: \(error.localizedDescription)" }
-        sync = UsageSync.state(accounts_first)
-    }
-
-    func accountRow(_ name: String, _ status: String, _ ok: Bool, button: String, action: @escaping () -> Void) -> some View {
+    @ViewBuilder func accountRow(_ provider: LoginSession.Provider, _ status: String, _ ok: Bool) -> some View {
         HStack {
             Image(systemName: ok ? "checkmark.circle.fill" : "xmark.circle")
                 .foregroundStyle(ok ? .green : .secondary)
             VStack(alignment: .leading, spacing: 2) {
-                Text(name).font(.headline)
+                Text(provider.rawValue).font(.headline)
                 Text(status).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer()
-            Button(ok ? "Log in again" : button, action: action)
+            if login?.provider == provider, login?.active == true {
+                Button("Cancel") { login?.cancel() }
+            } else {
+                Button(ok ? "Sign in again" : "Sign in to \(provider.rawValue)") {
+                    if provider == .codex && ok { confirmCodexRelogin = true } else { startLogin(provider) }
+                }
+                .disabled(login?.active == true)
+                .confirmationDialog("Sign in to Codex again?", isPresented: $confirmCodexRelogin) {
+                    Button("Sign in again") { startLogin(.codex) }
+                } message: {
+                    Text("Codex signs out your current login as soon as a new sign-in starts. If you cancel, Codex stays signed out until you finish signing in.")
+                }
+            }
         }
+        if let login, login.provider == provider { LoginPanel(session: login) }
+    }
+
+    func startLogin(_ provider: LoginSession.Provider) {
+        let s = LoginSession(provider)
+        s.onFinish = { [accounts] in
+            accounts.refresh()
+            NotificationCenter.default.post(name: .accountsChanged, object: nil)
+        }
+        login = s
+        s.start()
+    }
+}
+
+/// Shows the live state of a sign-in: the link, Codex's one-time code, or a box for Claude's code.
+struct LoginPanel: View {
+    @ObservedObject var session: LoginSession
+    @State private var code = ""
+    @State private var copied = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            switch session.state {
+            case .starting:
+                HStack { ProgressView().controlSize(.small); Text("Starting sign-in…") }
+            case .waiting where session.provider == .codex:
+                Text("Open the sign-in page and enter this code:")
+                HStack(spacing: 12) {
+                    Text(session.userCode ?? "").font(.system(size: 22, weight: .semibold, design: .monospaced)).textSelection(.enabled)
+                    Button(copied ? "Copied" : "Copy code") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(session.userCode ?? "", forType: .string)
+                        copied = true
+                    }
+                    if let url = session.url { Button("Open sign-in page") { NSWorkspace.shared.open(url) }.keyboardShortcut(.defaultAction) }
+                }
+                Text("Waiting for you to approve… The code expires in 15 minutes.").font(.caption).foregroundStyle(.secondary)
+            case .waiting:
+                Text("Your browser opened claude.ai. Approve the Claude Code sign-in there.")
+                if let url = session.url { Button("Open the sign-in page again") { NSWorkspace.shared.open(url) }.buttonStyle(.link) }
+                if session.needsCode {
+                    HStack {
+                        TextField("If the page shows a code, paste it here", text: $code).textFieldStyle(.roundedBorder)
+                        Button("Submit") { session.submit(code: code) }.disabled(code.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                }
+            case .verifying:
+                HStack { ProgressView().controlSize(.small); Text("Checking the new login…") }
+            case .connected:
+                Label("Signed in to \(session.provider.rawValue).", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+            case .failed(let why):
+                Label(why, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).lineLimit(3)
+            case .cancelled:
+                Text(session.provider == .codex ? "Sign-in cancelled. Codex is now signed out; sign in to use it again." : "Sign-in cancelled.")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .font(.callout)
+        .padding(.leading, 28)
+        .padding(.vertical, 4)
     }
 }
 
 struct DropdownPage: View {
     @AppStorage("style") private var style = "compact"
+    @AppStorage("show.Claude") private var showClaude = true
+    @AppStorage("show.Codex") private var showCodex = true
     // color coding (see UsagePalette)
     @AppStorage("usage.normal") private var normalHex = ""
     @AppStorage("usage.warnLeft") private var warnLeft = 40
@@ -467,6 +456,10 @@ struct DropdownPage: View {
 
     var body: some View {
         Form {
+            Section {
+                Toggle("Claude", isOn: $showClaude)
+                Toggle("Codex", isOn: $showCodex)
+            } header: { Text("Show") }
             Section("Layout") {
                 HStack(alignment: .top, spacing: 14) {
                     StyleCard(value: "compact", title: "Compact", selection: $style, palette: palette)
@@ -524,12 +517,14 @@ struct DropdownPage: View {
 }
 
 struct MenuBarPage: View {
-    @AppStorage("showPercent") private var showPercent = true
+    @AppStorage("menuPercent") private var menuPercent = Prefs.menuPercent
     var body: some View {
         Form {
             Section {
-                Toggle("Show 5-hour usage %", isOn: $showPercent)
-            } footer: { Text("Colored with the Dropdown page's color coding.") }
+                Picker("Usage % next to the symbol", selection: $menuPercent) {
+                    ForEach(Prefs.percentChoices, id: \.0) { Text($0.1).tag($0.0) }
+                }
+            } footer: { Text("Shows % used, colored with the Dropdown page's color coding. Nothing shows if that provider is hidden or has no such limit.") }
             Section {
                 ForEach(Prefs.states, id: \.key) { StateStyleRow($0) }
                 Button("Reset symbols and colors") {
@@ -538,9 +533,7 @@ struct MenuBarPage: View {
                         Prefs.d.removeObject(forKey: "color.\(s.key)")
                     }
                 }
-            } header: { Text("Session indicator") } footer: {
-                Text("The menu bar shows the most urgent state: needs you, then working, then idle.")
-            }
+            } header: { Text("Session indicator") }
         }
         .formStyle(.grouped)
         .navigationTitle("Menu bar")

@@ -128,25 +128,33 @@ func fetchCodex(timeout: TimeInterval = 15) -> CodexInfo? {
     DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: killer)
     defer { killer.cancel(); if p.isRunning { p.terminate() } }
 
-    let messages: [[String: Any]] = [
-        ["id": 1, "method": "initialize", "params": ["clientInfo": ["name": "menubarai", "title": "MenubarAI", "version": "1.0"]]],
-        ["method": "initialized", "params": [:]],
-        ["id": 2, "method": "account/read", "params": ["refreshToken": false]],
-        ["id": 3, "method": "account/rateLimits/read", "params": [:]],
-    ]
-    for m in messages {
+    // Strictly one request at a time: a rate-limit read sent before the account has loaded
+    // fails with "authentication required".
+    var buffer = Data(), replies: [Int: [String: Any]] = [:]
+    func send(_ m: [String: Any]) {
         input.fileHandleForWriting.write(try! JSONSerialization.data(withJSONObject: m) + Data("\n".utf8))
     }
-    var buffer = Data(), replies: [Int: [String: Any]] = [:]
-    while replies[3] == nil {
-        let chunk = output.fileHandleForReading.availableData
-        if chunk.isEmpty { break }  // exited or killed by the timeout
-        buffer.append(chunk)
-        while let nl = buffer.firstIndex(of: 0x0A) {
-            let line = buffer[..<nl]
-            buffer.removeSubrange(...nl)
-            if let j = try? JSONSerialization.jsonObject(with: line) as? [String: Any], let id = j["id"] as? Int { replies[id] = j }
+    func await_(_ id: Int) -> [String: Any]? {
+        while replies[id] == nil {
+            let chunk = output.fileHandleForReading.availableData
+            if chunk.isEmpty { return nil }  // exited or killed by the timeout
+            buffer.append(chunk)
+            while let nl = buffer.firstIndex(of: 0x0A) {
+                let line = buffer[..<nl]
+                buffer.removeSubrange(...nl)
+                if let j = try? JSONSerialization.jsonObject(with: line) as? [String: Any], let rid = j["id"] as? Int { replies[rid] = j }
+            }
         }
+        return replies[id]
+    }
+    send(["id": 1, "method": "initialize", "params": ["clientInfo": ["name": "menubarai", "title": "MenubarAI", "version": "1.0"]]])
+    guard await_(1) != nil else { return nil }
+    send(["method": "initialized", "params": [:]])
+    send(["id": 2, "method": "account/read", "params": ["refreshToken": false]])
+    _ = await_(2)
+    if (replies[2]?["result"] as? [String: Any])?["account"] is [String: Any] {
+        send(["id": 3, "method": "account/rateLimits/read", "params": [:]])
+        _ = await_(3)
     }
     let account = (replies[2]?["result"] as? [String: Any])?["account"] as? [String: Any]
     let signedIn = account != nil
@@ -195,6 +203,7 @@ final class LoginSession: ObservableObject, Identifiable {
     @Published var userCode: String?    // Codex one-time code to type on the website
     @Published var needsCode = false     // Claude: the approval page may show a code to paste back
     var onFinish: (() -> Void)?
+    var extraEnv: [String: String] = [:]  // tests set BROWSER=/usr/bin/true
 
     private var process: Process?
     private var master: FileHandle?
@@ -215,7 +224,7 @@ final class LoginSession: ObservableObject, Identifiable {
         p.executableURL = URL(fileURLWithPath: path)
         p.arguments = provider == .claude ? ["auth", "login", "--claudeai"] : ["login", "--device-auth"]
         p.currentDirectoryURL = home
-        p.environment = ProcessInfo.processInfo.environment.merging(["TERM": "xterm-256color", "NO_COLOR": "1"]) { $1 }
+        p.environment = ProcessInfo.processInfo.environment.merging(["TERM": "xterm-256color", "NO_COLOR": "1"].merging(extraEnv) { $1 }) { $1 }
         p.standardInput = slave
         p.standardOutput = slave
         p.standardError = slave
@@ -261,6 +270,9 @@ final class LoginSession: ObservableObject, Identifiable {
     }
 
     func cancel() { finish(.cancelled) }
+
+    /// Note: `codex login` deletes the existing Codex login as soon as it starts, so a cancelled
+    /// Codex sign-in leaves Codex signed out. The UI confirms before re-signing in and says so after.
 
     private func exited() {
         guard active else { return }
