@@ -1,5 +1,5 @@
 import AppKit
-import ServiceManagement
+import SwiftUI
 import UserNotifications
 
 // MARK: - Data sources
@@ -24,8 +24,8 @@ struct Session {
     let since: Date
 }
 
-struct Limit { let pct: Double, resetsAt: Date }
-struct Usage { let account: String, fiveHour: Limit?, weekly: Limit?, updated: Date }
+struct Limit { let label: String, pct: Double, resetsAt: Date }
+struct Usage { let source: String, limits: [Limit], updated: Date }
 
 func json(_ url: URL) -> [String: Any]? {
     guard let d = try? Data(contentsOf: url) else { return nil }
@@ -55,22 +55,89 @@ func readSessions() -> [Session] {
     return out.sorted { $0.name < $1.name }
 }
 
-func limit(_ j: Any?, now: Date) -> Limit? {
-    guard let j = j as? [String: Any], let pct = j["used_percentage"] as? Double,
-          let r = j["resets_at"] as? Double else { return nil }
-    let resets = Date(timeIntervalSince1970: r)
-    // ponytail: data only refreshes while a Claude Code session runs; a passed reset means 0% used
-    return resets <= now ? Limit(pct: 0, resetsAt: resets) : Limit(pct: pct, resetsAt: resets)
+func limit(_ label: String, pct: Double?, resets: Double?, now: Date) -> Limit? {
+    guard let pct, let resets else { return nil }
+    let at = Date(timeIntervalSince1970: resets)
+    // ponytail: data only refreshes while a session runs; a passed reset means 0% used
+    return Limit(label: label, pct: at <= now ? 0 : pct, resetsAt: at)
 }
 
 func readUsage(now: Date = Date()) -> [Usage] {
-    accounts.compactMap { acct in
+    let claude: [Usage] = accounts.compactMap { acct in
         guard let j = json(acct.dir.appendingPathComponent("usage/latest.json")),
               let rl = j["rate_limits"] as? [String: Any] else { return nil }
-        return Usage(account: acct.name, fiveHour: limit(rl["five_hour"], now: now),
-                     weekly: limit(rl["seven_day"], now: now),
+        let five = rl["five_hour"] as? [String: Any], week = rl["seven_day"] as? [String: Any]
+        return Usage(source: acct.name == "Personal" ? "Claude" : "Claude · \(acct.name)",
+                     limits: [limit("5-hour", pct: five?["used_percentage"] as? Double, resets: five?["resets_at"] as? Double, now: now),
+                              limit("Weekly", pct: week?["used_percentage"] as? Double, resets: week?["resets_at"] as? Double, now: now)].compactMap { $0 },
                      updated: Date(timeIntervalSince1970: j["ts"] as? Double ?? 0))
     }
+    return claude + [readCodexUsage(now: now)].compactMap { $0 }
+}
+
+// Codex logs its rate limits into ~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl ("token_count" events).
+let env = ProcessInfo.processInfo.environment
+let codexRoot: URL? = env["MENUBARAI_CODEX"].map { URL(fileURLWithPath: $0) }
+    ?? (env["MENUBARAI_DIRS"] == nil ? home.appendingPathComponent(".codex/sessions") : nil)
+
+struct CodexRaw { var limits: [(label: String, pct: Double, resets: Double)]; var updated: Date }
+var codexCache: (key: String, raw: CodexRaw?)?
+
+func windowLabel(_ minutes: Int) -> String {
+    switch minutes {
+    case 300: return "5-hour"
+    case 10080: return "Weekly"
+    case 43200: return "Monthly"
+    default: return minutes % 1440 == 0 ? "\(minutes / 1440)-day" : "\(minutes / 60)-hour"
+    }
+}
+
+func newestRollouts(_ root: URL, limit: Int) -> [URL] {
+    func desc(_ u: URL) -> [URL] {
+        ((try? FileManager.default.contentsOfDirectory(at: u, includingPropertiesForKeys: nil)) ?? [])
+            .sorted { $0.lastPathComponent > $1.lastPathComponent }
+    }
+    var out: [URL] = []
+    for y in desc(root) { for m in desc(y) { for d in desc(m) {
+        for f in desc(d) where f.pathExtension == "jsonl" { out.append(f); if out.count >= limit { return out } }
+    } } }
+    return out
+}
+
+/// Last rate_limits record in the tail of a rollout file (logs grow to MBs, so only the tail is read).
+func codexLimits(in file: URL) -> CodexRaw? {
+    guard let h = try? FileHandle(forReadingFrom: file) else { return nil }
+    defer { try? h.close() }
+    let size = (try? h.seekToEnd()) ?? 0
+    try? h.seek(toOffset: size > 262_144 ? size - 262_144 : 0)
+    guard let data = try? h.readToEnd(), let text = String(data: data, encoding: .utf8) else { return nil }
+    let iso = ISO8601DateFormatter()
+    iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    for line in text.split(separator: "\n").reversed() where line.contains("\"rate_limits\":{") {
+        guard let j = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+              let rl = (j["payload"] as? [String: Any])?["rate_limits"] as? [String: Any] else { continue }
+        let limits = ["primary", "secondary"].compactMap { k -> (String, Double, Double)? in
+            guard let w = rl[k] as? [String: Any], let pct = w["used_percent"] as? Double,
+                  let mins = w["window_minutes"] as? Int, let r = w["resets_at"] as? Double else { return nil }
+            return (windowLabel(mins), pct, r)
+        }
+        guard !limits.isEmpty else { continue }
+        return CodexRaw(limits: limits.map { (label: $0.0, pct: $0.1, resets: $0.2) },
+                        updated: (j["timestamp"] as? String).flatMap { iso.date(from: $0) } ?? .distantPast)
+    }
+    return nil
+}
+
+func readCodexUsage(now: Date) -> Usage? {
+    guard let root = codexRoot else { return nil }
+    let files = newestRollouts(root, limit: 8)
+    guard let newest = files.first else { return nil }
+    let mtime = (try? newest.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+    let key = "\(newest.path)|\(mtime.timeIntervalSince1970)"
+    if codexCache?.key != key { codexCache = (key, files.lazy.compactMap(codexLimits).first) }
+    guard let raw = codexCache?.raw else { return nil }
+    return Usage(source: "Codex", limits: raw.limits.compactMap { limit($0.label, pct: $0.pct, resets: $0.resets, now: now) },
+                 updated: raw.updated)
 }
 
 // MARK: - Pure logic (covered by --selftest)
@@ -120,18 +187,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
     var lastStatus: [String: String] = [:]
     var sessions: [Session] = []
     var usage: [Usage] = []
-    var tick = 0
     var notificationsAllowed = false
-    let defaults = UserDefaults.standard
-
-    var notifyDone: Bool {
-        get { defaults.object(forKey: "notifyDone") as? Bool ?? true }
-        set { defaults.set(newValue, forKey: "notifyDone") }
-    }
-    var muteWhenFocused: Bool {
-        get { defaults.object(forKey: "muteWhenFocused") as? Bool ?? true }
-        set { defaults.set(newValue, forKey: "muteWhenFocused") }
-    }
+    var settingsWindow: NSWindow?
 
     func applicationDidFinishLaunching(_ n: Notification) {
         let menu = NSMenu()
@@ -140,6 +197,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         let center = UNUserNotificationCenter.current()
         center.delegate = self
         item.button?.title = "✳"
+        // Settings changes (symbols, colors, % toggle) show up immediately.
+        NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { _ in
+            self.updateTitle()
+        }
         // Start polling only once permission is known, so launch-time alerts use real notifications.
         center.requestAuthorization(options: [.alert, .sound]) { ok, _ in
             DispatchQueue.main.async {
@@ -151,7 +212,6 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
     }
 
     func refresh() {
-        tick += 1
         sessions = readSessions()
         usage = readUsage()
         for (s, e) in events(previous: lastStatus, current: sessions) { notify(s, e) }
@@ -160,17 +220,13 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
     }
 
     func updateTitle() {
-        let waiting = sessions.filter { $0.status == "waiting" }.count
-        let busy = sessions.filter { $0.status == "busy" }.count
-        let title = NSMutableAttributedString()
-        // always ✳; color = most urgent state: red waiting > blue working > dark orange idle
-        let glyph = "✳", color: NSColor
-        if waiting > 0 { color = .systemRed }
-        else if busy > 0 { color = .systemBlue }
-        else { color = NSColor(srgbRed: 0.8, green: 0.4, blue: 0.0, alpha: 1) }
-        title.append(NSAttributedString(string: glyph, attributes: [.foregroundColor: color]))
-        if let five = usage.first?.fiveHour {
-            let pctColor: NSColor = five.pct >= 80 ? .systemRed : five.pct >= 60 ? .systemYellow : .labelColor
+        // color/symbol = most urgent state (customizable in Settings): needs you > working > idle
+        let state = sessions.contains { $0.status == "waiting" } ? "waiting"
+            : sessions.contains { $0.status == "busy" } ? "working" : "idle"
+        let glyph = Prefs.symbol(state)
+        let title = NSMutableAttributedString(string: glyph, attributes: [.foregroundColor: Prefs.color(state)])
+        if Prefs.showPercent, let five = usage.first(where: { $0.source == "Claude" })?.limits.first(where: { $0.label == "5-hour" }) {
+            let pctColor = UsagePalette.current.nsColor(used: five.pct)
             title.append(NSAttributedString(string: "  \(Int(five.pct))%", attributes: [.foregroundColor: pctColor]))
         }
         let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
@@ -186,19 +242,13 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
     func menuNeedsUpdate(_ menu: NSMenu) {
         refresh()
         menu.removeAllItems()
-        let now = Date()
-        if usage.isEmpty { menu.addItem(info("No usage data yet — open a Claude Code session")) }
-        for u in usage {
-            if usage.count > 1 { menu.addItem(header(u.account)) }
-            for (label, l) in [("5-hour", u.fiveHour), ("Weekly", u.weekly)] {
-                guard let l else { continue }
-                let row = info("\(label)  \(bar(l.pct))  \(Int(l.pct))%   resets in \(duration(l.resetsAt.timeIntervalSince(now)))")
-                menu.addItem(row)
-            }
-            menu.addItem(info("updated \(duration(now.timeIntervalSince(u.updated))) ago", small: true))
+        let now = Date(), style = Prefs.style
+        if usage.isEmpty {
+            menu.addItem(view(Text("No usage data yet. Open Settings to set up usage sync.").font(.system(size: 12)).foregroundStyle(.secondary)))
         }
+        for u in usage { menu.addItem(view(UsageSection(usage: u, style: style, now: now))) }
         menu.addItem(.separator())
-        menu.addItem(header(sessions.isEmpty ? "No Claude Code sessions" : "Sessions"))
+        menu.addItem(view(SectionHeader(title: sessions.isEmpty ? "No Claude Code sessions" : "Sessions")))
         for s in sessions {
             let (glyph, text): (String, String) = switch s.status {
             case "busy": ("◐", "working \(duration(now.timeIntervalSince(s.since)))")
@@ -213,56 +263,47 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
             menu.addItem(mi)
         }
         menu.addItem(.separator())
-        menu.addItem(toggle("Notify when a prompt finishes", notifyDone, #selector(toggleNotify)))
-        menu.addItem(toggle("Mute when its terminal is focused", muteWhenFocused, #selector(toggleMute)))
-        menu.addItem(toggle("Launch at login", SMAppService.mainApp.status == .enabled, #selector(toggleLogin)))
-        if !notificationsAllowed {
-            menu.addItem(info("Notifications off — using fallback alerts. Enable in System Settings", small: true))
-        }
-        menu.addItem(.separator())
-        let quit = NSMenuItem(title: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        menu.addItem(quit)
+        let settings = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
+        settings.target = self
+        menu.addItem(settings)
+        menu.addItem(NSMenuItem(title: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
     }
 
-    func bar(_ pct: Double) -> String {
-        let filled = Int((pct / 10).rounded())
-        return String(repeating: "▰", count: min(10, filled)) + String(repeating: "▱", count: max(0, 10 - filled))
-    }
-    func info(_ s: String, small: Bool = false) -> NSMenuItem {
-        let mi = NSMenuItem(title: s, action: nil, keyEquivalent: "")
-        mi.attributedTitle = NSAttributedString(string: s, attributes: [
-            .font: small ? NSFont.systemFont(ofSize: 11) : NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .regular),
-            .foregroundColor: small ? NSColor.secondaryLabelColor : NSColor.labelColor,
-        ])
+    /// Non-clickable menu row drawn with SwiftUI (full color, not greyed out like disabled items).
+    func view<V: View>(_ content: V) -> NSMenuItem {
+        // menuWidth is the minimum; the row stretches when other items (e.g. "Settings… ⌘,") make the menu wider.
+        let host = NSHostingView(rootView: content.padding(.horizontal, 14).padding(.vertical, 5)
+            .frame(minWidth: menuWidth, maxWidth: .infinity, alignment: .leading))
+        host.frame.size = host.fittingSize
+        host.autoresizingMask = [.width]
+        let mi = NSMenuItem()
+        mi.view = host
         return mi
     }
-    func header(_ s: String) -> NSMenuItem {
-        if #available(macOS 14, *) { return .sectionHeader(title: s) }
-        let mi = NSMenuItem(title: s, action: nil, keyEquivalent: ""); mi.isEnabled = false; return mi
-    }
-    func toggle(_ title: String, _ on: Bool, _ sel: Selector) -> NSMenuItem {
-        let mi = NSMenuItem(title: title, action: sel, keyEquivalent: "")
-        mi.target = self
-        mi.state = on ? .on : .off
-        return mi
+
+    @objc func openSettings() {
+        if settingsWindow == nil {
+            let w = NSWindow(contentViewController: NSHostingController(rootView: SettingsView()))
+            w.title = "MenubarAI Settings"
+            w.styleMask = [.titled, .closable, .miniaturizable, .fullSizeContentView]
+            w.toolbarStyle = .unified
+            w.isReleasedWhenClosed = false
+            w.center()
+            settingsWindow = w
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        settingsWindow?.makeKeyAndOrderFront(nil)
     }
 
     @objc func focus(_ sender: NSMenuItem) { hostApp(pid_t(sender.tag))?.activate() }
-    @objc func toggleNotify() { notifyDone.toggle() }
-    @objc func toggleMute() { muteWhenFocused.toggle() }
-    @objc func toggleLogin() {
-        do {
-            if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() }
-            else { try SMAppService.mainApp.register() }
-        } catch { NSLog("launch at login: \(error)") }
-    }
 
     // MARK: Notifications
 
     func notify(_ s: Session, _ e: Event) {
-        if case .done = e, !notifyDone { return }
+        if case .done = e, !Prefs.notifyDone { return }
+        if case .needsInput = e, !Prefs.notifyWaiting { return }
         let app = hostApp(s.pid)
-        if muteWhenFocused, let app, app.isActive { return }
+        if Prefs.muteWhenFocused, let app, app.isActive { return }
         switch e {
         case .done: post(title: "✳ \(s.name) is ready", pid: s.pid)
         case .needsInput: post(title: "● \(s.name) needs you", pid: s.pid)
@@ -312,18 +353,82 @@ func selftest() {
     assert(ev.map { $0.0.id } == ["a", "b"], "\(ev.map { $0.0.id })")
     assert(ev[0].1 == .done && ev[1].1 == .needsInput("dialog open"))
     assert(duration(59) == "0m" && duration(3 * 3600 + 20 * 60) == "3h 20m" && duration(2 * 86400 + 4 * 3600) == "2d 4h")
-    let past = limit(["used_percentage": 50.0, "resets_at": 1.0], now: Date())
-    assert(past?.pct == 0)
+    assert(limit("5-hour", pct: 50, resets: 1, now: Date())?.pct == 0, "passed reset reads as 0%")
+    assert(windowLabel(300) == "5-hour" && windowLabel(10080) == "Weekly" && windowLabel(43200) == "Monthly")
+    // usage sync: install wraps the original statusline, the helper saves rate_limits + runs it, remove restores it
+    let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("menubarai-sync-\(getpid())")
+    try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tmp) }
+    let orig = "echo 'my status' $(cat | wc -c | tr -d ' ')"
+    try! JSONSerialization.data(withJSONObject: ["model": "opus", "statusLine": ["type": "command", "command": orig, "refreshInterval": 3]])
+        .write(to: UsageSync.settingsURL(tmp))
+    assert(UsageSync.state(tmp) == .off)
+    try! UsageSync.install(tmp, exe: CommandLine.arguments[0])
+    assert(UsageSync.state(tmp) == .ours)
+    let line = json(UsageSync.settingsURL(tmp))!["statusLine"] as! [String: Any]
+    assert(line["refreshInterval"] as? Int == 3 && json(UsageSync.settingsURL(tmp))!["model"] as? String == "opus", "other settings kept")
+    let p = Process(), inPipe = Pipe(), outPipe = Pipe()
+    p.executableURL = URL(fileURLWithPath: "/bin/sh"); p.arguments = ["-c", line["command"] as! String]
+    p.standardInput = inPipe; p.standardOutput = outPipe
+    try! p.run()
+    let sample = #"{"rate_limits":{"five_hour":{"used_percentage":12,"resets_at":4102444800}}}"#
+    inPipe.fileHandleForWriting.write(Data(sample.utf8)); try! inPipe.fileHandleForWriting.close()
+    let printed = String(data: outPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)!
+    p.waitUntilExit()
+    assert(printed == "my status \(sample.utf8.count)\n", "original statusline got stdin + printed: \(printed)")
+    let saved = json(tmp.appendingPathComponent("usage/latest.json"))
+    assert(((saved?["rate_limits"] as? [String: Any])?["five_hour"] as? [String: Any])?["used_percentage"] as? Int == 12, "rate_limits saved")
+    try! UsageSync.remove(tmp)
+    assert(UsageSync.command(tmp) == orig && UsageSync.state(tmp) == .external, "original restored")
     // render the real title + menu against live data
     _ = NSApplication.shared
     let a = App(), m = NSMenu()
     a.menuNeedsUpdate(m)
     print("title: \(a.item.button?.attributedTitle.string ?? "")")
-    m.items.forEach { print($0.isSeparatorItem ? "  ———" : "  " + ($0.state == .on ? "✓ " : "") + $0.title) }
+    m.items.forEach { print($0.isSeparatorItem ? "  ———" : $0.view != nil ? "  [view \(Int($0.view!.frame.width))x\(Int($0.view!.frame.height))]" : "  " + $0.title) }
+    print("usage: \(a.usage.map { "\($0.source): " + $0.limits.map { "\($0.label) \(Int($0.pct))%" }.joined(separator: ", ") })")
     print("selftest ok")
 }
 
+if let i = CommandLine.arguments.firstIndex(of: "--statusline") {
+    exit(UsageSync.runHelper(Array(CommandLine.arguments[(i + 1)...])))
+}
 if CommandLine.arguments.contains("--selftest") { selftest(); exit(0) }
+// `--snapshot <dir>`: render Settings + both dropdown layouts (live data) to PNGs, for checking the UI.
+if let i = CommandLine.arguments.firstIndex(of: "--snapshot"), i + 1 < CommandLine.arguments.count {
+    _ = NSApplication.shared
+    let dir = CommandLine.arguments[i + 1]
+    func shot<V: View>(_ v: V, _ name: String, dark: Bool) {
+        let host = NSHostingView(rootView: v)
+        host.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        let size = host.fittingSize
+        let win = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: .borderless, backing: .buffered, defer: false)
+        win.contentView = host
+        host.frame = CGRect(origin: .zero, size: size)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+        let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+        host.cacheDisplay(in: host.bounds, to: rep)
+        try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: "\(dir)/\(name)-\(dark ? "dark" : "light").png"))
+    }
+    let live = readUsage(), ses = readSessions()
+    for dark in [true, false] {
+        for page in SettingsPage.allCases {
+            shot(SettingsPageView(page: page).frame(width: 720, height: 1000).background(Color(nsColor: .windowBackgroundColor)),
+                 "settings-\(page.rawValue.replacingOccurrences(of: " ", with: ""))", dark: dark)
+        }
+        shot(SettingsView(), "settings-window", dark: dark)
+        for style in ["compact", "full"] {
+            shot(VStack(alignment: .leading, spacing: 10) {
+                ForEach(live, id: \.source) { UsageSection(usage: $0, style: style) }
+                Divider()
+                SectionHeader(title: "Sessions")
+                ForEach(ses, id: \.id) { Text("◐  \($0.name) — \($0.status)").font(.system(size: 13)) }
+            }.padding(14).frame(width: menuWidth).background(Color(nsColor: .windowBackgroundColor)), "menu-\(style)", dark: dark)
+        }
+    }
+    print("snapshots in \(dir)")
+    exit(0)
+}
 let app = NSApplication.shared
 let delegate = App()
 app.delegate = delegate
