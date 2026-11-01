@@ -169,7 +169,6 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         else if busy > 0 { color = .systemBlue }
         else { color = NSColor(srgbRed: 0.8, green: 0.4, blue: 0.0, alpha: 1) }
         title.append(NSAttributedString(string: glyph, attributes: [.foregroundColor: color]))
-        if busy + waiting > 0 { title.append(NSAttributedString(string: " \(busy + waiting)")) }
         if let five = usage.first?.fiveHour {
             let pctColor: NSColor = five.pct >= 80 ? .systemRed : five.pct >= 60 ? .systemYellow : .labelColor
             title.append(NSAttributedString(string: "  \(Int(five.pct))%", attributes: [.foregroundColor: pctColor]))
@@ -265,25 +264,24 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         let app = hostApp(s.pid)
         if muteWhenFocused, let app, app.isActive { return }
         switch e {
-        case .done: post(title: "✳ \(s.name) is ready", body: "Claude finished — your turn.", pid: s.pid)
-        case .needsInput(let why): post(title: "● \(s.name) needs you", body: "Waiting on: \(why)", pid: s.pid)
+        case .done: post(title: "✳ \(s.name) is ready", pid: s.pid)
+        case .needsInput: post(title: "● \(s.name) needs you", pid: s.pid)
         }
     }
 
-    func post(title: String, body: String, pid: pid_t) {
-        NSLog("%@", "notify: \(title) — \(body) [system notifications: \(notificationsAllowed)]")
+    func post(title: String, pid: pid_t) {
+        NSLog("%@", "notify: \(title) [system notifications: \(notificationsAllowed)]")
         guard notificationsAllowed else {
             // ponytail: unsigned builds can be refused by UNUserNotificationCenter; osascript always works
             let esc = { (s: String) in s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") }
             let p = Process()
             p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-            p.arguments = ["-e", "display notification \"\(esc(body))\" with title \"\(esc(title))\" sound name \"Glass\""]
+            p.arguments = ["-e", "display notification \"\(esc(title))\" sound name \"Glass\""]
             try? p.run()
             return
         }
         let c = UNMutableNotificationContent()
         c.title = title
-        c.body = body
         c.sound = .default
         c.userInfo = ["pid": Int(pid)]
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: nil))
