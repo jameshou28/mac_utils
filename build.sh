@@ -36,7 +36,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>LSUIElement</key><true/>
 </dict></plist>
 PLIST
-# A stable signing identity keeps macOS permissions (Documents for the Scratchpad, Accessibility) across rebuilds; ad-hoc changes every build.
+# A stable signing identity keeps macOS permissions (Documents for the Notepad, Accessibility) across rebuilds; ad-hoc changes every build.
 SIGN_ID=$(security find-identity -v -p codesigning | awk -F'"' '/Apple Development/ {print $2; exit}')
 xattr -cr "$APP"  # iCloud Desktop adds xattrs that codesign rejects
 codesign --force --sign "${SIGN_ID:--}" "$APP/Contents/Frameworks/MediaRemoteAdapter.framework"

@@ -121,7 +121,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         }
         desk.closeSettings = { [weak self] in self?.settingsWindow?.close() }
         desk.start()  // desktop widgets, see Sources/Desk
-        Scratchpad.shared.setUp()  // global shortcut, see Scratchpad.swift
+        Notepad.shared.setUp()  // global shortcut, see Notepad.swift
         keepAwake = KeepAwakeItem(openSettings: { [weak self] in self?.openSettings() })  // second menu bar icon, see KeepAwake.swift
         statsItems = StatsItems(openSettings: { [weak self] in self?.openSettings() })  // CPU/GPU/Memory/Disk, see StatsUI.swift
         // Settings changes (symbols, colors, % toggle) show up immediately.
@@ -349,40 +349,40 @@ func selftest() {
     assert(nextOccurrence(of: iso.date(from: "2000-01-01T17:30:00Z")!, after: now, cal: utc) == iso.date(from: "2026-11-01T17:30:00Z"), "later today")
     assert(nextOccurrence(of: iso.date(from: "2000-01-01T09:15:00Z")!, after: now, cal: utc) == iso.date(from: "2026-11-02T09:15:00Z"), "already passed → tomorrow")
     assert(timeLeft(42) == "42s" && timeLeft(5400) == "1h 30m")
-    // Scratchpad notes: create / rename / close in a temp folder
+    // Notepad notes: create / rename / close in a temp folder
     let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("scratch-selftest-\(getpid())")
     try! FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
-    let store = NoteStore(dir: tmpDir, key: "selftest.scratch", base: "Scratchpad")
-    assert(store.create() == "Scratchpad 1.md" && store.create() == "Scratchpad 2.md")
-    store.select("Scratchpad 1.md"); store.select("Scratchpad 2.md")
-    assert(store.rename("Scratchpad 2.md", to: "Ideas: v2"), "rename")
-    assert(store.current == "Ideas- v2.md" && store.open == ["Scratchpad 1.md", "Ideas- v2.md"] && store.exists("Ideas- v2.md") && !store.exists("Scratchpad 2.md"))
-    assert(!store.rename("Ideas- v2.md", to: "Scratchpad 1"), "name taken")
+    let store = NoteStore(dir: tmpDir, key: "selftest.scratch", base: "Notepad")
+    assert(store.create() == "Notepad 1.md" && store.create() == "Notepad 2.md")
+    store.select("Notepad 1.md"); store.select("Notepad 2.md")
+    assert(store.rename("Notepad 2.md", to: "Ideas: v2"), "rename")
+    assert(store.current == "Ideas- v2.md" && store.open == ["Notepad 1.md", "Ideas- v2.md"] && store.exists("Ideas- v2.md") && !store.exists("Notepad 2.md"))
+    assert(!store.rename("Ideas- v2.md", to: "Notepad 1"), "name taken")
     assert(!store.rename("Ideas- v2.md", to: "  "), "empty")
     assert(store.rename("Ideas- v2.md", to: "ideas- V2") && store.exists("ideas- V2.md"), "case-only rename")
     store.close("ideas- V2.md")
-    assert(store.open == ["Scratchpad 1.md"] && store.exists("ideas- V2.md"), "closing a tab keeps the file")
+    assert(store.open == ["Notepad 1.md"] && store.exists("ideas- V2.md"), "closing a tab keeps the file")
     try? FileManager.default.removeItem(at: tmpDir)
     ["open", "current"].forEach { Prefs.d.removeObject(forKey: "selftest.scratch.\($0)") }
     // switching folders reopens the new folder's notes
     let tmp2 = FileManager.default.temporaryDirectory.appendingPathComponent("scratch-selftest2-\(getpid())")
     try! FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
-    let mover = NoteStore(dir: tmpDir, key: "selftest.scratch", base: "Scratchpad")
+    let mover = NoteStore(dir: tmpDir, key: "selftest.scratch", base: "Notepad")
     mover.use(tmp2)
     let until = Date().addingTimeInterval(3)
     while mover.open.isEmpty && Date() < until { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
-    assert(mover.dir == tmp2 && mover.open == ["Scratchpad 1.md"] && FileManager.default.fileExists(atPath: tmp2.appendingPathComponent("Scratchpad 1.md").path), "use(): \(mover.open)")
+    assert(mover.dir == tmp2 && mover.open == ["Notepad 1.md"] && FileManager.default.fileExists(atPath: tmp2.appendingPathComponent("Notepad 1.md").path), "use(): \(mover.open)")
     mover.use(tmp2)  // same folder: no-op
-    assert(mover.open == ["Scratchpad 1.md"])
+    assert(mover.open == ["Notepad 1.md"])
     try? FileManager.default.removeItem(at: tmp2); try? FileManager.default.removeItem(at: tmpDir)
     ["open", "current"].forEach { Prefs.d.removeObject(forKey: "selftest.scratch.\($0)") }
     // which Obsidian vault holds a folder
     let vaults = [URL(fileURLWithPath: "/u/Docs/Personal")]
-    assert(vault(containing: URL(fileURLWithPath: "/u/Docs/Personal/Scratchpad"), in: vaults) == vaults[0])
+    assert(vault(containing: URL(fileURLWithPath: "/u/Docs/Personal/Notepad"), in: vaults) == vaults[0])
     assert(vault(containing: URL(fileURLWithPath: "/u/Docs/Personal"), in: vaults) == vaults[0])
-    assert(vault(containing: URL(fileURLWithPath: "/u/Docs/PersonalOld/Scratchpad"), in: vaults) == nil, "prefix of a different folder")
-    assert(vault(containing: URL(fileURLWithPath: "/u/Docs/Scratchpad"), in: []) == nil, "no Obsidian")
-    assert(defaultScratchDir.lastPathComponent == "Scratchpad")
+    assert(vault(containing: URL(fileURLWithPath: "/u/Docs/PersonalOld/Notepad"), in: vaults) == nil, "prefix of a different folder")
+    assert(vault(containing: URL(fileURLWithPath: "/u/Docs/Notepad"), in: []) == nil, "no Obsidian")
+    assert(defaultNotepadDir.lastPathComponent == "Notepad")
     // shortcut recorder
     assert(Shortcut.from(code: 45, flags: [.control, .option], chars: "n")?.label == "⌃⌥N")
     assert(Shortcut.from(code: 49, flags: [.command, .shift], chars: " ")?.label == "⇧⌘Space")
@@ -562,19 +562,19 @@ if let i = CommandLine.arguments.firstIndex(of: "--snapshot"), i + 1 < CommandLi
                  "settings-\(page.rawValue.replacingOccurrences(of: " ", with: ""))", dark: dark)
         }
         shot(SettingsView(), "settings-window", dark: dark)
-        let demo = NoteStore(dir: scratchDir, key: "snapshot.scratch", base: "Scratchpad")
-        demo.started = true; demo.open = ["Scratchpad 1.md", "Groceries.md", "Ideas.md"]; demo.current = "Groceries.md"
+        let demo = NoteStore(dir: notepadDir, key: "snapshot.scratch", base: "Notepad")
+        demo.started = true; demo.open = ["Notepad 1.md", "Groceries.md", "Ideas.md"]; demo.current = "Groceries.md"
         demo.text = "# Groceries\n- oat milk\n- [x] eggs\n---\n**Call** `dentist` Tue, see [[Calendar]]"
         // the real panel (titled, full-size content), so title-bar insets show up as they do on screen
-        let panel = Scratchpad.shared.makePanel(demo)
+        let panel = Notepad.shared.makePanel(demo)
         panel.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         panel.setFrame(NSRect(x: 0, y: 0, width: 420, height: 300), display: true)
         RunLoop.current.run(until: Date().addingTimeInterval(0.4))
         if let v = panel.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
             v.cacheDisplay(in: v.bounds, to: rep)
-            try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: "\(dir)/scratchpad-panel-\(dark ? "dark" : "light").png"))
+            try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: "\(dir)/notepad-panel-\(dark ? "dark" : "light").png"))
         }
-        shot(ScratchpadView(notes: demo).frame(width: 420, height: 300).background(Color(nsColor: .windowBackgroundColor)), "scratchpad", dark: dark)
+        shot(NotepadView(notes: demo).frame(width: 420, height: 300).background(Color(nsColor: .windowBackgroundColor)), "notepad", dark: dark)
         for k in Kind.allCases {
             shot(WidgetView(kind: k, size: .medium)
                     .background(LinearGradient(colors: dark ? [.indigo, .black] : [.cyan, .white], startPoint: .topLeading, endPoint: .bottomTrailing))

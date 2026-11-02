@@ -30,11 +30,11 @@ Each metric has its own Settings page with the same layout: big current value, h
 - CPU: `host_processor_info` tick deltas. GPU: IOKit `IOAccelerator` `PerformanceStatistics`; per-process GPU % from each client's `accumulatedGPUTime`. Memory: `host_statistics64` (app + wired + compressed, like Activity Monitor), swap and pressure from sysctl. Disk: volume capacity + IOKit `IOBlockStorageDriver` byte counters.
 - Processes come from `ps` (CPU %, all users) plus `proc_pid_rusage` (memory footprint, disk I/O; your own processes only), and are only collected while a dropdown or stats page is open.
 
-## Scratchpad
+## Notepad
 
-A floating markdown notepad, opened from any app with a global shortcut (default ⌃⌥N, set in Settings › Scratchpad) or the ✳ dropdown. No extra menu bar icon.
+A floating markdown notepad, opened from any app with a global shortcut (default ⌃⌥N, set in Settings › Notepad) or the ✳ dropdown. No extra menu bar icon.
 
-- Each tab is a `.md` file in the folder set in Settings › Scratchpad (**Choose Folder…**). The default is `Scratchpad/` in your open Obsidian vault (read from Obsidian's own vault list), or `~/Documents/Scratchpad` without Obsidian. Inside a vault, edits made in Obsidian show up within 2 s and ⋯ › Open in Obsidian works; outside one they're plain markdown files. It saves by itself. Same live markdown as the Desklets Notes widget (headings, bold/italic/strike, code, lists, checkboxes, quotes, links, rules).
+- Each tab is a `.md` file in the folder set in Settings › Notepad (**Choose Folder…**). The default is `Notepad/` in your open Obsidian vault (read from Obsidian's own vault list), or `~/Documents/Notepad` without Obsidian. Inside a vault, edits made in Obsidian show up within 2 s and ⋯ › Open in Obsidian works; outside one they're plain markdown files. It saves by itself. Same live markdown as the Desklets Notes widget (headings, bold/italic/strike, code, lists, checkboxes, quotes, links, rules).
 - Tabs: **+** new, double-click a name to rename the file, × closes the tab (the file stays), **⋯** reopens any note or opens it in Obsidian/Finder.
 - Bottom bar: **Aa** text size + monospaced, **eye** shows the raw markdown, copy all, move to Trash.
 - **Pin**: pinned, it stays open when you click away; unpinned, clicking elsewhere or Esc hides it. Resizable with a minimum size and no maximum; it remembers its size and spot.
@@ -47,7 +47,7 @@ The Desklets widgets (formerly the separate Widgets app, github.com/jameshou28/w
 - **Arrange:** while the Settings window is open, drag widgets; they snap to a 180 pt grid and push others aside.
 - **Right-click** a widget: size (S/M/L/XL), clock options, accent color, Widget Settings…, Remove.
 - **Settings › Widgets:** show/hide and size each one, clock, weather city, notes folder. **Settings › Appearance:** accent color and glass.
-- The Claude widget shows the same usage numbers as the menu bar (one poll), Notes uses the Scratchpad's editor and saves to `Desktop Notes/` in your Obsidian vault.
+- The Claude widget shows the same usage numbers as the menu bar (one poll), Notes uses the Notepad's editor and saves to `Desktop Notes/` in your Obsidian vault.
 - The first launch copies the old Widgets app's layout and settings over.
 - Requires macOS 26 (Liquid Glass). Now Playing uses the bundled `vendor/mediaremote-adapter` (BSD-3-Clause).
 

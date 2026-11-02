@@ -262,7 +262,7 @@ func hexBinding(_ hex: Binding<String>, fallback: NSColor) -> Binding<Color> {
 // MARK: Pages
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case home = "Home", notifications = "Notifications", dropdown = "Dropdown", menuBar = "Menu bar", keepAwake = "Keep Awake", scratchpad = "Scratchpad"
+    case home = "Home", notifications = "Notifications", dropdown = "Dropdown", menuBar = "Menu bar", keepAwake = "Keep Awake", notepad = "Notepad"
     case cpu = "CPU", gpu = "GPU", memory = "Memory", disk = "Disk"
     case widgets = "Widgets", widgetAppearance = "Appearance"
     var id: String { rawValue }
@@ -271,7 +271,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         (nil, [.home, .notifications]),
         ("MenubarAI", [.dropdown, .menuBar]),
         ("Keep Awake", [.keepAwake]),
-        ("Scratchpad", [.scratchpad]),
+        ("Notepad", [.notepad]),
         ("System Stats", [.cpu, .gpu, .memory, .disk]),
         ("Widgets", [.widgets, .widgetAppearance]),
     ]
@@ -286,7 +286,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .dropdown: return "list.bullet.rectangle"
         case .menuBar: return "menubar.rectangle"
         case .keepAwake: return "cup.and.saucer"
-        case .scratchpad: return "note.text"
+        case .notepad: return "note.text"
         default: return metric!.icon
         }
     }
@@ -325,7 +325,7 @@ struct SettingsPageView: View {
         case .dropdown: DropdownPage()
         case .menuBar: MenuBarPage()
         case .keepAwake: KeepAwakePage()
-        case .scratchpad: ScratchpadPage()
+        case .notepad: NotepadPage()
         default: StatsPage(metric: page.metric!).id(page)  // fresh view per metric so its @AppStorage keys switch
         }
     }

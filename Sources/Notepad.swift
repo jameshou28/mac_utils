@@ -2,7 +2,7 @@ import AppKit
 import Carbon.HIToolbox
 import SwiftUI
 
-// Scratchpad: a floating markdown notepad opened with a global shortcut (Settings › Scratchpad).
+// Notepad: a floating markdown notepad opened with a global shortcut (Settings › Notepad).
 // Notes are plain .md files in a folder you pick; inside an Obsidian vault they sync both ways, like the
 // Desklets Notes widget (NoteStore / styleMarkdown / MarkdownEditor are ported from widgets/Sources/Extras.swift).
 
@@ -19,12 +19,12 @@ func vault(containing url: URL, in vaults: [URL] = obsidianVaults()) -> URL? {
     return vaults.first { p == $0.standardizedFileURL.path || p.hasPrefix($0.standardizedFileURL.path + "/") }
 }
 
-/// "Scratchpad" in your open Obsidian vault, or ~/Documents/Scratchpad without Obsidian.
-var defaultScratchDir: URL { (obsidianVaults().first ?? home.appendingPathComponent("Documents")).appendingPathComponent("Scratchpad") }
-/// Where notes are saved: picked in Settings › Scratchpad, else the default.
-var scratchDir: URL {
+/// "Notepad" in your open Obsidian vault, or ~/Documents/Notepad without Obsidian.
+var defaultNotepadDir: URL { (obsidianVaults().first ?? home.appendingPathComponent("Documents")).appendingPathComponent("Notepad") }
+/// Where notes are saved: picked in Settings › Notepad, else the default.
+var notepadDir: URL {
     let custom = Prefs.d.string(forKey: "scratch.dir") ?? ""
-    return custom.isEmpty ? defaultScratchDir : URL(fileURLWithPath: custom)
+    return custom.isEmpty ? defaultNotepadDir : URL(fileURLWithPath: custom)
 }
 
 // MARK: - Notes on disk
@@ -468,16 +468,16 @@ final class HotKey {
 
 // MARK: - Panel
 
-final class ScratchPanel: NSPanel {
+final class NotepadPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override func cancelOperation(_ sender: Any?) { orderOut(nil) }  // Esc hides
 }
 
-final class Scratchpad: NSObject, NSWindowDelegate {
-    static let shared = Scratchpad()
-    let notes = NoteStore(dir: scratchDir, key: "scratch", base: "Scratchpad")
+final class Notepad: NSObject, NSWindowDelegate {
+    static let shared = Notepad()
+    let notes = NoteStore(dir: notepadDir, key: "scratch", base: "Notepad")
     static let minSize = NSSize(width: 360, height: 220)
-    private var panel: ScratchPanel?
+    private var panel: NotepadPanel?
 
     var pinned: Bool { Prefs.d.bool(forKey: "scratch.pinned") }
     var isVisible: Bool { panel?.isVisible == true }
@@ -507,8 +507,8 @@ final class Scratchpad: NSObject, NSWindowDelegate {
         panel?.orderOut(nil)
     }
 
-    func makePanel(_ notes: NoteStore) -> ScratchPanel {
-        let p = ScratchPanel(contentRect: NSRect(origin: .zero, size: NSSize(width: 420, height: 300)),
+    func makePanel(_ notes: NoteStore) -> NotepadPanel {
+        let p = NotepadPanel(contentRect: NSRect(origin: .zero, size: NSSize(width: 420, height: 300)),
                              styleMask: [.titled, .closable, .resizable, .fullSizeContentView, .nonactivatingPanel],
                              backing: .buffered, defer: false)
         p.titleVisibility = .hidden
@@ -526,14 +526,14 @@ final class Scratchpad: NSObject, NSWindowDelegate {
         blur.material = .popover
         blur.blendingMode = .behindWindow
         blur.state = .active
-        let host = NSHostingView(rootView: ScratchpadView(notes: notes))
+        let host = NSHostingView(rootView: NotepadView(notes: notes))
         host.translatesAutoresizingMaskIntoConstraints = false
         blur.addSubview(host)
         NSLayoutConstraint.activate([host.leadingAnchor.constraint(equalTo: blur.leadingAnchor), host.trailingAnchor.constraint(equalTo: blur.trailingAnchor),
                                      host.topAnchor.constraint(equalTo: blur.topAnchor), host.bottomAnchor.constraint(equalTo: blur.bottomAnchor)])
         p.contentView = blur
         p.center()
-        p.setFrameAutosaveName("Scratchpad")  // remembers size and spot
+        p.setFrameAutosaveName("Notepad")  // remembers size and spot
         return p
     }
 
@@ -547,7 +547,7 @@ final class Scratchpad: NSObject, NSWindowDelegate {
 
 // MARK: - Panel UI
 
-struct ScratchpadView: View {
+struct NotepadView: View {
     @ObservedObject var notes: NoteStore
     @AppStorage("scratch.pinned") private var pinned = false
     @AppStorage("scratch.size") private var size = 14.0
@@ -561,14 +561,14 @@ struct ScratchpadView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("Scratchpad").font(.system(size: 15, weight: .semibold))
+                Text("Notepad").font(.system(size: 15, weight: .semibold))
                 Spacer()
                 Button { pinned.toggle() } label: {
                     Image(systemName: pinned ? "pin.fill" : "pin").rotationEffect(.degrees(pinned ? 0 : 45))
                         .foregroundStyle(pinned ? Color.accentColor : .secondary)
                 }
                 .help(pinned ? "Pinned: stays open when you click away" : "Pin: keep it open when you click away")
-                Button { Scratchpad.shared.hide() } label: {
+                Button { Notepad.shared.hide() } label: {
                     Image(systemName: "xmark.circle.fill").font(.system(size: 16)).foregroundStyle(.secondary)
                 }
                 .help("Close (Esc)")
@@ -583,7 +583,7 @@ struct ScratchpadView: View {
                     }
                     .onChange(of: notes.current) { c in withAnimation { proxy.scrollTo(c) } }
                 }
-                icon("plus", "New scratchpad") { notes.newNote() }
+                icon("plus", "New note") { notes.newNote() }
                 Menu {
                     Section("Open") {
                         ForEach(notes.all, id: \.self) { n in Button(title(n)) { notes.select(n) } }
@@ -597,9 +597,9 @@ struct ScratchpadView: View {
                     }
                     Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([notes.url]) }
                     Divider()
-                    Button("Scratchpad Settings…") {
-                        Scratchpad.shared.hide()  // the floating panel would sit on top of the Settings window
-                        Prefs.d.set(SettingsPage.scratchpad.rawValue, forKey: "settingsPage")
+                    Button("Notepad Settings…") {
+                        Notepad.shared.hide()  // the floating panel would sit on top of the Settings window
+                        Prefs.d.set(SettingsPage.notepad.rawValue, forKey: "settingsPage")
                         (NSApp.delegate as? App)?.openSettings()
                     }
                 } label: {
@@ -643,7 +643,7 @@ struct ScratchpadView: View {
             }
             .padding(.horizontal, 16).padding(.vertical, 10)
         }
-        .frame(minWidth: Scratchpad.minSize.width, minHeight: Scratchpad.minSize.height)
+        .frame(minWidth: Notepad.minSize.width, minHeight: Notepad.minSize.height)
         .ignoresSafeArea()  // the hidden title bar otherwise reserves ~28pt at the top
         .onAppear { notes.start() }
     }
@@ -693,7 +693,7 @@ struct ScratchpadView: View {
 
 // MARK: - Settings page
 
-struct ScratchpadPage: View {
+struct NotepadPage: View {
     @State private var shortcut = Shortcut.saved
     @State private var recording = false
     @State private var monitor: Any?
@@ -702,7 +702,7 @@ struct ScratchpadPage: View {
     @AppStorage("scratch.dir") private var customDir = ""
 
     var body: some View {
-        let dir = customDir.isEmpty ? defaultScratchDir : URL(fileURLWithPath: customDir)
+        let dir = customDir.isEmpty ? defaultNotepadDir : URL(fileURLWithPath: customDir)
         let inVault = vault(containing: dir)
         Form {
             Section {
@@ -718,15 +718,15 @@ struct ScratchpadPage: View {
                         }
                     }
                 }
-                Button("Open Scratchpad") { Scratchpad.shared.show() }
+                Button("Open Notepad") { Notepad.shared.show() }
             } footer: {
                 Text(taken ? "Another app already uses that shortcut. Pick a different one."
-                     : "Opens or closes the scratchpad from any app. Use ⌘, ⌥ or ⌃ plus a key; Esc cancels recording.")
+                     : "Opens or closes the notepad from any app. Use ⌘, ⌥ or ⌃ plus a key; Esc cancels recording.")
                     .foregroundStyle(taken ? .red : .secondary)
             }
             Section {
                 Toggle("Pinned (stays open when you click away)", isOn: $pinned)
-            } footer: { Text("Same as the pin button in the scratchpad. Unpinned, it hides when you click another window.") }
+            } footer: { Text("Same as the pin button in the notepad. Unpinned, it hides when you click another window.") }
             Section {
                 LabeledContent("Folder") {
                     Text(dir.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
@@ -755,7 +755,7 @@ struct ScratchpadPage: View {
             }
         }
         .formStyle(.grouped)
-        .navigationTitle("Scratchpad")
+        .navigationTitle("Notepad")
         .onDisappear { stopRecording() }
     }
 
@@ -766,7 +766,7 @@ struct ScratchpadPage: View {
         panel.canCreateDirectories = true
         panel.directoryURL = FileManager.default.fileExists(atPath: dir.path) ? dir : dir.deletingLastPathComponent()
         panel.prompt = "Use Folder"
-        panel.message = "Choose where Scratchpad notes are saved. Pick a folder inside an Obsidian vault to sync with Obsidian."
+        panel.message = "Choose where Notepad notes are saved. Pick a folder inside an Obsidian vault to sync with Obsidian."
         guard panel.runModal() == .OK, let url = panel.url else { return }
         setFolder(url)
     }
@@ -774,7 +774,7 @@ struct ScratchpadPage: View {
     /// nil = back to the default folder.
     func setFolder(_ url: URL?) {
         customDir = url?.path ?? ""
-        Scratchpad.shared.notes.use(scratchDir)
+        Notepad.shared.notes.use(notepadDir)
     }
 
     func set(_ s: Shortcut) {
