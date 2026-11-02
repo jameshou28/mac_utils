@@ -225,9 +225,6 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
             menu.addItem(mi)
         }
         menu.addItem(.separator())
-        let pad = NSMenuItem(title: "Scratchpad" + (Shortcut.saved.code < 0 ? "" : "    \(Shortcut.saved.label)"), action: #selector(openScratchpad), keyEquivalent: "")
-        pad.target = self
-        menu.addItem(pad)
         let settings = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
         settings.target = self
         menu.addItem(settings)
@@ -264,7 +261,6 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         desk.setEditing(true)
     }
 
-    @objc func openScratchpad() { Scratchpad.shared.show() }
 
     @objc func focus(_ sender: NSMenuItem) { hostApp(pid_t(sender.tag))?.activate() }
 
