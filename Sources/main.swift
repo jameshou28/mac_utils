@@ -105,6 +105,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
     var settingsWindow: NSWindow?
     var lastFetch = Date.distantPast
     var fetching = false
+    var keepAwake: KeepAwakeItem?
 
     func applicationDidFinishLaunching(_ n: Notification) {
         let menu = NSMenu()
@@ -113,6 +114,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         let center = UNUserNotificationCenter.current()
         center.delegate = self
         item.button?.title = "✳"
+        keepAwake = KeepAwakeItem()  // second menu bar icon, see KeepAwake.swift
         // Settings changes (symbols, colors, % toggle) show up immediately.
         var shownSources = Prefs.sources.filter(Prefs.shows)
         NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { _ in
@@ -132,6 +134,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
             }
         }
     }
+
+    func applicationWillTerminate(_ n: Notification) { KeepAwake.shared.stop() }  // release assertion, undo lid setting
 
     func refresh() {
         sessions = readSessions()
@@ -324,6 +328,20 @@ func selftest() {
                                               "secondary": ["usedPercent": 40.5, "windowDurationMins": 10080, "resetsAt": 1796132633]]])
     assert(cx.map(\.label) == ["5-hour", "Weekly"] && cx.map(\.pct) == [12, 40.5])
     assert(windowLabel(43200) == "Monthly")
+    // Keep Awake "Until…" → next occurrence of that clock time
+    var utc = Calendar(identifier: .gregorian); utc.timeZone = TimeZone(identifier: "UTC")!
+    let iso = ISO8601DateFormatter()
+    assert(nextOccurrence(of: iso.date(from: "2000-01-01T17:30:00Z")!, after: now, cal: utc) == iso.date(from: "2026-11-01T17:30:00Z"), "later today")
+    assert(nextOccurrence(of: iso.date(from: "2000-01-01T09:15:00Z")!, after: now, cal: utc) == iso.date(from: "2026-11-02T09:15:00Z"), "already passed → tomorrow")
+    assert(timeLeft(42) == "42s" && timeLeft(5400) == "1h 30m")
+    // Keep Awake assertion actually registers with powerd
+    let ka = KeepAwake()
+    func held() -> Bool { (runTool("pmset", ["-g", "assertions"]) ?? "").contains("MenubarAI Keep Awake") }
+    ka.start("1h", until: Date().addingTimeInterval(3600))
+    assert(held() && ka.active, "assertion held while active")
+    ka.stop()
+    assert(!held() && !ka.active, "assertion released on stop")
+
     // render the real title + menu against live data
     _ = NSApplication.shared
     let a = App(), m = NSMenu()
@@ -373,6 +391,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--snapshot"), i + 1 < CommandLi
                  "settings-\(page.rawValue.replacingOccurrences(of: " ", with: ""))", dark: dark)
         }
         shot(SettingsView(), "settings-window", dark: dark)
+        shot(KeepAwakeView(awake: .shared).background(Color(nsColor: .windowBackgroundColor)), "keep-awake", dark: dark)
         for style in ["compact", "full"] {
             shot(VStack(alignment: .leading, spacing: 10) {
                 ForEach(live, id: \.source) { UsageSection(usage: $0, style: style) }
