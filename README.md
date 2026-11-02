@@ -14,6 +14,43 @@ Next to it is the share of one limit used (`✳  41%`), Claude 5-hour by default
 
 Click it for usage per account (Claude, Codex) and a list of live sessions. Click a session to jump to its terminal.
 
+## Keep Awake (second icon)
+
+A separate ☕ icon in the menu bar (same app), like Amphetamine/Vorssaint. **Left-click** opens a menu: an on/off switch, timed chips (15m–8h, ∞, Until + a ± time stepper; click an active chip to stop). **Right-click** starts your default duration, or stops it if on. Settings › Keep Awake has the default duration, active icon + color, allow display sleep, start when the app opens, move the pointer slightly while idle (needs Accessibility), and keep going with the lid closed.
+
+- Uses an IOKit power assertion (`pmset -g assertions` shows "MenubarAI Keep Awake").
+- Lid closed = `pmset -a disablesleep 1` while active. The first time you turn it on, one admin prompt installs `/etc/sudoers.d/menubarai-pmset`, which allows only `pmset -a disablesleep 0|1`. It is undone on stop, on quit, and on the next launch after a crash.
+
+## System Stats (CPU, GPU, Memory, Disk)
+
+One menu bar item per metric (⌘-drag to reorder; each can be hidden). Click one for a dropdown with a live 2-minute graph, key numbers and the top 5 processes.
+
+Each metric has its own Settings page with the same layout: big current value, history graph (1m/5m/15m/1h), details (per-core bars for CPU, volumes for Disk), top processes (5–20), and menu bar options: display (value, graph, bar, graph + value, bar + value), label (icon, name, name above value, none), which value (e.g. CPU total/user/system/load, Memory used %/used/free/swap, Disk used %/free/read-write speed), graph color, and a highlight threshold + color. Update interval (1–10s) is shared.
+
+- CPU: `host_processor_info` tick deltas. GPU: IOKit `IOAccelerator` `PerformanceStatistics`; per-process GPU % from each client's `accumulatedGPUTime`. Memory: `host_statistics64` (app + wired + compressed, like Activity Monitor), swap and pressure from sysctl. Disk: volume capacity + IOKit `IOBlockStorageDriver` byte counters.
+- Processes come from `ps` (CPU %, all users) plus `proc_pid_rusage` (memory footprint, disk I/O; your own processes only), and are only collected while a dropdown or stats page is open.
+
+## Scratchpad
+
+A floating markdown notepad, opened from any app with a global shortcut (default ⌃⌥N, set in Settings › Scratchpad) or the ✳ dropdown. No extra menu bar icon.
+
+- Each tab is a `.md` file in the folder set in Settings › Scratchpad (**Choose Folder…**). The default is `Scratchpad/` in your open Obsidian vault (read from Obsidian's own vault list), or `~/Documents/Scratchpad` without Obsidian. Inside a vault, edits made in Obsidian show up within 2 s and ⋯ › Open in Obsidian works; outside one they're plain markdown files. It saves by itself. Same live markdown as the Desklets Notes widget (headings, bold/italic/strike, code, lists, checkboxes, quotes, links, rules).
+- Tabs: **+** new, double-click a name to rename the file, × closes the tab (the file stays), **⋯** reopens any note or opens it in Obsidian/Finder.
+- Bottom bar: **Aa** text size + monospaced, **eye** shows the raw markdown, copy all, move to Trash.
+- **Pin**: pinned, it stays open when you click away; unpinned, clicking elsewhere or Esc hides it. Resizable with a minimum size and no maximum; it remembers its size and spot.
+- It takes the keyboard without pulling MenubarAI to the front (non-activating panel), so the app you were in stays active.
+
+## Desktop widgets
+
+The Desklets widgets (formerly the separate Widgets app, github.com/jameshou28/widgets) now run inside MenubarAI: Clock, Calendar, System Stats, Weather, Bluetooth, Notes, Now Playing, Timer and Claude, as Liquid Glass widgets on the desktop of every monitor. Code in `Sources/Desk/`.
+
+- **Arrange:** while the Settings window is open, drag widgets; they snap to a 180 pt grid and push others aside.
+- **Right-click** a widget: size (S/M/L/XL), clock options, accent color, Widget Settings…, Remove.
+- **Settings › Widgets:** show/hide and size each one, clock, weather city, notes folder. **Settings › Appearance:** accent color and glass.
+- The Claude widget shows the same usage numbers as the menu bar (one poll), Notes uses the Scratchpad's editor and saves to `Desktop Notes/` in your Obsidian vault.
+- The first launch copies the old Widgets app's layout and settings over.
+- Requires macOS 26 (Liquid Glass). Now Playing uses the bundled `vendor/mediaremote-adapter` (BSD-3-Clause).
+
 ## Settings (⌘, from the dropdown)
 
 A window with a sidebar:

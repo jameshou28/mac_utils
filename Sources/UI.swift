@@ -262,28 +262,53 @@ func hexBinding(_ hex: Binding<String>, fallback: NSColor) -> Binding<Color> {
 // MARK: Pages
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case home = "Home", dropdown = "Dropdown", menuBar = "Menu bar"
+    case home = "Home", notifications = "Notifications", dropdown = "Dropdown", menuBar = "Menu bar", keepAwake = "Keep Awake", scratchpad = "Scratchpad"
+    case cpu = "CPU", gpu = "GPU", memory = "Memory", disk = "Disk"
+    case widgets = "Widgets", widgetAppearance = "Appearance"
     var id: String { rawValue }
+    /// Sidebar groups; nil title = top, ungrouped.
+    static let groups: [(title: String?, pages: [SettingsPage])] = [
+        (nil, [.home, .notifications]),
+        ("MenubarAI", [.dropdown, .menuBar]),
+        ("Keep Awake", [.keepAwake]),
+        ("Scratchpad", [.scratchpad]),
+        ("System Stats", [.cpu, .gpu, .memory, .disk]),
+        ("Widgets", [.widgets, .widgetAppearance]),
+    ]
+    /// System stats pages ("CPU" → .cpu); nil for the others.
+    var metric: Metric? { Metric(rawValue: rawValue.lowercased()) }
     var icon: String {
         switch self {
         case .home: return "house"
+        case .notifications: return "bell.badge"
+        case .widgets: return "square.grid.2x2"
+        case .widgetAppearance: return "paintpalette"
         case .dropdown: return "list.bullet.rectangle"
         case .menuBar: return "menubar.rectangle"
+        case .keepAwake: return "cup.and.saucer"
+        case .scratchpad: return "note.text"
+        default: return metric!.icon
         }
     }
 }
 
 struct SettingsView: View {
-    @State var page: SettingsPage? = .home
+    @AppStorage("settingsPage") private var page = SettingsPage.home  // remembered; Keep Awake menu jumps here
 
     var body: some View {
         NavigationSplitView {
-            List(SettingsPage.allCases, selection: $page) { p in
-                Label(p.rawValue, systemImage: p.icon).tag(p)
+            List(selection: Binding<SettingsPage?>(get: { page }, set: { if let p = $0 { page = p } })) {
+                ForEach(SettingsPage.groups, id: \.pages) { g in
+                    if let title = g.title {
+                        Section(title) { ForEach(g.pages) { p in Label(p.rawValue, systemImage: p.icon).tag(p) } }
+                    } else {
+                        ForEach(g.pages) { p in Label(p.rawValue, systemImage: p.icon).tag(p) }
+                    }
+                }
             }
             .navigationSplitViewColumnWidth(180)
         } detail: {
-            SettingsPageView(page: page ?? .home)
+            SettingsPageView(page: page)
         }
         .frame(width: 900, height: 660)
     }
@@ -294,18 +319,20 @@ struct SettingsPageView: View {
     var body: some View {
         switch page {
         case .home: HomePage()
+        case .notifications: NotificationsPage()
+        case .widgets: DeskWidgetsPage()
+        case .widgetAppearance: DeskAppearancePage()
         case .dropdown: DropdownPage()
         case .menuBar: MenuBarPage()
+        case .keepAwake: KeepAwakePage()
+        case .scratchpad: ScratchpadPage()
+        default: StatsPage(metric: page.metric!).id(page)  // fresh view per metric so its @AppStorage keys switch
         }
     }
 }
 
 struct HomePage: View {
-    @AppStorage("notifyDone") private var notifyDone = true
-    @AppStorage("notifyWaiting") private var notifyWaiting = true
-    @AppStorage("muteWhenFocused") private var mute = true
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
-    @State private var notificationsBlocked = false
     @StateObject private var accounts = AccountStatus()
     @State private var login: LoginSession?
     @State private var confirmCodexRelogin = false
@@ -333,24 +360,10 @@ struct HomePage: View {
                         .font(.caption).fontWeight(.regular).foregroundStyle(.secondary)
                 }
             }
-            Section {
-                Toggle("Notify when a prompt finishes", isOn: $notifyDone)
-                Toggle("Notify when a session needs you", isOn: $notifyWaiting)
-                Toggle("Mute when its terminal is focused", isOn: $mute)
-            } header: { Text("Notifications") } footer: {
-                if notificationsBlocked {
-                    Text("macOS notifications are off for MenubarAI, so plain alerts are used. Turn them on in System Settings › Notifications.")
-                }
-            }
         }
         .formStyle(.grouped)
         .navigationTitle("Home")
-        .onAppear {
-            accounts.refresh()
-            UNUserNotificationCenter.current().getNotificationSettings { s in
-                DispatchQueue.main.async { notificationsBlocked = s.authorizationStatus != .authorized }
-            }
-        }
+        .onAppear { accounts.refresh() }
     }
 
     @ViewBuilder func accountRow(_ provider: LoginSession.Provider, _ status: String, _ ok: Bool) -> some View {
@@ -537,5 +550,33 @@ struct MenuBarPage: View {
         }
         .formStyle(.grouped)
         .navigationTitle("Menu bar")
+    }
+}
+
+struct NotificationsPage: View {
+    @AppStorage("notifyDone") private var notifyDone = true
+    @AppStorage("notifyWaiting") private var notifyWaiting = true
+    @AppStorage("muteWhenFocused") private var mute = true
+    @State private var notificationsBlocked = false
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Notify when a prompt finishes", isOn: $notifyDone)
+                Toggle("Notify when a session needs you", isOn: $notifyWaiting)
+                Toggle("Mute when its terminal is focused", isOn: $mute)
+            } header: { Text("Claude Code sessions") } footer: {
+                if notificationsBlocked {
+                    Text("macOS notifications are off for MenubarAI, so plain alerts are used. Turn them on in System Settings › Notifications.")
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .navigationTitle("Notifications")
+        .onAppear {
+            UNUserNotificationCenter.current().getNotificationSettings { s in
+                DispatchQueue.main.async { notificationsBlocked = s.authorizationStatus != .authorized }
+            }
+        }
     }
 }

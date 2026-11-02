@@ -106,6 +106,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
     var lastFetch = Date.distantPast
     var fetching = false
     var keepAwake: KeepAwakeItem?
+    var statsItems: StatsItems?
 
     func applicationDidFinishLaunching(_ n: Notification) {
         let menu = NSMenu()
@@ -114,7 +115,15 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         let center = UNUserNotificationCenter.current()
         center.delegate = self
         item.button?.title = "✳"
-        keepAwake = KeepAwakeItem()  // second menu bar icon, see KeepAwake.swift
+        desk.openSettings = { [weak self] page in
+            Prefs.d.set(page.rawValue, forKey: "settingsPage")
+            self?.openSettings()
+        }
+        desk.closeSettings = { [weak self] in self?.settingsWindow?.close() }
+        desk.start()  // desktop widgets, see Sources/Desk
+        Scratchpad.shared.setUp()  // global shortcut, see Scratchpad.swift
+        keepAwake = KeepAwakeItem(openSettings: { [weak self] in self?.openSettings() })  // second menu bar icon, see KeepAwake.swift
+        statsItems = StatsItems(openSettings: { [weak self] in self?.openSettings() })  // CPU/GPU/Memory/Disk, see StatsUI.swift
         // Settings changes (symbols, colors, % toggle) show up immediately.
         var shownSources = Prefs.sources.filter(Prefs.shows)
         NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { _ in
@@ -156,6 +165,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
                 self.lastFetch = Date()
                 // keep the last good numbers for a source that failed this round
                 self.usage = Prefs.sources.filter(Prefs.shows).compactMap { src in fresh.first { $0.source == src } ?? self.usage.first { $0.source == src } }
+                ClaudeStore.shared.usage = self.usage  // the Claude desktop widget shows the same numbers
+                ClaudeStore.shared.loading = false
                 self.updateTitle()
             }
         }
@@ -214,6 +225,9 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
             menu.addItem(mi)
         }
         menu.addItem(.separator())
+        let pad = NSMenuItem(title: "Scratchpad" + (Shortcut.saved.code < 0 ? "" : "    \(Shortcut.saved.label)"), action: #selector(openScratchpad), keyEquivalent: "")
+        pad.target = self
+        menu.addItem(pad)
         let settings = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
         settings.target = self
         menu.addItem(settings)
@@ -233,8 +247,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
     }
 
     @objc func openSettings() {
-        NotificationCenter.default.addObserver(forName: .accountsChanged, object: nil, queue: .main) { [weak self] _ in self?.fetchUsage() }
         if settingsWindow == nil {
+            NotificationCenter.default.addObserver(forName: .accountsChanged, object: nil, queue: .main) { [weak self] _ in self?.fetchUsage() }
             let w = NSWindow(contentViewController: NSHostingController(rootView: SettingsView()))
             w.title = "MenubarAI Settings"
             w.styleMask = [.titled, .closable, .miniaturizable, .fullSizeContentView]
@@ -242,10 +256,15 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
             w.isReleasedWhenClosed = false
             w.center()
             settingsWindow = w
+            // widgets can be dragged only while Settings is open
+            NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { _ in desk.setEditing(false) }
         }
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.makeKeyAndOrderFront(nil)
+        desk.setEditing(true)
     }
+
+    @objc func openScratchpad() { Scratchpad.shared.show() }
 
     @objc func focus(_ sender: NSMenuItem) { hostApp(pid_t(sender.tag))?.activate() }
 
@@ -334,13 +353,165 @@ func selftest() {
     assert(nextOccurrence(of: iso.date(from: "2000-01-01T17:30:00Z")!, after: now, cal: utc) == iso.date(from: "2026-11-01T17:30:00Z"), "later today")
     assert(nextOccurrence(of: iso.date(from: "2000-01-01T09:15:00Z")!, after: now, cal: utc) == iso.date(from: "2026-11-02T09:15:00Z"), "already passed → tomorrow")
     assert(timeLeft(42) == "42s" && timeLeft(5400) == "1h 30m")
+    // Scratchpad notes: create / rename / close in a temp folder
+    let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("scratch-selftest-\(getpid())")
+    try! FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+    let store = NoteStore(dir: tmpDir, key: "selftest.scratch", base: "Scratchpad")
+    assert(store.create() == "Scratchpad 1.md" && store.create() == "Scratchpad 2.md")
+    store.select("Scratchpad 1.md"); store.select("Scratchpad 2.md")
+    assert(store.rename("Scratchpad 2.md", to: "Ideas: v2"), "rename")
+    assert(store.current == "Ideas- v2.md" && store.open == ["Scratchpad 1.md", "Ideas- v2.md"] && store.exists("Ideas- v2.md") && !store.exists("Scratchpad 2.md"))
+    assert(!store.rename("Ideas- v2.md", to: "Scratchpad 1"), "name taken")
+    assert(!store.rename("Ideas- v2.md", to: "  "), "empty")
+    assert(store.rename("Ideas- v2.md", to: "ideas- V2") && store.exists("ideas- V2.md"), "case-only rename")
+    store.close("ideas- V2.md")
+    assert(store.open == ["Scratchpad 1.md"] && store.exists("ideas- V2.md"), "closing a tab keeps the file")
+    try? FileManager.default.removeItem(at: tmpDir)
+    ["open", "current"].forEach { Prefs.d.removeObject(forKey: "selftest.scratch.\($0)") }
+    // switching folders reopens the new folder's notes
+    let tmp2 = FileManager.default.temporaryDirectory.appendingPathComponent("scratch-selftest2-\(getpid())")
+    try! FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+    let mover = NoteStore(dir: tmpDir, key: "selftest.scratch", base: "Scratchpad")
+    mover.use(tmp2)
+    let until = Date().addingTimeInterval(3)
+    while mover.open.isEmpty && Date() < until { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+    assert(mover.dir == tmp2 && mover.open == ["Scratchpad 1.md"] && FileManager.default.fileExists(atPath: tmp2.appendingPathComponent("Scratchpad 1.md").path), "use(): \(mover.open)")
+    mover.use(tmp2)  // same folder: no-op
+    assert(mover.open == ["Scratchpad 1.md"])
+    try? FileManager.default.removeItem(at: tmp2); try? FileManager.default.removeItem(at: tmpDir)
+    ["open", "current"].forEach { Prefs.d.removeObject(forKey: "selftest.scratch.\($0)") }
+    // which Obsidian vault holds a folder
+    let vaults = [URL(fileURLWithPath: "/u/Docs/Personal")]
+    assert(vault(containing: URL(fileURLWithPath: "/u/Docs/Personal/Scratchpad"), in: vaults) == vaults[0])
+    assert(vault(containing: URL(fileURLWithPath: "/u/Docs/Personal"), in: vaults) == vaults[0])
+    assert(vault(containing: URL(fileURLWithPath: "/u/Docs/PersonalOld/Scratchpad"), in: vaults) == nil, "prefix of a different folder")
+    assert(vault(containing: URL(fileURLWithPath: "/u/Docs/Scratchpad"), in: []) == nil, "no Obsidian")
+    assert(defaultScratchDir.lastPathComponent == "Scratchpad")
+    // shortcut recorder
+    assert(Shortcut.from(code: 45, flags: [.control, .option], chars: "n")?.label == "⌃⌥N")
+    assert(Shortcut.from(code: 49, flags: [.command, .shift], chars: " ")?.label == "⇧⌘Space")
+    assert(Shortcut.from(code: 45, flags: [.shift], chars: "n") == nil, "needs ⌘/⌥/⌃")
+    // desktop widgets (ported from the Desklets app)
+    do {
+        let a = deskCpuTicks()!
+        usleep(300_000)
+        let b = deskCpuTicks()!
+        let cpu = cpuPercent(a, b)
+        assert((0...100).contains(cpu), "cpu \(cpu)")
+        let m = memory()!
+        assert(m.used > 0 && m.used <= m.total, "mem \(m)")
+        let dk = disk()!
+        assert(dk.free > 0 && dk.free <= dk.total, "disk \(dk)")
+        var g = Calendar(identifier: .gregorian)
+        g.firstWeekday = 1
+        let feb2028 = g.date(from: DateComponents(year: 2028, month: 2, day: 10))!
+        let grid = monthGrid(feb2028, g)
+        assert(grid.compactMap { $0 }.count == 29 && grid.prefix(while: { $0 == nil }).count == 2, "feb 2028 \(grid)")  // Feb 1 2028 is a Tuesday
+        g.firstWeekday = 2
+        assert(monthGrid(feb2028, g).prefix(while: { $0 == nil }).count == 1, "monday-first")
+        assert(WSize.allCases.map(\.size) == [CGSize(width: 170, height: 170), CGSize(width: 350, height: 170),
+                                              CGSize(width: 350, height: 350), CGSize(width: 710, height: 350)], "apple sizes")
+        let wjson = #"{"timezone":"America/New_York","current":{"temperature_2m":52.7,"weather_code":2,"is_day":1},"hourly":{"time":["2026-11-01T17:00","2026-11-01T18:00","2026-11-01T19:00"],"temperature_2m":[55.1,53.0,51.2],"weather_code":[1,2,61]},"daily":{"time":["2026-11-01","2026-11-02"],"temperature_2m_max":[58.0,61.5],"temperature_2m_min":[44.0,47.2],"weather_code":[2,61]}}"#
+        var nyc = Calendar(identifier: .gregorian)
+        nyc.timeZone = TimeZone(identifier: "America/New_York")!
+        let wnow = nyc.date(from: DateComponents(year: 2026, month: 11, day: 1, hour: 18, minute: 30))!
+        let wd = parseWeather(Data(wjson.utf8), now: wnow)!
+        assert(wd.temp == 52.7 && wd.code == 2 && wd.isDay && wd.days.count == 2 && wd.days[1].hi == 61.5, "weather \(wd)")
+        assert(wd.hours.map(\.temp) == [53.0, 51.2], "hours from the current hour on: \(wd.hours)")  // 17:00 is over an hour ago
+        assert(weatherLook(61).text == "Rain" && weatherLook(0, day: false).symbol == "moon.stars.fill")
+        let bjson = #"{"SPBluetoothDataType":[{"device_connected":[{"James’s AirPods":{"device_minorType":"Headphones","device_batteryLevelLeft":"80%","device_batteryLevelRight":"75%","device_batteryLevelCase":"40%"}},{"Magic Keyboard":{"device_minorType":"Keyboard","device_batteryLevelMain":"62%"}}],"device_not_connected":[{"Old Mouse":{"device_minorType":"Mouse"}}]}]}"#
+        let bt = parseBluetooth(Data(bjson.utf8))
+        assert(bt.map(\.name) == ["James’s AirPods", "Magic Keyboard"], "bt names \(bt.map(\.name))")
+        assert(bt[0].batteries.map(\.label) == ["L", "R", "Case"] && bt[0].batteries.map(\.pct) == [80, 75, 40] && bt[0].symbol == "airpods")
+        assert(bt[1].batteries.map(\.pct) == [62] && bt[1].symbol == "keyboard")
+        assert(parseBluetooth(Data("{}".utf8)).isEmpty)
+        let desc = NSAppleEventDescriptor.list()
+        for (i, v) in ["Bloom", "The Paper Kites", "Woodland", "playing"].enumerated() { desc.insert(NSAppleEventDescriptor(string: v), at: i + 1) }
+        desc.insert(NSAppleEventDescriptor(double: 42.5), at: 5)
+        desc.insert(NSAppleEventDescriptor(double: 215), at: 6)
+        desc.insert(NSAppleEventDescriptor(string: "https://i.scdn.co/image/x"), at: 7)
+        let tr = parseTrack(app: "Spotify", desc)!
+        assert(tr.title == "Bloom" && tr.playing && tr.position == 42.5 && tr.duration == 215, "track \(tr)")
+        assert(parseTrack(app: "Music", NSAppleEventDescriptor.list()) == nil)
+        let md = NSTextStorage(string: "# Title\n**bold** and *it* and `code`\n- [x] done\n- item")
+        styleMarkdown(md, accent: .systemGreen)
+        func fontAt(_ i: Int) -> NSFont { md.attribute(.font, at: i, effectiveRange: nil) as! NSFont }
+        assert(fontAt(2).pointSize == 22 && fontAt(2).fontDescriptor.symbolicTraits.contains(.bold), "heading")
+        assert(fontAt(10).fontDescriptor.symbolicTraits.contains(.bold), "bold")
+        assert(fontAt(22).fontDescriptor.symbolicTraits.contains(.italic), "italic")
+        assert(fontAt(31).isFixedPitch, "code")
+        let doneAt = (md.string as NSString).range(of: "done").location
+        assert(md.attribute(.strikethroughStyle, at: doneAt, effectiveRange: nil) != nil, "checked item struck through")
+        assert(md.attribute(.foregroundColor, at: (md.string as NSString).range(of: "- item").location, effectiveRange: nil) as? NSColor == .systemGreen, "bullet")
+        assert(fontAt(0).pointSize < 1 && fontAt(8).pointSize < 1, "# and ** hidden away from the cursor")
+        let itemAt = (md.string as NSString).range(of: "- item").location
+        assert(md.attribute(.mdBullet, at: itemAt, effectiveRange: nil) != nil, "- renders as a bullet")
+        let rule = NSTextStorage(string: "above\n---\nbelow\n- - -")
+        styleMarkdown(rule, accent: .systemGreen)
+        assert(rule.attribute(.mdRule, at: 6, effectiveRange: nil) != nil && rule.attribute(.mdRule, at: 0, effectiveRange: nil) == nil, "--- is a rule")
+        assert(rule.attribute(.mdRule, at: 16, effectiveRange: nil) != nil && rule.attribute(.mdBullet, at: 16, effectiveRange: nil) == nil, "- - - is a rule, not a bullet")
+        styleMarkdown(rule, accent: .systemGreen, reveal: NSRange(location: 6, length: 4))
+        assert(rule.attribute(.mdRule, at: 6, effectiveRange: nil) == nil, "--- shown as text on the cursor's line")
+        styleMarkdown(md, accent: .systemGreen, reveal: NSRange(location: 0, length: 8))
+        assert(fontAt(0).pointSize > 1 && fontAt(8).pointSize < 1, "# shown on the cursor's line only")
+        let vf = NSRect(x: 0, y: 0, width: 1512, height: 949)
+        let gf = gridFrame(col: 1, row: 2, size: WSize.medium.size, in: vf)
+        assert(gf == NSRect(x: 200, y: 949 - 20 - 360 - 170, width: 350, height: 170), "grid frame \(gf)")
+        assert(gridCell(of: gf, in: vf) == (1, 2), "grid cell round trip")
+        let small = NSRect(x: 0, y: 0, width: 800, height: 600)  // a cell past a smaller screen's edge is pulled back on
+        assert(gridFrame(col: 9, row: 9, size: WSize.large.size, in: small).maxX <= 800 - gridMargin + 1, "clamped onto smaller screen")
+        // no stacking: dropping X onto B pushes B down, which pushes C down (whole column cascades)
+        let before = [Slot(id: "A", col: 0, row: 0, w: 1, h: 1), Slot(id: "B", col: 0, row: 1, w: 2, h: 1),
+                      Slot(id: "C", col: 0, row: 2, w: 1, h: 1), Slot(id: "X", col: 0, row: 1, w: 1, h: 1)]
+        let after = Dictionary(uniqueKeysWithValues: resolveOverlaps(before, moved: "X", cols: 6, rows: 5).map { ($0.id, ($0.col, $0.row)) })
+        assert(after["X"]! == (0, 1) && after["A"]! == (0, 0) && after["B"]! == (0, 2) && after["C"]! == (0, 3), "push down \(after)")
+        // pushed past the bottom → first free spot to the right
+        let tight = Dictionary(uniqueKeysWithValues: resolveOverlaps(before, moved: "X", cols: 6, rows: 3).map { ($0.id, ($0.col, $0.row)) })
+        assert(tight["B"]! == (0, 2) && tight["C"]! == (1, 0), "overflow moves right \(tight)")
+        let untouched = [Slot(id: "A", col: 0, row: 0, w: 1, h: 1), Slot(id: "B", col: 3, row: 3, w: 1, h: 1)]
+        assert(resolveOverlaps(untouched, moved: "A", cols: 6, rows: 5) == untouched, "no overlap, nothing moves")
+
+        let old: [String: Any] = ["accent": "#6BCC87", "cell.clock": "0,0", "size.notes": "large", "notes.open": ["a.md"], "SomethingElse": 1, "NSWindow Frame desklet.clock": "1 2 3 4"]
+        assert(Set(deskletsKeys(old).keys) == ["accent", "cell.clock", "size.notes", "notes.open", "NSWindow Frame desklet.clock"], "migration picks widget keys only")
+    }
     // Keep Awake assertion actually registers with powerd
     let ka = KeepAwake()
-    func held() -> Bool { (runTool("pmset", ["-g", "assertions"]) ?? "").contains("MenubarAI Keep Awake") }
+    // only this process's assertion: the installed app may be holding its own
+    func held() -> Bool { (runTool("pmset", ["-g", "assertions"]) ?? "").split(separator: "\n").contains { $0.contains("pid \(getpid())(") && $0.contains("MenubarAI Keep Awake") } }
     ka.start("1h", until: Date().addingTimeInterval(3600))
     assert(held() && ka.active, "assertion held while active")
     ka.stop()
     assert(!held() && !ka.active, "assertion released on stop")
+
+    // System stats: pure helpers
+    let u = cpuUsage(prev: [[100, 50, 800, 0], [UInt32.max - 9, 0, 0, 0]], cur: [[160, 70, 900, 20], [10, 0, 0, 0]])
+    assert(u[0].user == 40 && u[0].sys == 10, "50% busy core: \(u[0])")
+    assert(u[1].user == 100, "tick counter wrap: \(u[1])")
+    assert(shortBytes(512 * 1024) == "512K" && shortBytes(3.4 * 1048576) == "3.4M" && shortBytes(12 * 1073741824) == "12G"
+           && shortBytes(1.5 * 1073741824) == "1.5G", "\(shortBytes(1.5 * 1073741824))")
+    for m in Metric.allCases {
+        assert(NSImage(systemSymbolName: m.icon, accessibilityDescription: nil) != nil, "symbol \(m.icon)")
+        assert(m.page.metric == m)
+    }
+    // live sample: two passes so rates and per-process deltas have a baseline
+    let sm = Sampler()
+    _ = sm.sample(procs: true)
+    Thread.sleep(forTimeInterval: 1)
+    let (snap, smp, ps) = sm.sample(procs: true)
+    assert((0...100).contains(snap.cpu) && snap.cores.count == ProcessInfo.processInfo.processorCount, "cpu \(snap.cpu) cores \(snap.cores.count)")
+    assert(snap.memUsed > 0 && snap.memUsed < snap.memTotal && (0...100).contains(snap.memPct), "mem \(snap.memUsed)")
+    assert(snap.root.map { $0.total > $0.free && $0.free > 0 } == true, "root volume \(String(describing: snap.root))")
+    assert(!snap.gpuName.isEmpty && (0...100).contains(snap.gpuUtil), "gpu \(snap.gpuName) \(snap.gpuUtil)")
+    assert(smp.read >= 0 && smp.write >= 0)
+    let procs = ps ?? []
+    assert(procs.count > 50 && procs.contains { $0.name == "WindowServer" }, "processes \(procs.count)")
+    for m in Metric.allCases {
+        for style in statsStyles.map(\.0) { for label in statsLabels.map(\.0) {
+            assert(statsImage(m, snap, [], style: style, label: label).size.width > 0)
+        } }
+        print("\(m.title): \(valueText(m, m.choices[0].key, snap))  \(headline(m, snap).detail)  top: "
+              + procs.sorted { $0.sortKey(m) > $1.sortKey(m) }.prefix(3).map { "\($0.name) \(procValue(m, $0))" }.joined(separator: ", "))
+    }
 
     // render the real title + menu against live data
     _ = NSApplication.shared
@@ -385,13 +556,41 @@ if let i = CommandLine.arguments.firstIndex(of: "--snapshot"), i + 1 < CommandLi
         try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: "\(dir)/\(name)-\(dark ? "dark" : "light").png"))
     }
     let live = [fetchClaudeUsage(), fetchCodex()?.usage].compactMap { $0 }, ses = readSessions()
+    Prefs.d.set(1.0, forKey: "stats.interval")
+    Stats.shared.watch(true)
+    RunLoop.main.run(until: Date().addingTimeInterval(8))  // a few seconds of history for the graphs
+    Prefs.d.removeObject(forKey: "stats.interval")
     for dark in [true, false] {
         for page in SettingsPage.allCases {
-            shot(SettingsPageView(page: page).frame(width: 720, height: 1000).background(Color(nsColor: .windowBackgroundColor)),
+            shot(SettingsPageView(page: page).frame(width: 720, height: page.metric == nil ? 1000 : 2100).background(Color(nsColor: .windowBackgroundColor)),
                  "settings-\(page.rawValue.replacingOccurrences(of: " ", with: ""))", dark: dark)
         }
         shot(SettingsView(), "settings-window", dark: dark)
-        shot(KeepAwakeView(awake: .shared).background(Color(nsColor: .windowBackgroundColor)), "keep-awake", dark: dark)
+        let demo = NoteStore(dir: scratchDir, key: "snapshot.scratch", base: "Scratchpad")
+        demo.started = true; demo.open = ["Scratchpad 1.md", "Groceries.md", "Ideas.md"]; demo.current = "Groceries.md"
+        demo.text = "# Groceries\n- oat milk\n- [x] eggs\n---\n**Call** `dentist` Tue, see [[Calendar]]"
+        // the real panel (titled, full-size content), so title-bar insets show up as they do on screen
+        let panel = Scratchpad.shared.makePanel(demo)
+        panel.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        panel.setFrame(NSRect(x: 0, y: 0, width: 420, height: 300), display: true)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+        if let v = panel.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+            v.cacheDisplay(in: v.bounds, to: rep)
+            try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: "\(dir)/scratchpad-panel-\(dark ? "dark" : "light").png"))
+        }
+        shot(ScratchpadView(notes: demo).frame(width: 420, height: 300).background(Color(nsColor: .windowBackgroundColor)), "scratchpad", dark: dark)
+        for k in Kind.allCases {
+            shot(WidgetView(kind: k, size: .medium)
+                    .background(LinearGradient(colors: dark ? [.indigo, .black] : [.cyan, .white], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .clipShape(RoundedRectangle(cornerRadius: 22)), "widget-\(k.rawValue)", dark: dark)
+        }
+        shot(KeepAwakeMenu(awake: .shared).padding(.vertical, 6).background(Color(nsColor: .windowBackgroundColor)), "keep-awake-menu", dark: dark)
+        for m in Metric.allCases {
+            shot(StatsMenu(metric: m, stats: .shared).padding(.vertical, 6).background(Color(nsColor: .windowBackgroundColor)), "stats-menu-\(m.rawValue)", dark: dark)
+            shot(HStack(spacing: 14) {
+                ForEach(statsStyles, id: \.0) { st in Image(nsImage: statsImage(m, Stats.shared.snap, Stats.shared.history, style: st.0, label: st.0 == "value" ? "stacked" : "icon")) }
+            }.padding(6).background(Color(nsColor: .windowBackgroundColor)), "stats-bar-\(m.rawValue)", dark: dark)
+        }
         for style in ["compact", "full"] {
             shot(VStack(alignment: .leading, spacing: 10) {
                 ForEach(live, id: \.source) { UsageSection(usage: $0, style: style) }

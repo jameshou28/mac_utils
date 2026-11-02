@@ -25,6 +25,9 @@ enum Awake {
     static var jiggle: Bool { d.bool(forKey: "awake.jiggle") }
     static var jiggleInterval: Double { d.object(forKey: "awake.jiggleInterval") as? Double ?? 60 }
     static var lid: Bool { d.bool(forKey: "awake.lid") }
+    static var defaultChip: (label: String, secs: TimeInterval?) {
+        chips.first { $0.label == d.string(forKey: "awake.default") } ?? chips[2]  // 1h
+    }
 }
 
 /// Next time the clock shows `t`'s hour:minute, strictly after `now` (rolls to tomorrow if it's passed).
@@ -141,30 +144,54 @@ final class KeepAwake: ObservableObject {
     }
 }
 
-// MARK: - Menu bar icon + popover
+// MARK: - Menu bar icon + menu
 
-final class KeepAwakeItem: NSObject {
+/// Left click opens a real NSMenu (closes on any outside click, same look as the main dropdown);
+/// right click starts the default duration, or stops if already on.
+final class KeepAwakeItem: NSObject, NSMenuDelegate {
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-    let popover = NSPopover()
+    let menu = NSMenu()
+    let openSettings: () -> Void
 
-    override init() {
+    init(openSettings: @escaping () -> Void) {
+        self.openSettings = openSettings
         super.init()
-        let host = NSHostingController(rootView: KeepAwakeView(awake: .shared))
-        host.sizingOptions = .preferredContentSize
-        popover.contentViewController = host
-        popover.behavior = .transient
+        menu.delegate = self
         item.button?.target = self
         item.button?.action = #selector(click)
+        item.button?.sendAction(on: [.leftMouseDown, .rightMouseUp])
         KeepAwake.shared.onChange = { [weak self] in self?.updateIcon() }
         if Awake.onLaunch { KeepAwake.shared.start("∞", until: nil) }
         updateIcon()
     }
 
     @objc func click() {
-        guard let b = item.button else { return }
-        if popover.isShown { return popover.performClose(nil) }
-        NSApp.activate(ignoringOtherApps: true)  // so the time picker gets keystrokes
-        popover.show(relativeTo: b.bounds, of: b, preferredEdge: .minY)
+        if NSApp.currentEvent?.type == .rightMouseUp {
+            let a = KeepAwake.shared, c = Awake.defaultChip
+            return a.active ? a.stop() : a.start(c.label, until: c.secs.map { Date().addingTimeInterval($0) })
+        }
+        // ponytail: attach the menu only for this click, so right click can do something else
+        item.menu = menu
+        item.button?.performClick(nil)
+        item.menu = nil
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        let host = NSHostingView(rootView: KeepAwakeMenu(awake: .shared))
+        host.frame.size = host.fittingSize
+        let mi = NSMenuItem()
+        mi.view = host
+        menu.addItem(mi)
+        menu.addItem(.separator())
+        let s = NSMenuItem(title: "Keep Awake Settings…", action: #selector(settings), keyEquivalent: ",")
+        s.target = self
+        menu.addItem(s)
+    }
+
+    @objc func settings() {
+        Prefs.d.set(SettingsPage.keepAwake.rawValue, forKey: "settingsPage")
+        openSettings()
     }
 
     func updateIcon() {
@@ -177,14 +204,84 @@ final class KeepAwakeItem: NSObject {
             img?.isTemplate = true
         }
         item.button?.image = img
-        item.button?.toolTip = a.status()
+        item.button?.toolTip = a.status() + "\nRight-click: " + (a.active ? "stop" : "start \(Awake.defaultChip.label)")
     }
 }
 
-// MARK: - Popover UI
+// MARK: - Dropdown
 
-struct KeepAwakeView: View {
+var awakeTint: Color { Color(nsColor: NSColor(hex: Awake.colorHex) ?? .controlAccentColor) }
+
+struct KeepAwakeMenu: View {
     @ObservedObject var awake: KeepAwake
+    @AppStorage("awake.color") private var color = "#30D158"
+    /// Time for the Until… chip; starts at the next half hour, 1h+ out.
+    @State private var until = Date(timeIntervalSinceReferenceDate: ((Date().timeIntervalSinceReferenceDate + 3600) / 1800).rounded(.up) * 1800)
+
+    var body: some View {
+        let tint = awakeTint
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Keep Awake").font(.system(size: 13, weight: .bold))
+                    TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                        Text(awake.status(now: ctx.date)).font(.system(size: 11)).foregroundStyle(.secondary).monospacedDigit()
+                    }
+                }
+                Spacer()
+                Toggle("", isOn: Binding(get: { awake.active }, set: { $0 ? awake.start("∞", until: nil) : awake.stop() }))
+                    .toggleStyle(.switch).labelsHidden().tint(tint)
+            }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
+                ForEach(Awake.chips, id: \.label) { c in
+                    chip(Text(c.label), on: awake.chip == c.label, tint: tint) { awake.toggle(c.label, for: c.secs) }
+                }
+                chip(Text("Until"), on: awake.chip == "Until", tint: tint) {
+                    awake.chip == "Until" ? awake.stop() : startUntil()
+                }
+            }
+            HStack(spacing: 6) {
+                Text("Until time").foregroundStyle(.secondary)
+                Spacer()
+                stepButton("minus") { until.addTimeInterval(-900) }
+                Text(until.formatted(date: .omitted, time: .shortened)).monospacedDigit().frame(minWidth: 64)
+                stepButton("plus") { until.addTimeInterval(900) }
+            }
+            .font(.system(size: 12))
+        }
+        .padding(.horizontal, 14).padding(.vertical, 6)
+        .frame(width: menuWidth)
+    }
+
+    func startUntil() { awake.start("Until", until: nextOccurrence(of: until, after: Date())) }
+
+    func stepButton(_ sym: String, _ act: @escaping () -> Void) -> some View {
+        Button {
+            act()
+            if awake.chip == "Until" { startUntil() }  // adjusting a running Until moves its end
+        } label: {
+            Image(systemName: sym).font(.system(size: 10, weight: .bold)).frame(width: 22, height: 20)
+                .background(Capsule().fill(Color.primary.opacity(0.1))).contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    func chip(_ label: Text, on: Bool, tint: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            label.font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                .frame(maxWidth: .infinity, minHeight: 24)
+                .background(Capsule().fill(on ? tint : Color.primary.opacity(0.1)))
+                .foregroundStyle(on ? Color.white : Color.primary)
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - Settings page
+
+struct KeepAwakePage: View {
+    @AppStorage("awake.default") private var defaultChip = "1h"
     @AppStorage("awake.icon") private var icon = Awake.icons[0]
     @AppStorage("awake.color") private var color = "#30D158"
     @AppStorage("awake.allowDisplaySleep") private var allowDisplaySleep = false
@@ -192,155 +289,79 @@ struct KeepAwakeView: View {
     @AppStorage("awake.jiggle") private var jiggle = false
     @AppStorage("awake.jiggleInterval") private var interval = 60.0
     @AppStorage("awake.lid") private var lid = false
-    @AppStorage("awake.optionsOpen") private var optionsOpen = false
-    @State private var pickingUntil = false
-    @State private var until = Date().addingTimeInterval(3600)
     @State private var installing = false
 
-    var tint: Color { Color(nsColor: NSColor(hex: color) ?? .controlAccentColor) }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("KEEP AWAKE").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary).padding(.leading, 4)
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                        Text(awake.status(now: ctx.date)).font(.system(size: 13)).monospacedDigit()
-                    }
-                    Spacer()
-                    Toggle("", isOn: Binding(get: { awake.active }, set: { $0 ? awake.start("∞", until: nil) : awake.stop() }))
-                        .toggleStyle(.switch).labelsHidden().tint(tint)
+        let tint = awakeTint
+        Form {
+            Section {
+                Picker("Default duration", selection: $defaultChip) {
+                    ForEach(Awake.chips, id: \.label) { Text($0.label == "∞" ? "Until turned off" : $0.label).tag($0.label) }
                 }
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
-                    ForEach(Awake.chips, id: \.label) { c in
-                        chip(Text(c.label), on: awake.chip == c.label) { awake.toggle(c.label, for: c.secs) }
-                    }
-                    chip(Text("\(Image(systemName: "clock")) Until…"), on: awake.chip == "Until" || pickingUntil) {
-                        if awake.chip == "Until" { awake.stop() } else { pickingUntil.toggle() }
-                    }
-                }
-                if pickingUntil {
-                    HStack {
-                        Text("Until")
-                        DatePicker("", selection: $until, displayedComponents: .hourAndMinute).labelsHidden()
-                        Spacer()
-                        Button("Start") {
-                            awake.start("Until", until: nextOccurrence(of: until, after: Date()))
-                            pickingUntil = false
-                        }
-                        .keyboardShortcut(.defaultAction)
-                    }
-                }
-                Text("Click a chip to start. Click it again to stop.").font(.caption).foregroundStyle(.secondary)
-                DisclosureGroup("Options", isExpanded: $optionsOpen) { options.padding(.top, 8) }
-                    .font(.system(size: 13, weight: .semibold))
-                Divider()
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Keep going with the lid closed")
-                        Text(installing ? "Waiting for your password…" : "Applied whenever Keep Awake is on")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Toggle("", isOn: $lid).toggleStyle(.switch).labelsHidden().tint(tint).disabled(installing)
-                        .onChange(of: lid) { on in
-                            guard on else { return }
-                            installing = true
-                            DispatchQueue.global().async {
-                                let ok = KeepAwake.installLidHelper()
-                                DispatchQueue.main.async {
-                                    installing = false
-                                    if ok { awake.apply() } else { lid = false }
-                                }
+            } footer: { Text("Right-click the Keep Awake icon to start it for this long. Right-click again to stop.") }
+            Section("Icon") {
+                LabeledContent("Active icon") {
+                    HStack(spacing: 6) {
+                        ForEach(Awake.icons, id: \.self) { name in
+                            pick(selected: icon == name, tint: tint) { icon = name } label: {
+                                Image(systemName: name + ".fill").foregroundStyle(tint)
                             }
                         }
-                }
-            }
-            .padding(12)
-            .background(RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.05)))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.primary.opacity(0.1)))
-        }
-        .font(.system(size: 13))
-        .padding(12)
-        .frame(width: 340)
-    }
-
-    func chip(_ label: Text, on: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            label.font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                .frame(maxWidth: .infinity, minHeight: 26)
-                .background(Capsule().fill(on ? tint.opacity(0.85) : Color.primary.opacity(0.08)))
-                .foregroundStyle(on ? Color.white : Color.primary)
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-    }
-
-    var options: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack { Text("Active icon"); Spacer() }
-                HStack(spacing: 6) {
-                    ForEach(Awake.icons, id: \.self) { name in
-                        Button { icon = name } label: {
-                            Image(systemName: name + ".fill").foregroundStyle(tint)
-                                .frame(maxWidth: .infinity, minHeight: 28)
-                                .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(icon == name ? 0.12 : 0.05)))
-                                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(icon == name ? tint : .clear, lineWidth: 1.5))
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
                     }
                 }
-                HStack {
-                    Text("Active icon color")
-                    Spacer()
-                    Text(Awake.colors.first { $0.hex == color }?.name ?? "").foregroundStyle(.secondary)
-                }
-                HStack(spacing: 6) {
-                    ForEach(Awake.colors, id: \.hex) { c in
-                        Button { color = c.hex } label: {
-                            Group {
-                                if let ns = NSColor(hex: c.hex) { Circle().fill(Color(nsColor: ns)).frame(width: 16, height: 16) }
-                                else { Image(systemName: "circle.slash").font(.system(size: 15)) }
+                LabeledContent("Active icon color") {
+                    HStack(spacing: 6) {
+                        ForEach(Awake.colors, id: \.hex) { c in
+                            pick(selected: color == c.hex, tint: tint) { color = c.hex } label: {
+                                if let ns = NSColor(hex: c.hex) { Circle().fill(Color(nsColor: ns)).frame(width: 14, height: 14) }
+                                else { Image(systemName: "circle.slash") }
                             }
-                            .frame(maxWidth: .infinity, minHeight: 26)
-                            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(color == c.hex ? tint : .clear, lineWidth: 1.5))
-                            .contentShape(Rectangle())
+                            .help(c.name)
                         }
-                        .buttonStyle(.plain)
-                        .help(c.name)
                     }
                 }
             }
-            .padding(10)
-            .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.05)))
-            .font(.system(size: 13, weight: .regular))
-
-            row("Allow the display to sleep", "display", $allowDisplaySleep)
-            row("Keep Awake when MenubarAI opens", "play.circle", $onLaunch)
-            row("Move pointer slightly", "cursorarrow.motionlines", $jiggle)
-                .onChange(of: jiggle) { on in if on { _ = CGRequestPostEventAccess() } }
-            if jiggle {
-                HStack {
-                    Text("Interval").foregroundStyle(.secondary).padding(.leading, 28)
-                    Spacer()
-                    Picker("", selection: $interval) {
+            Section("Behavior") {
+                Toggle("Allow the display to sleep", isOn: $allowDisplaySleep)
+                Toggle("Keep Awake when MenubarAI opens", isOn: $onLaunch)
+                Toggle("Move pointer slightly while you're idle", isOn: $jiggle)
+                    .onChange(of: jiggle) { on in if on { _ = CGRequestPostEventAccess() } }
+                if jiggle {
+                    Picker("Interval", selection: $interval) {
                         ForEach(Awake.intervals, id: \.secs) { Text($0.label).tag($0.secs) }
                     }
-                    .labelsHidden().fixedSize()
                 }
             }
+            Section {
+                Toggle("Keep going with the lid closed", isOn: $lid)
+                    .disabled(installing)
+                    .onChange(of: lid) { on in
+                        guard on else { return }
+                        installing = true
+                        DispatchQueue.global().async {
+                            let ok = KeepAwake.installLidHelper()
+                            DispatchQueue.main.async {
+                                installing = false
+                                if ok { KeepAwake.shared.apply() } else { lid = false }
+                            }
+                        }
+                    }
+            } footer: {
+                Text(installing ? "Waiting for your password…"
+                     : "Applied whenever Keep Awake is on. The first time asks for your password once, to allow only `pmset disablesleep`.")
+            }
         }
-        .font(.system(size: 13, weight: .regular))
+        .formStyle(.grouped)
+        .navigationTitle("Keep Awake")
     }
 
-    func row(_ title: String, _ symbol: String, _ on: Binding<Bool>) -> some View {
-        HStack {
-            Image(systemName: symbol).frame(width: 20).foregroundStyle(.secondary)
-            Text(title)
-            Spacer()
-            Toggle("", isOn: on).toggleStyle(.switch).labelsHidden().tint(tint)
+    func pick<L: View>(selected: Bool, tint: Color, _ act: @escaping () -> Void, @ViewBuilder label: () -> L) -> some View {
+        Button(action: act) {
+            label().frame(width: 34, height: 26)
+                .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(selected ? 0.12 : 0.05)))
+                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(selected ? tint : .clear, lineWidth: 1.5))
+                .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
     }
 }

@@ -10,6 +10,13 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/MenubarAI "$APP/Contents/MacOS/"
 [ -f AppIcon.icns ] || swift icon.swift
 cp AppIcon.icns "$APP/Contents/Resources/"
+# Now Playing helper for the widget (vendor/mediaremote-adapter, BSD-3-Clause); built once, then bundled
+if [ ! -d .build/mra/MediaRemoteAdapter.framework ]; then
+  cmake -S vendor/mediaremote-adapter -B .build/mra -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build .build/mra >/dev/null
+fi
+mkdir -p "$APP/Contents/Frameworks"
+cp -R .build/mra/MediaRemoteAdapter.framework "$APP/Contents/Frameworks/"
+cp vendor/mediaremote-adapter/bin/mediaremote-adapter.pl "$APP/Contents/Resources/"
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -21,11 +28,19 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>1.0</string>
   <key>CFBundleVersion</key><string>1</string>
-  <key>LSMinimumSystemVersion</key><string>13.0</string>
+  <key>LSMinimumSystemVersion</key><string>26.0</string>
+  <key>NSCalendarsFullAccessUsageDescription</key><string>MenubarAI shows your upcoming events in the Calendar widget.</string>
+  <key>NSAppleEventsUsageDescription</key><string>MenubarAI shows what's playing in Spotify or Music and controls playback.</string>
+  <key>NSLocationUsageDescription</key><string>MenubarAI shows the weather where you are.</string>
+  <key>NSLocationWhenInUseUsageDescription</key><string>MenubarAI shows the weather where you are.</string>
   <key>LSUIElement</key><true/>
 </dict></plist>
 PLIST
-codesign --force --sign - "$APP"
+# A stable signing identity keeps macOS permissions (Documents for the Scratchpad, Accessibility) across rebuilds; ad-hoc changes every build.
+SIGN_ID=$(security find-identity -v -p codesigning | awk -F'"' '/Apple Development/ {print $2; exit}')
+xattr -cr "$APP"  # iCloud Desktop adds xattrs that codesign rejects
+codesign --force --sign "${SIGN_ID:--}" "$APP/Contents/Frameworks/MediaRemoteAdapter.framework"
+codesign --force --sign "${SIGN_ID:--}" "$APP"
 echo "built $PWD/$APP"
 if [ "${1:-}" = install ]; then
   pkill -x MenubarAI || true

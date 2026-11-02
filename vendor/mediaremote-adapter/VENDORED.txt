@@ -1,0 +1,1 @@
+Vendored from https://github.com/ungive/mediaremote-adapter at 0e82bf1 (BSD-3-Clause, see LICENSE).
