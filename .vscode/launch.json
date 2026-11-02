@@ -1,0 +1,24 @@
+{
+    "configurations": [
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:menuBar_ai}",
+            "name": "Debug MenubarAI",
+            "target": "MenubarAI",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug MenubarAI"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:menuBar_ai}",
+            "name": "Release MenubarAI",
+            "target": "MenubarAI",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release MenubarAI"
+        }
+    ]
+}

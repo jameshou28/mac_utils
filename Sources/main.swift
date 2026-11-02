@@ -175,6 +175,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         title.addAttributes([.font: NSFont.systemFont(ofSize: 17, weight: .bold), .baselineOffset: -1.5],
                             range: NSRange(location: 0, length: (glyph as NSString).length))
         item.button?.attributedTitle = title
+        // ponytail: variableLength pads a text title ~11.5pt per side; fix the width to the text + 4pt each side
+        item.length = ceil(title.size().width) + 0
     }
 
     // MARK: Menu (rebuilt each time it opens)
