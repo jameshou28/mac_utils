@@ -96,6 +96,7 @@ final class BatteryMonitor: ObservableObject {
     @Published private(set) var mode: EnergyMode?
     @Published private(set) var history: [[Double]] = Prefs.d.array(forKey: "battery.history") as? [[Double]] ?? []
     @Published var error: String?
+    @Published private(set) var setting: EnergyMode?  // being applied (pmset runs off the main thread)
     private var timer: Timer?, source: CFRunLoopSource?
     private lazy var menu = ViewMenu(page: .battery) { AnyView(BatteryMenu(battery: BatteryMonitor.shared, stats: .shared)) }
 
@@ -155,6 +156,7 @@ final class BatteryMonitor: ObservableObject {
     /// Sets the mode for the current power source (like Apple's menu). First use asks once for admin rights.
     func setMode(_ m: EnergyMode) {
         let src = info.plugged ? "-c" : "-b"
+        setting = m
         DispatchQueue.global().async {
             let cmds = ["-b", "-c"].flatMap { s in EnergyMode.allCases.map { "/usr/bin/pmset \(s) powermode \($0.rawValue)" } }
             var ok = runQuiet("/usr/bin/sudo", ["-n", "/usr/bin/pmset", src, "powermode", "\(m.rawValue)"])
@@ -162,6 +164,7 @@ final class BatteryMonitor: ObservableObject {
                 ok = runQuiet("/usr/bin/sudo", ["-n", "/usr/bin/pmset", src, "powermode", "\(m.rawValue)"])
             }
             DispatchQueue.main.async {
+                if self.setting == m { self.setting = nil }
                 self.error = ok ? nil : "Couldn't change Energy Mode\(m == .high ? " (this Mac may not support High Power)" : "")."
                 self.readMode()
             }
@@ -193,6 +196,24 @@ func energyApps(_ procs: [Proc], threshold: Double = 10) -> [(name: String, icon
 }
 
 // MARK: - Views
+
+/// Capsule choice with Apple's hover feedback.
+struct ModeChip: View {
+    let title: String, on: Bool, busy: Bool, action: () -> Void
+    @State private var hover = false
+    var body: some View {
+        Button(action: action) {
+            Group { if busy { ProgressView().controlSize(.mini) } else { Text(title) } }
+                .font(.system(size: 12, weight: .semibold))
+                .frame(maxWidth: .infinity, minHeight: 24)
+                .background(Capsule().fill(on ? Color.accentColor : Color.primary.opacity(hover ? 0.18 : 0.1)))
+                .foregroundStyle(on ? Color.white : Color.primary)
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
+    }
+}
 
 struct BatteryChart: View {
     let history: [[Double]]
@@ -232,14 +253,8 @@ struct BatteryMenu: View {
                 Text("Energy Mode").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
                 HStack(spacing: 6) {
                     ForEach([EnergyMode.low, .automatic, .high], id: \.self) { m in
-                        Button { battery.setMode(m) } label: {
-                            Text(m == .automatic ? "Auto" : m == .low ? "Low" : "High").font(.system(size: 12, weight: .semibold))
-                                .frame(maxWidth: .infinity, minHeight: 24)
-                                .background(Capsule().fill(battery.mode == m ? Color.accentColor : Color.primary.opacity(0.1)))
-                                .foregroundStyle(battery.mode == m ? Color.white : Color.primary)
-                                .contentShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
+                        ModeChip(title: m == .automatic ? "Auto" : m == .low ? "Low" : "High", on: battery.mode == m,
+                                 busy: battery.setting == m) { battery.setMode(m) }
                     }
                 }
                 if let e = battery.error { Text(e).font(.system(size: 11)).foregroundStyle(.red) }

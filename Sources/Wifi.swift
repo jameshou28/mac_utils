@@ -150,7 +150,7 @@ final class Wifi: NSObject, ObservableObject, CLLocationManagerDelegate, CWEvent
             var err: Error?
             do { try i.associate(to: net, password: password) } catch { err = error }
             DispatchQueue.main.async {
-                self.joining = nil
+                if self.joining == n.ssid { self.joining = nil }  // a later click may already be joining another network
                 if let err {
                     if n.secure { self.needsPassword = n.ssid }
                     self.error = "Couldn't join \(n.ssid): \(err.localizedDescription)"
@@ -314,7 +314,7 @@ struct WifiView: View {
 
     func row(_ n: WifiNet) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Button { wifi.join(n) } label: {
+            HoverRow(action: { if n.ssid != wifi.current { wifi.join(n) } }) {
                 HStack(spacing: 8) {
                     WifiBars(rssi: n.rssi).frame(width: 18)
                     Text(n.ssid).font(.system(size: 13, weight: n.ssid == wifi.current ? .semibold : .regular)).lineLimit(1)
@@ -323,12 +323,8 @@ struct WifiView: View {
                     if n.ssid == wifi.current { Image(systemName: "checkmark").foregroundStyle(Color.accentColor) }
                     if n.secure { Image(systemName: "lock.fill").font(.system(size: 10)).foregroundStyle(.secondary) }
                 }
-                .padding(.horizontal, 8).padding(.vertical, 6)
-                .background(RoundedRectangle(cornerRadius: 6).fill(n.ssid == wifi.current ? Color.primary.opacity(0.08) : .clear))
-                .contentShape(Rectangle())
+                .padding(.vertical, 2)
             }
-            .buttonStyle(.plain)
-            .disabled(n.ssid == wifi.current || wifi.joining != nil)
             if wifi.needsPassword == n.ssid {
                 HStack {
                     SecureField("Password", text: $password).textFieldStyle(.roundedBorder).onSubmit { submit(n) }

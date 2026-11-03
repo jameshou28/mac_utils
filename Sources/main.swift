@@ -136,7 +136,6 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         Bluetooth.shared.onLow = { d, pct in
             IslandState.shared.show(IslandBanner(icon: d.icon, tint: .red, title: "\(d.name) battery low", subtitle: "\(pct)% left"))
         }
-        Focus.shared.registerMenuBar()  // see Focus.swift
         Mixer.shared.registerMenuBar()  // Sound icon → mixer panel, see Mixer.swift
         keepAwake = KeepAwakeItem(openSettings: { [weak self] in self?.openSettings() })  // second menu bar icon, see KeepAwake.swift
         statsItems = StatsItems(openSettings: { [weak self] in self?.openSettings() })  // CPU/GPU/Memory/Disk, see StatsUI.swift

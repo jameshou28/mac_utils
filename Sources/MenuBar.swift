@@ -6,7 +6,7 @@ import SwiftUI
 // Settings › Menu Bar reorders/adds/removes; a ⌘-drag in the real menu bar is written back to the list.
 
 enum BarItem: String, CaseIterable, Identifiable {
-    case claude, keepAwake, cpu, gpu, memory, disk, wifi, bluetooth, battery, focus, sound
+    case claude, keepAwake, cpu, gpu, memory, disk, wifi, bluetooth, battery, sound
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -16,7 +16,6 @@ enum BarItem: String, CaseIterable, Identifiable {
         case .wifi: return "Wi-Fi"
         case .battery: return "Battery"
         case .bluetooth: return "Bluetooth"
-        case .focus: return "Focus"
         case .sound: return "Sound"
         }
     }
@@ -28,7 +27,6 @@ enum BarItem: String, CaseIterable, Identifiable {
         case .wifi: return "wifi"
         case .battery: return "battery.75percent"
         case .bluetooth: return "dot.radiowaves.left.and.right"
-        case .focus: return "moon.fill"
         case .sound: return "speaker.wave.2.fill"
         }
     }
@@ -41,12 +39,11 @@ enum BarItem: String, CaseIterable, Identifiable {
         case .wifi: return .wifi
         case .battery: return .battery
         case .bluetooth: return .bluetooth
-        case .focus: return .focus
         case .sound: return .mixer
         }
     }
     /// Which of Apple's own items this replaces (for the "hide Apple's" hint).
-    var replacesApple: Bool { [.wifi, .bluetooth, .battery, .focus, .sound].contains(self) }
+    var replacesApple: Bool { [.wifi, .bluetooth, .battery, .sound].contains(self) }
     var autosave: String { "menubarai.bar." + rawValue }
 }
 
@@ -253,7 +250,7 @@ struct MenuBarItemsPage: View {
                 Section("Add") { ForEach(hidden) { b in row(b, shown: false, canRemove: false) } }
             }
             Section {
-                Text("Turn off Apple's Wi-Fi, Bluetooth, Battery, Focus and Sound items so only MenubarAI's show: System Settings › Control Center › “Don't Show in Menu Bar”.")
+                Text("Turn off Apple's Wi-Fi, Bluetooth, Battery and Sound items so only MenubarAI's show (keep Apple's Focus): System Settings › Control Center › “Don't Show in Menu Bar”.")
                     .font(.callout).foregroundStyle(.secondary)
                 Button("Open Control Center Settings…") {
                     NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.ControlCenter-Settings.extension")!)
@@ -280,5 +277,23 @@ struct MenuBarItemsPage: View {
             }
         }
         .padding(.vertical, 2)
+    }
+}
+
+/// Apple-style menu row: a full-width rounded highlight while the pointer is over it.
+struct HoverRow<Content: View>: View {
+    let action: () -> Void
+    @ViewBuilder let content: Content
+    @State private var hover = false
+    var body: some View {
+        Button(action: action) {
+            content
+                .padding(.horizontal, 8).padding(.vertical, 4)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 7).fill(hover ? Color.primary.opacity(0.1) : .clear))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
     }
 }

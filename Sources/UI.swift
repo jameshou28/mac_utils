@@ -263,7 +263,7 @@ func hexBinding(_ hex: Binding<String>, fallback: NSColor) -> Binding<Color> {
 // MARK: Pages
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case home = "Home", menuBarItems = "Menu Bar", notifications = "Notifications", dropdown = "Dropdown", menuBar = "Claude Icon", keepAwake = "Keep Awake", notepad = "Notepad", clipboard = "Clipboard", wifi = "Wi-Fi", battery = "Battery", bluetooth = "Bluetooth", focus = "Focus", mixer = "Volume Mixer", island = "Island", quickPanel = "Quick Panel"
+    case home = "Home", menuBarItems = "Menu Bar", notifications = "Notifications", dropdown = "Dropdown", menuBar = "Claude Icon", keepAwake = "Keep Awake", notepad = "Notepad", clipboard = "Clipboard", wifi = "Wi-Fi", battery = "Battery", bluetooth = "Bluetooth", mixer = "Volume Mixer", island = "Island", quickPanel = "Quick Panel"
     case cpu = "CPU", gpu = "GPU", memory = "Memory", disk = "Disk"
     case widgets = "Widgets", widgetAppearance = "Appearance"
     var id: String { rawValue }
@@ -280,7 +280,6 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         ("Wi-Fi", [.wifi]),
         ("Bluetooth", [.bluetooth]),
         ("Battery", [.battery]),
-        ("Focus", [.focus]),
         ("System Stats", [.cpu, .gpu, .memory, .disk]),
         ("Widgets", [.widgets, .widgetAppearance]),
     ]
@@ -301,7 +300,6 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .wifi: return "wifi"
         case .battery: return "battery.75percent"
         case .bluetooth: return "dot.radiowaves.left.and.right"
-        case .focus: return "moon.fill"
         case .mixer: return "slider.vertical.3"
         case .island: return "capsule.tophalf.filled"
         case .quickPanel: return "circle.circle"
@@ -369,7 +367,6 @@ extension SettingsPage {
         case .clipboard: return "paste history copy shortcut"
         case .wifi: return "network wireless ssid internet"
         case .battery: return "power energy low power mode charge health cycles"
-        case .focus: return "do not disturb dnd sleep work modes shortcuts"
         case .bluetooth: return "airpods mouse keyboard trackpad headphones devices battery connect"
         case .mixer: return "volume audio sound output speaker microphone mic per-app"
         case .island: return "notch dynamic boring now playing music calendar modules"
@@ -405,7 +402,6 @@ struct SettingsPageView: View {
         case .wifi: WifiPage()
         case .battery: BatteryPage()
         case .bluetooth: BluetoothPage()
-        case .focus: FocusPage()
         case .mixer: MixerPage()
         case .island: IslandPage()
         case .quickPanel: QuickPanelPage()

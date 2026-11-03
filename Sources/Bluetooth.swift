@@ -61,7 +61,7 @@ final class Bluetooth: ObservableObject {
     static let shared = Bluetooth()
     @Published private(set) var power = false
     @Published private(set) var devices: [BTDevice] = []
-    @Published private(set) var busy: String?
+    @Published private(set) var busy: Set<String> = []  // addresses connecting/disconnecting; others stay clickable
     @Published private(set) var loaded = false
     @Published var error: String?
     /// Called with a device that just dropped under the low-battery line (the island shows a banner).
@@ -125,13 +125,13 @@ final class Bluetooth: ObservableObject {
     }
 
     func toggle(_ d: BTDevice) {
-        guard let dev = IOBluetoothDevice(addressString: d.address) else { return }
-        busy = d.address
+        guard !busy.contains(d.address), let dev = IOBluetoothDevice(addressString: d.address) else { return }
+        busy.insert(d.address)
         error = nil
         DispatchQueue.global(qos: .userInitiated).async {
             let r = d.connected ? dev.closeConnection() : dev.openConnection()
             DispatchQueue.main.async {
-                self.busy = nil
+                self.busy.remove(d.address)
                 if r != kIOReturnSuccess { self.error = "Couldn't \(d.connected ? "disconnect" : "connect") \(d.name)." }
                 self.refresh()
             }
@@ -158,66 +158,58 @@ final class Bluetooth: ObservableObject {
 struct BTBatteries: View {
     let d: BTDevice
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             ForEach(Array(d.batteries.enumerated()), id: \.offset) { _, b in
-                HStack(spacing: 2) {
-                    if !b.label.isEmpty { Text(b.label).foregroundStyle(.secondary) }
+                HStack(spacing: 3) {
+                    Text((b.label.isEmpty ? "" : b.label + " ") + "\(b.pct)%").monospacedDigit()
                     Image(systemName: "battery.\([0, 25, 50, 75, 100].min { abs($0 - b.pct) < abs($1 - b.pct) }!)percent")
                         .foregroundStyle(b.pct <= 20 ? .red : .secondary)
-                    Text("\(b.pct)%").monospacedDigit()
                 }
             }
         }
-        .font(.system(size: 10))
+        .font(.system(size: 12)).foregroundStyle(.secondary)
     }
 }
 
+/// Same layout as Apple's Bluetooth menu: title + switch, divider, one list (connected first), battery on the right.
 struct BluetoothMenu: View {
     @ObservedObject var bt: Bluetooth
+    var width: CGFloat? = menuWidth  // nil = fill (settings page)
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 2) {
             HStack {
                 Text("Bluetooth").font(.system(size: 13, weight: .bold))
                 Spacer()
                 Toggle("", isOn: Binding(get: { bt.power }, set: { bt.setPower($0) })).toggleStyle(.switch).labelsHidden().controlSize(.small)
             }
-            if let e = bt.error { Text(e).font(.system(size: 11)).foregroundStyle(.red) }
+            .padding(.horizontal, 8).padding(.vertical, 4)
             if bt.power {
-                let connected = bt.devices.filter(\.connected), other = bt.devices.filter { !$0.connected }
-                if !connected.isEmpty { section("Connected", connected) }
-                if !other.isEmpty { section("My Devices", other) }
-                if bt.devices.isEmpty { Text("No paired devices").font(.system(size: 12)).foregroundStyle(.secondary) }
+                Divider().padding(.horizontal, 8).padding(.vertical, 3)
+                ForEach(bt.devices) { d in row(d) }
+                if bt.devices.isEmpty { Text("No paired devices").font(.system(size: 12)).foregroundStyle(.secondary).padding(8) }
             }
+            if let e = bt.error { Text(e).font(.system(size: 11)).foregroundStyle(.red).padding(.horizontal, 8) }
         }
-        .padding(.horizontal, 14).padding(.vertical, 6)
-        .frame(width: menuWidth)
+        .padding(.horizontal, 6).padding(.vertical, 4)
+        .frame(width: width)
+        .frame(maxWidth: width == nil ? .infinity : nil, alignment: .leading)
     }
 
-    func section(_ title: String, _ list: [BTDevice]) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
-            ForEach(list) { d in
-                Button { bt.toggle(d) } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: d.icon).font(.system(size: 12))
-                            .frame(width: 26, height: 26)
-                            .background(Circle().fill(d.connected ? Color.accentColor : Color.primary.opacity(0.1)))
-                            .foregroundStyle(d.connected ? .white : .primary)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(d.name).font(.system(size: 12)).lineLimit(1)
-                            if d.connected, !d.batteries.isEmpty { BTBatteries(d: d) }
-                        }
-                        Spacer()
-                        if bt.busy == d.address { ProgressView().controlSize(.mini) }
-                    }
-                    .padding(.vertical, 3).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(bt.busy != nil)
-                .help(d.connected ? "Disconnect" : "Connect")
+    func row(_ d: BTDevice) -> some View {
+        HoverRow(action: { bt.toggle(d) }) {
+            HStack(spacing: 8) {
+                Image(systemName: d.icon).font(.system(size: 12))
+                    .frame(width: 26, height: 26)
+                    .background(Circle().fill(d.connected ? Color.white : Color.primary.opacity(0.12)))
+                    .foregroundStyle(d.connected ? Color.accentColor : .primary)
+                Text(d.name).font(.system(size: 13)).lineLimit(1)
+                Spacer(minLength: 6)
+                if bt.busy.contains(d.address) { ProgressView().controlSize(.mini) }
+                else if d.connected, !d.batteries.isEmpty { BTBatteries(d: d) }
             }
         }
+        .help(d.connected ? "Disconnect" : "Connect")
     }
 }
 
@@ -228,7 +220,7 @@ struct BluetoothPage: View {
 
     var body: some View {
         Form {
-            Section { BluetoothMenu(bt: bt).frame(maxWidth: .infinity, alignment: .leading) }
+            Section { BluetoothMenu(bt: bt, width: nil) }
             Section {
                 BarToggle(item: .bluetooth)
                 Toggle("Show the lowest device battery next to the icon", isOn: $lowest)

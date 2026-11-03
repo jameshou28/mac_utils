@@ -105,17 +105,6 @@ func featureSelftests() {
     assert(hist == [[0, 49]], "same 5-min bucket replaces the value")
     hist = appendHistory(hist, t: 400, pct: 48)
     assert(hist.count == 2 && appendHistory(hist, t: 90000, pct: 10) == [[90000, 10]], "drops >24 h")
-    // focus
-    let modes = parseFocusModes(Data(#"{"data":[{"modeConfigurations":{"a":{"mode":{"modeIdentifier":"com.apple.focus.work","name":"Work","symbolImageName":"person.lanyardcard.fill"}},"b":{"mode":{"modeIdentifier":"com.apple.donotdisturb.mode.default","name":"Do Not Disturb","symbolImageName":"moon.fill"}}}}]}"#.utf8))
-    assert(modes.map(\.name) == ["Do Not Disturb", "Work"] && NSImage(systemSymbolName: modes[1].symbol, accessibilityDescription: nil) != nil && modes[1].shortcut == "MenubarAI Focus · Work", "\(modes)")
-    assert(parseActiveFocus(Data(#"{"data":[{"storeAssertionRecords":[{"assertionDetails":{"assertionDetailsModeIdentifier":"com.apple.focus.work"}}]}]}"#.utf8)) == "com.apple.focus.work")
-    assert(parseActiveFocus(Data(#"{"data":[{"storeInvalidationRecords":[]}]}"#.utf8)) == nil)
-    let sc = try! PropertyListSerialization.propertyList(from: focusShortcut(modes[1]), format: nil) as! [String: Any]
-    let act = (sc["WFWorkflowActions"] as! [[String: Any]])[0], ap = act["WFWorkflowActionParameters"] as! [String: Any]
-    assert(act["WFWorkflowActionIdentifier"] as? String == "is.workflow.actions.dnd.set" && ap["Enabled"] as? Int == 1
-           && (ap["FocusModes"] as? [String: String])?["Identifier"] == "com.apple.focus.work")
-    let off = try! PropertyListSerialization.propertyList(from: focusShortcut(nil), format: nil) as! [String: Any]
-    assert(((off["WFWorkflowActions"] as! [[String: Any]])[0]["WFWorkflowActionParameters"] as! [String: Any])["Enabled"] as? Int == 0)
     // sound, wifi extras, hotspot
     assert(volumeSymbol(0.8, muted: false) == "speaker.wave.3.fill" && volumeSymbol(0.2, muted: false) == "speaker.wave.1.fill"
            && volumeSymbol(0.8, muted: true) == "speaker.slash.fill" && volumeSymbol(nil, muted: false) == "speaker.wave.2.fill")
@@ -159,12 +148,11 @@ func featureShots(_ shot: (AnyView, String) -> Void) {
     Mixer.shared.start()
     shot(AnyView(MixerView(mixer: .shared, compact: true).padding(14).frame(width: 380).background(Color(nsColor: .windowBackgroundColor))), "mixer-panel")
     shot(AnyView(MenuBarItemsPage().frame(width: 640, height: 700)), "menubar-page")
-    BatteryMonitor.shared.start(); Bluetooth.shared.start(); Focus.shared.start()
+    BatteryMonitor.shared.start(); Bluetooth.shared.start()
     RunLoop.main.run(until: Date().addingTimeInterval(1.5))
     let menuBg = Color(nsColor: .windowBackgroundColor)
     shot(AnyView(BatteryMenu(battery: .shared, stats: .shared).background(menuBg)), "battery-menu")
     shot(AnyView(BluetoothMenu(bt: .shared).background(menuBg)), "bluetooth-menu")
-    shot(AnyView(FocusMenu(focus: .shared).background(menuBg)), "focus-menu")
     shot(AnyView(BatteryPage().frame(width: 640, height: 700)), "battery-page")
     if let screen = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.main {
         IslandState.shared.show(IslandBanner(icon: "sparkle", tint: .orange, title: "menuBar_ai is ready", subtitle: "Personal"), seconds: 60)
