@@ -27,6 +27,7 @@ final class FloatPanel: NSPanel, NSWindowDelegate {
         blur.blendingMode = .behindWindow
         blur.state = .active
         let host = NSHostingView(rootView: view)
+        host.safeAreaRegions = []  // the hidden title bar would otherwise leave an empty strip on top
         host.translatesAutoresizingMaskIntoConstraints = false
         blur.addSubview(host)
         NSLayoutConstraint.activate([host.leadingAnchor.constraint(equalTo: blur.leadingAnchor), host.trailingAnchor.constraint(equalTo: blur.trailingAnchor),

@@ -261,10 +261,9 @@ struct WifiPage: View {
             Section { WifiView(wifi: wifi).frame(minHeight: 320) }
             Section {
                 Toggle("Show in the menu bar", isOn: $menubar)
-                ModuleToggle(title: "Show in the island", key: IslandModule.wifi.rawValue)
                 TileToggle(title: "Show in the quick panel", tile: QuickTile.builtin(.wifi))
             } header: { Text("Where it shows") } footer: {
-                Text("Each place shows this same list. You can also add or remove it from Settings › Island and Settings › Quick Panel.")
+                Text("Both show this same list. The quick panel tile can also be managed in Settings › Quick Panel.")
             }
         }
         .formStyle(.grouped)

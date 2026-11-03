@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Modules the open island can show, in the user's order (`island.modules`, comma-separated).
 enum IslandModule: String, CaseIterable, Identifiable {
-    case nowPlaying, calendar, claude, keepAwake, wifi, weather, mixer, battery, shelf
+    case nowPlaying, calendar, claude, keepAwake, weather, mixer, battery, shelf
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -10,7 +10,6 @@ enum IslandModule: String, CaseIterable, Identifiable {
         case .calendar: return "Calendar"
         case .claude: return "Claude"
         case .keepAwake: return "Keep Awake"
-        case .wifi: return "Wi-Fi"
         case .weather: return "Weather"
         case .mixer: return "Volume"
         case .battery: return "Battery"
@@ -23,7 +22,6 @@ enum IslandModule: String, CaseIterable, Identifiable {
         case .calendar: return "calendar"
         case .claude: return "sparkle"
         case .keepAwake: return "cup.and.saucer"
-        case .wifi: return "wifi"
         case .weather: return "cloud.sun"
         case .mixer: return "speaker.wave.2"
         case .battery: return "battery.75percent"
@@ -43,7 +41,7 @@ enum IslandModule: String, CaseIterable, Identifiable {
         case .calendar: return 150
         case .claude: return 140
         case .keepAwake: return 120
-        case .wifi, .mixer: return 140
+        case .mixer: return 140
         case .weather, .battery: return 90
         case .shelf: return 110
         }
@@ -53,7 +51,7 @@ enum IslandModule: String, CaseIterable, Identifiable {
         case .nowPlaying: return 330
         case .calendar: return 215
         case .claude: return 220
-        case .keepAwake, .wifi, .mixer: return 200
+        case .keepAwake, .mixer: return 200
         case .weather, .battery: return 130
         case .shelf: return 180
         }

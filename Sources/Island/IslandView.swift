@@ -181,7 +181,6 @@ struct OpenIsland: View {
         case .calendar: IslandCalendar(small: m.small)
         case .claude: IslandClaude(small: m.small)
         case .keepAwake: IslandAwake(small: m.small)
-        case .wifi: IslandWifi(small: m.small)
         case .weather: IslandWeather(small: m.small)
         case .mixer: IslandVolume(small: m.small)
         case .battery: IslandBattery(small: m.small)
@@ -461,40 +460,6 @@ struct IslandAwake: View {
                 .background(Capsule().fill(on ? awakeTint : Color.white.opacity(0.1))).contentShape(Capsule())
         }
         .buttonStyle(.plain)
-    }
-}
-
-// MARK: Wi-Fi
-
-struct IslandWifi: View {
-    var small = false
-    @ObservedObject var w = Wifi.shared
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                islandCaption("Wi-Fi")
-                Spacer()
-                Button { w.togglePanel() } label: { Image(systemName: "ellipsis.circle").foregroundStyle(.gray) }.buttonStyle(.plain).help("All networks")
-            }
-            HStack(spacing: 6) {
-                Image(systemName: w.power ? "wifi" : "wifi.slash").foregroundStyle(w.power ? accent : .gray)
-                Text(w.current ?? (w.power ? (w.rssi != 0 ? "Connected" : "Not connected") : "Off")).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-            }
-            ForEach(w.networks.filter { $0.ssid != w.current }.prefix(small ? 0 : 4)) { n in
-                Button { n.secure && !n.known ? w.togglePanel() : w.join(n) } label: {
-                    HStack(spacing: 6) {
-                        WifiBars(rssi: n.rssi).frame(width: 14).foregroundStyle(.gray)
-                        Text(n.ssid).font(.system(size: 11)).lineLimit(1)
-                        Spacer()
-                        if w.joining == n.ssid { ProgressView().controlSize(.mini) }
-                        else if n.secure { Image(systemName: "lock.fill").font(.system(size: 8)).foregroundStyle(.gray) }
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .onAppear { w.start(); w.scan() }
     }
 }
 
