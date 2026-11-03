@@ -454,7 +454,7 @@ func selftest() {
         assert(wd.temp == 52.7 && wd.code == 2 && wd.isDay && wd.days.count == 2 && wd.days[1].hi == 61.5, "weather \(wd)")
         assert(wd.hours.map(\.temp) == [53.0, 51.2], "hours from the current hour on: \(wd.hours)")  // 17:00 is over an hour ago
         assert(weatherLook(61).text == "Rain" && weatherLook(0, day: false).symbol == "moon.stars.fill")
-        let bjson = #"{"SPBluetoothDataType":[{"controller_properties":{"controller_state":"attrib_on"},"device_connected":[{"Magic Keyboard":{"device_address":"AA","device_minorType":"Keyboard","device_batteryLevelMain":"62%"}},{"James’s AirPods":{"device_address":"BB","device_minorType":"Headphones","device_batteryLevelLeft":"80%","device_batteryLevelRight":"75%","device_batteryLevelCase":"40%"}}],"device_not_connected":[{"Old Mouse":{"device_address":"CC","device_minorType":"Mouse"}}]}]}"#
+        let bjson = #"{"SPBluetoothDataType":[{"controller_properties":{"controller_state":"attrib_on"},"device_connected":[{"Magic Keyboard":{"device_address":"AA","device_minorType":"Keyboard","device_batteryLevelMain":"62%"}},{"James’s AirPods":{"device_address":"BB","device_minorType":"Headphones","device_batteryLevelLeft":"80%","device_batteryLevelRight":"75%","device_batteryLevelCase":"40%"}}],"device_not_connected":[{"Old Mouse":{"device_address":"CC","device_minorType":"Mouse"}},{"James’s iPhone":{"device_address":"DD","device_rssi":"-61"}}]}]}"#
         let bt = parseBluetooth(Data(bjson.utf8))
         assert(bt.on && bt.devices.map(\.name) == ["James’s AirPods", "Magic Keyboard", "Old Mouse"], "bt names \(bt.devices.map(\.name))")
         let pods = bt.devices[0], kb = bt.devices[1]

@@ -44,8 +44,10 @@ func parseBluetooth(_ data: Data) -> (on: Bool, devices: [BTDevice]) {
     for (section, connected) in [("device_connected", true), ("device_not_connected", false)] {
         for entry in bt[section] as? [[String: Any]] ?? [] {
             for (name, v) in entry {
-                guard let p = v as? [String: Any], let addr = p["device_address"] as? String else { continue }
-                var d = BTDevice(name: name, address: addr, kind: p["device_minorType"] as? String ?? "", connected: connected)
+                // phones/Macs paired for Continuity or Hotspot have no device type; Apple's menu leaves them out too
+                guard let p = v as? [String: Any], let addr = p["device_address"] as? String,
+                      let kind = p["device_minorType"] as? String else { continue }
+                var d = BTDevice(name: name, address: addr, kind: kind, connected: connected)
                 for (k, label) in [("device_batteryLevelMain", ""), ("device_batteryLevelLeft", "L"), ("device_batteryLevelRight", "R"),
                                    ("device_batteryLevelCase", "Case"), ("device_batteryLevel", "")] {
                     if let s = p[k] as? String, let n = Int(s.replacingOccurrences(of: "%", with: "")) { d.batteries.append((label, n)) }
