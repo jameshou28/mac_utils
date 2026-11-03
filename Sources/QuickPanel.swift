@@ -221,10 +221,10 @@ struct RingView: View {
     var body: some View {
         let pos = ringPositions(tiles.count, radius: radius)
         ZStack {
-            // solid black disc filling the space between the centre and the ring of tiles
+            // solid black disc between the centre and the ring of tiles
             Circle().fill(Color.black.opacity(0.92))
                 .overlay(Circle().strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
-                .frame(width: 2 * radius + tile + 12, height: 2 * radius + tile + 12)
+                .frame(width: 2 * radius, height: 2 * radius)  // edge runs through the tile centres, so tiles stick out halfway
                 .shadow(color: .black.opacity(0.4), radius: 12, y: 4)
                 .scaleEffect(shown ? 1 : 0.4).opacity(shown ? 1 : 0)
             ForEach(Array(tiles.enumerated()), id: \.element.id) { i, t in
