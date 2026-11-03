@@ -197,6 +197,7 @@ final class KeepAwakeItem: NSObject, NSMenuDelegate {
         self.openSettings = openSettings
         super.init()
         menu.delegate = self
+        MenuBar.shared.ownMenus.append(menu)
         MenuBar.shared.register(.keepAwake) { [weak self] it in
             it.button?.target = self
             it.button?.action = #selector(KeepAwakeItem.click)

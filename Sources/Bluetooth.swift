@@ -35,18 +35,19 @@ struct BTDevice: Identifiable, Equatable {
     }
 }
 
-/// system_profiler JSON → (power on, devices: connected first, then by name).
-func parseBluetooth(_ data: Data) -> (on: Bool, devices: [BTDevice]) {
+/// system_profiler JSON → (power on, accessories: connected first, then by name, Continuity phones by name).
+func parseBluetooth(_ data: Data) -> (on: Bool, devices: [BTDevice], phones: [String]) {
     guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-          let bt = (root["SPBluetoothDataType"] as? [[String: Any]])?.first else { return (false, []) }
+          let bt = (root["SPBluetoothDataType"] as? [[String: Any]])?.first else { return (false, [], []) }
+    var phones: [String] = []
     let on = ((bt["controller_properties"] as? [String: Any])?["controller_state"] as? String) == "attrib_on"
     var out: [BTDevice] = []
     for (section, connected) in [("device_connected", true), ("device_not_connected", false)] {
         for entry in bt[section] as? [[String: Any]] ?? [] {
             for (name, v) in entry {
                 // phones/Macs paired for Continuity or Hotspot have no device type; Apple's menu leaves them out too
-                guard let p = v as? [String: Any], let addr = p["device_address"] as? String,
-                      let kind = p["device_minorType"] as? String else { continue }
+                guard let p = v as? [String: Any], let addr = p["device_address"] as? String else { continue }
+                guard let kind = p["device_minorType"] as? String else { phones.append(name); continue }
                 var d = BTDevice(name: name, address: addr, kind: kind, connected: connected)
                 for (k, label) in [("device_batteryLevelMain", ""), ("device_batteryLevelLeft", "L"), ("device_batteryLevelRight", "R"),
                                    ("device_batteryLevelCase", "Case"), ("device_batteryLevel", "")] {
@@ -56,13 +57,14 @@ func parseBluetooth(_ data: Data) -> (on: Bool, devices: [BTDevice]) {
             }
         }
     }
-    return (on, out.sorted { ($0.connected ? 0 : 1, $0.name) < ($1.connected ? 0 : 1, $1.name) })
+    return (on, out.sorted { ($0.connected ? 0 : 1, $0.name) < ($1.connected ? 0 : 1, $1.name) }, phones.sorted())
 }
 
 final class Bluetooth: ObservableObject {
     static let shared = Bluetooth()
     @Published private(set) var power = false
     @Published private(set) var devices: [BTDevice] = []
+    @Published private(set) var phones: [String] = []  // Continuity phones (their Personal Hotspot shows in the Wi-Fi menu)
     @Published private(set) var busy: Set<String> = []  // addresses connecting/disconnecting; others stay clickable
     @Published private(set) var loaded = false
     @Published var error: String?
@@ -104,6 +106,7 @@ final class Bluetooth: ObservableObject {
                 self.loaded = true
                 self.power = r.on
                 if r.devices != self.devices { self.devices = r.devices }
+                if r.phones != self.phones { self.phones = r.phones }
                 self.checkLow()
                 self.updateIcon()
             }

@@ -1,6 +1,7 @@
 import AppKit
 import CoreLocation
 import CoreWLAN
+import Combine
 import SwiftUI
 import SystemConfiguration
 
@@ -72,7 +73,6 @@ final class Wifi: NSObject, ObservableObject, CLLocationManagerDelegate, CWEvent
     private let lm = CLLocationManager()
     private var raw: [String: CWNetwork] = [:]
     private var started = false
-    private var panel: FloatPanel?
     private var iface: CWInterface? { client.interface() }
 
     func start() {
@@ -141,9 +141,14 @@ final class Wifi: NSObject, ObservableObject, CLLocationManagerDelegate, CWEvent
     }
 
     /// Known or open networks join straight away; otherwise (or if that fails) ask for the password.
-    func join(_ n: WifiNet, password: String? = nil) {
-        guard let i = iface, let net = raw[n.ssid] else { return }
-        if n.secure && !n.known && password == nil { needsPassword = n.ssid; return }
+    /// `fromMenu`: there's no inline field, so ask for a password in a dialog.
+    func join(_ n: WifiNet, password: String? = nil, fromMenu: Bool = false) {
+        guard let i = iface, let net = raw[n.ssid] else { return joinNamed(n.ssid, fromMenu: fromMenu) }
+        if n.secure && !n.known && password == nil {
+            needsPassword = n.ssid
+            if fromMenu { askPassword(n) }
+            return
+        }
         joining = n.ssid
         error = nil
         DispatchQueue.global(qos: .userInitiated).async {
@@ -152,12 +157,50 @@ final class Wifi: NSObject, ObservableObject, CLLocationManagerDelegate, CWEvent
             DispatchQueue.main.async {
                 if self.joining == n.ssid { self.joining = nil }  // a later click may already be joining another network
                 if let err {
-                    if n.secure { self.needsPassword = n.ssid }
+                    if n.secure { self.needsPassword = n.ssid; if fromMenu { self.askPassword(n) } }
                     self.error = "Couldn't join \(n.ssid): \(err.localizedDescription)"
                 } else { self.needsPassword = nil }
                 self.refresh()
                 self.networks = wifiList(self.networks, current: self.current)
             }
+        }
+    }
+
+    /// Network that wasn't in the last scan (e.g. an iPhone hotspot that only broadcasts on demand): look for it, then join.
+    func joinNamed(_ ssid: String, fromMenu: Bool = false) {
+        guard let i = iface else { return }
+        joining = ssid
+        error = nil
+        DispatchQueue.global(qos: .userInitiated).async {
+            let found = (try? i.scanForNetworks(withName: ssid))?.max { $0.rssiValue < $1.rssiValue }
+            DispatchQueue.main.async {
+                guard let found else {
+                    if self.joining == ssid { self.joining = nil }
+                    self.error = "\(ssid) isn't broadcasting. Open Settings › Personal Hotspot on the phone, then try again."
+                    if fromMenu { IslandState.shared.show(IslandBanner(icon: "personalhotspot", tint: .orange, title: "\(ssid) not found",
+                                                                        subtitle: "Open Personal Hotspot on the phone, then try again")) }
+                    return
+                }
+                self.raw[ssid] = found
+                let known = Set(self.knownNetworks)
+                self.join(WifiNet(ssid: ssid, rssi: found.rssiValue, secure: !found.supportsSecurity(.none), known: known.contains(ssid)), fromMenu: fromMenu)
+            }
+        }
+    }
+
+    /// Dialog with a password field (used from the menu, which can't hold a text field).
+    func askPassword(_ n: WifiNet) {
+        DispatchQueue.main.async {
+            let a = NSAlert()
+            a.messageText = "Enter the password for “\(n.ssid)”"
+            a.addButton(withTitle: "Join")
+            a.addButton(withTitle: "Cancel")
+            let f = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+            a.accessoryView = f
+            a.window.initialFirstResponder = f
+            NSApp.activate(ignoringOtherApps: true)
+            if a.runModal() == .alertFirstButtonReturn, !f.stringValue.isEmpty { self.join(n, password: f.stringValue, fromMenu: true) }
+            else { self.needsPassword = nil }
         }
     }
 
@@ -200,33 +243,169 @@ final class Wifi: NSObject, ObservableObject, CLLocationManagerDelegate, CWEvent
         DispatchQueue.main.asyncAfter(deadline: .now() + (attempt == 0 ? 5 : 15), execute: w)
     }
 
-    // MARK: panel + optional menu bar icon
+    // MARK: menu (Apple's layout) + optional menu bar icon
 
-    /// Floating panel with the list; under `anchor` (screen rect) when given, else top-centre.
-    func togglePanel(below anchor: NSRect? = nil) {
-        if panel?.isVisible == true { return panel!.hide() }
-        start()
-        scan()
-        let p = panel ?? FloatPanel(size: NSSize(width: 320, height: 520), WifiView(wifi: self, compact: true).padding(12))
-        panel = p
-        p.show(below: anchor)
+    private lazy var menu = WifiMenu(wifi: self)
+    /// Opens the Wi-Fi menu under the icon, or at the pointer (quick panel tile, or the icon is hidden).
+    func togglePanel() {
+        if let b = item?.button, b.window != nil { return b.performClick(nil) }
+        menu.menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
     }
 
     private var item: NSStatusItem? { MenuBar.shared[.wifi] }
     func registerMenuBar() {
         MenuBar.shared.register(.wifi) { [weak self] it in
             guard let self else { return }
-            it.button?.target = self
-            it.button?.action = #selector(self.clickItem)
+            it.menu = self.menu.menu
             self.start()
             self.updateIcon()
         }
     }
-    @objc private func clickItem() { togglePanel(below: anchorRect(item)) }
     private func updateIcon() {
         let name = !power ? "wifi.slash" : current == nil ? "wifi.exclamationmark" : "wifi"
         item?.button?.image = NSImage(systemSymbolName: name, accessibilityDescription: "Wi-Fi")
         item?.button?.toolTip = current ?? (power ? "Not connected" : "Wi-Fi off")
+    }
+}
+
+// MARK: - Menu
+
+/// Apple's sections: Personal Hotspot (Continuity phones + the auto-hotspot name), Known Networks, Other Networks.
+struct WifiSections: Equatable { var hotspots: [String], known: [WifiNet], other: [WifiNet] }
+func wifiSections(_ nets: [WifiNet], current: String?, currentRSSI: Int, phones: [String], hotspotPref: String) -> WifiSections {
+    var hot: [String] = []
+    for n in phones + [hotspotPref.trimmingCharacters(in: .whitespaces)] where !n.isEmpty && !hot.contains(n) { hot.append(n) }
+    var nets = nets.filter { !hot.contains($0.ssid) }
+    if let c = current, !hot.contains(c), !nets.contains(where: { $0.ssid == c }) {
+        nets.insert(WifiNet(ssid: c, rssi: currentRSSI, secure: true, known: true), at: 0)  // connected but not in the last scan
+    }
+    return WifiSections(hotspots: hot, known: nets.filter { $0.known || $0.ssid == current }, other: nets.filter { !$0.known && $0.ssid != current })
+}
+
+/// Native NSMenu like Apple's: header with the switch, section headers, a real "Other Networks" submenu, "Wi-Fi Settings…".
+/// Rebuilt when it opens and again when a scan finishes while it's open.
+final class WifiMenu: NSObject, NSMenuDelegate {
+    let menu = NSMenu(), other = NSMenu()
+    let wifi: Wifi
+    private var open = false
+    private var bag: [NSObjectProtocol] = []
+    private var sub: Any?
+
+    init(wifi: Wifi) {
+        self.wifi = wifi
+        super.init()
+        menu.delegate = self
+        sub = wifi.objectWillChange.sink { [weak self] in DispatchQueue.main.async { if self?.open == true { self?.build() } } }
+    }
+
+    func menuWillOpen(_ m: NSMenu) {
+        guard m === menu else { return }
+        open = true
+        wifi.start(); wifi.scan()
+        Bluetooth.shared.refresh()
+        build()
+    }
+    func menuDidClose(_ m: NSMenu) { if m === menu { open = false } }
+
+    private var lastKey = ""
+    func build() {
+        let sec = wifiSections(wifi.networks, current: wifi.current, currentRSSI: wifi.rssi, phones: Bluetooth.shared.phones, hotspotPref: Wifi.hotspotName)
+        // rebuilding the items while the menu is open flickers; only do it when what's shown changed
+        let key = "\(wifi.power)|\(wifi.current ?? "")|\(wifi.joining ?? "")|\(wifi.error ?? "")|\(wifi.location.rawValue)|" + (sec.hotspots + (sec.known + sec.other).map { "\($0.ssid)\(wifiBars($0.rssi))" }).joined(separator: ",")
+        guard key != lastKey || menu.items.isEmpty else { return }
+        lastKey = key
+        menu.removeAllItems()
+        menu.addItem(view(WifiMenuHeader(wifi: wifi)))
+        if wifi.power {
+            if wifi.location != .authorized && wifi.location != .authorizedAlways {
+                menu.addItem(view(HStack {
+                    Text("Network names need Location access.").font(.system(size: 11)).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Allow…") { self.wifi.requestLocation() }.controlSize(.small)
+                }.padding(.horizontal, 14)))
+            }
+            if let e = wifi.error { menu.addItem(view(Text(e).font(.system(size: 11)).foregroundStyle(.red).padding(.horizontal, 14).fixedSize(horizontal: false, vertical: true))) }
+            if !sec.hotspots.isEmpty {
+                menu.addItem(.separator())
+                menu.addItem(.sectionHeader(title: "Personal Hotspot"))
+                for h in sec.hotspots {
+                    let n = wifi.networks.first { $0.ssid == h }
+                    menu.addItem(view(WifiMenuRow(wifi: wifi, ssid: h, rssi: n?.rssi, secure: false, hotspot: true) { [weak self] in self?.pick(h, n) }))
+                }
+            }
+            if !sec.known.isEmpty {
+                menu.addItem(.separator())
+                menu.addItem(.sectionHeader(title: "Known Networks"))
+                for n in sec.known { menu.addItem(view(WifiMenuRow(wifi: wifi, ssid: n.ssid, rssi: n.rssi, secure: n.secure, hotspot: false) { [weak self] in self?.pick(n.ssid, n) })) }
+            }
+            menu.addItem(.separator())
+            other.removeAllItems()
+            for n in sec.other { other.addItem(view(WifiMenuRow(wifi: wifi, ssid: n.ssid, rssi: n.rssi, secure: n.secure, hotspot: false) { [weak self] in self?.pick(n.ssid, n) })) }
+            if sec.other.isEmpty { other.addItem(NSMenuItem(title: wifi.scanning ? "Scanning…" : "No other networks", action: nil, keyEquivalent: "")) }
+            let o = NSMenuItem(title: "Other Networks", action: nil, keyEquivalent: "")
+            o.submenu = other
+            menu.addItem(o)
+        }
+        menu.addItem(.separator())
+        let s = NSMenuItem(title: "Wi-Fi Settings…", action: #selector(settings), keyEquivalent: "")
+        s.target = self
+        menu.addItem(s)
+    }
+
+    /// Closes the menu like Apple's does, then joins (asking for a password in a dialog when needed).
+    private func pick(_ ssid: String, _ n: WifiNet?) {
+        guard ssid != wifi.current else { return }
+        menu.cancelTracking()
+        if let n { wifi.join(n, fromMenu: true) } else { wifi.joinNamed(ssid, fromMenu: true) }
+    }
+
+    @objc func settings() { openSettingsPage(.wifi) }
+
+    private func view<V: View>(_ v: V) -> NSMenuItem {
+        let host = NSHostingView(rootView: v.padding(.horizontal, 6).frame(width: menuWidth, alignment: .leading))
+        host.frame.size = host.fittingSize
+        let mi = NSMenuItem()
+        mi.view = host
+        return mi
+    }
+}
+
+struct WifiMenuHeader: View {
+    @ObservedObject var wifi: Wifi
+    var body: some View {
+        HStack {
+            Text("Wi-Fi").font(.system(size: 13, weight: .bold))
+            Spacer()
+            if wifi.scanning { ProgressView().controlSize(.mini) }
+            Toggle("", isOn: Binding(get: { wifi.power }, set: { wifi.setPower($0) })).toggleStyle(.switch).labelsHidden().controlSize(.small)
+        }
+        .padding(.horizontal, 8).padding(.vertical, 4)
+    }
+}
+
+struct WifiMenuRow: View {
+    @ObservedObject var wifi: Wifi
+    let ssid: String, rssi: Int?, secure: Bool, hotspot: Bool
+    let action: () -> Void
+    var body: some View {
+        let on = ssid == wifi.current
+        HoverRow(action: action) {
+            HStack(spacing: 8) {
+                Group {
+                    if hotspot { Image(systemName: "personalhotspot") }
+                    else { Image(systemName: "wifi", variableValue: Double(wifiBars(rssi ?? -90)) / 3) }
+                }
+                .font(.system(size: 12, weight: .semibold))
+                .frame(width: 26, height: 26)
+                .background(Circle().fill(on ? Color.accentColor : Color.primary.opacity(0.12)))
+                .foregroundStyle(on ? Color.white : .primary)
+                Text(ssid).font(.system(size: 13)).lineLimit(1)
+                Spacer(minLength: 6)
+                if wifi.joining == ssid { ProgressView().controlSize(.mini) }
+                else if hotspot, let rssi { WifiBars(rssi: rssi).font(.system(size: 11)).foregroundStyle(.secondary) }
+                if secure { Image(systemName: "lock.fill").font(.system(size: 11)).foregroundStyle(.secondary) }
+            }
+        }
     }
 }
 

@@ -460,7 +460,7 @@ func selftest() {
         let pods = bt.devices[0], kb = bt.devices[1]
         assert(pods.connected && pods.batteries.map(\.label) == ["L", "R", "Case"] && pods.batteries.map(\.pct) == [80, 75, 40] && pods.icon == "airpods")
         assert(pods.lowest == 40 && kb.batteries.map(\.pct) == [62] && kb.icon == "keyboard.fill" && !bt.devices[2].connected)
-        assert(parseBluetooth(Data("{}".utf8)).devices.isEmpty)
+        assert(parseBluetooth(Data("{}".utf8)).devices.isEmpty && bt.phones == ["James’s iPhone"], "phones \(bt.phones)")
         let desc = NSAppleEventDescriptor.list()
         for (i, v) in ["Bloom", "The Paper Kites", "Woodland", "playing"].enumerated() { desc.insert(NSAppleEventDescriptor(string: v), at: i + 1) }
         desc.insert(NSAppleEventDescriptor(double: 42.5), at: 5)

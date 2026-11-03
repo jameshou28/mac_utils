@@ -164,6 +164,15 @@ final class MenuBar {
         }
     }
 
+    /// A menu that belongs to one of our menu bar items (or one of its submenus).
+    func ownsMenu(_ m: NSMenu) -> Bool {
+        var top = m
+        while let s = top.supermenu { top = s }
+        return items.values.contains { $0.menu === top } || ownMenus.contains { $0 === top }
+    }
+    /// Menus attached to an item only while it's clicked (Keep Awake) register here.
+    var ownMenus: [NSMenu] = []
+
     static func contains(_ b: BarItem) -> Bool { order.contains(b) }
     static func set(_ b: BarItem, _ on: Bool) {
         var o = order.filter { $0 != b }

@@ -114,6 +114,13 @@ func featureSelftests() {
     assert(!shouldJoinHotspot(enabled: false, power: true, connected: false, agentActive: true, hotspot: "iPhone"), "off")
     assert(!shouldJoinHotspot(enabled: true, power: true, connected: true, agentActive: true, hotspot: "iPhone"), "still online")
     assert(!shouldJoinHotspot(enabled: true, power: true, connected: false, agentActive: true, hotspot: "  "), "no name")
+    // Wi-Fi menu sections (Apple's: hotspot → known → other)
+    let raw3 = [WifiNet(ssid: "Home", rssi: -50, secure: true, known: true), WifiNet(ssid: "Cafe", rssi: -70, secure: false, known: false),
+                WifiNet(ssid: "James’s iPhone", rssi: -60, secure: true, known: true)]
+    var ws = wifiSections(raw3, current: "Office", currentRSSI: -55, phones: ["James’s iPhone"], hotspotPref: "James’s iPhone")
+    assert(ws.hotspots == ["James’s iPhone"] && ws.known.map(\.ssid) == ["Office", "Home"] && ws.other.map(\.ssid) == ["Cafe"], "\(ws)")
+    ws = wifiSections(raw3, current: "Home", currentRSSI: -50, phones: [], hotspotPref: " ")
+    assert(ws.hotspots.isEmpty && ws.known.map(\.ssid) == ["Home", "James’s iPhone"], "no phone → hotspot network is just known")
     // notch banners
     assert(notifyTargets(style: "notch", islandOn: true) == (true, false) && notifyTargets(style: "both", islandOn: true) == (true, true))
     assert(notifyTargets(style: "system", islandOn: true) == (false, true) && notifyTargets(style: "notch", islandOn: false) == (false, true))
@@ -153,6 +160,7 @@ func featureShots(_ shot: (AnyView, String) -> Void) {
     let menuBg = Color(nsColor: .windowBackgroundColor)
     shot(AnyView(BatteryMenu(battery: .shared, stats: .shared).background(menuBg)), "battery-menu")
     shot(AnyView(BluetoothMenu(bt: .shared).background(menuBg)), "bluetooth-menu")
+    shot(AnyView(SoundPanel(mixer: .shared) {}.background(menuBg)), "sound-panel")
     shot(AnyView(BatteryPage().frame(width: 640, height: 700)), "battery-page")
     if let screen = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.main {
         IslandState.shared.show(IslandBanner(icon: "sparkle", tint: .orange, title: "menuBar_ai is ready", subtitle: "Personal"), seconds: 60)

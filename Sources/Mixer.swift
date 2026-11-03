@@ -68,6 +68,23 @@ func setDeviceVolume(_ d: AudioObjectID, _ v: Float, input: Bool = false) {
     for ch: UInt32 in [1, 2] { caSet(d, caAddr(kAudioDevicePropertyVolumeScalar, scope, ch), Float32(v)) }
 }
 
+/// Sound menu bar panel: title, the mixer, "Sound Settings…" — sized to its content.
+struct SoundPanel: View {
+    @ObservedObject var mixer: Mixer
+    let settings: () -> Void
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Sound").font(.system(size: 13, weight: .bold)).padding(.horizontal, 8)
+            MixerView(mixer: mixer, compact: true).padding(.horizontal, 8)
+            Divider().padding(.horizontal, 8)
+            HoverRow(action: settings) { Text("Sound Settings…").font(.system(size: 13)) }
+        }
+        .padding(6).padding(.top, 6)
+        .frame(width: 380)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 /// Menu bar speaker for a volume 0–1 (nil = device has no volume control).
 func volumeSymbol(_ v: Float?, muted: Bool) -> String {
     guard let v else { return "speaker.wave.2.fill" }
@@ -316,7 +333,10 @@ final class Mixer: ObservableObject {
     private var panel: FloatPanel?
     func togglePanel(below anchor: NSRect? = nil) {
         if panel?.isVisible == true { return panel!.hide() }
-        let p = panel ?? FloatPanel(size: NSSize(width: 380, height: 460), ScrollView { MixerView(mixer: self, compact: true).padding(14) })
+        let p = panel ?? FloatPanel(size: NSSize(width: 380, height: 300), fit: true, SoundPanel(mixer: self) { [weak self] in
+            self?.panel?.hide()
+            openSettingsPage(.mixer)
+        })
         panel = p
         p.show(below: anchor)
     }
