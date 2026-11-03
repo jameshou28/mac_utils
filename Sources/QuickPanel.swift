@@ -21,6 +21,9 @@ func isQuickClick(fingers: Int32, frameAge: Double) -> Bool { fingers == 3 && fr
 
 private var mtFingers: Int32 = 0
 private var mtLastFrame: Double = 0
+/// The device list must stay alive: if it's released, the devices go with it and the callbacks silently stop
+/// (MiddleClick keeps its list in a long-lived property for the same reason).
+private var mtDevices: [AnyObject] = []
 
 private typealias MTContactCallback = @convention(c) (UnsafeMutableRawPointer?, UnsafeMutableRawPointer?, Int32, Double, Int32) -> Int32
 private let mtCallback: MTContactCallback = { _, _, n, _, _ in
@@ -38,6 +41,7 @@ private func startMultitouch() -> Bool {
     typealias Register = @convention(c) (UnsafeMutableRawPointer, MTContactCallback) -> Void
     typealias Start = @convention(c) (UnsafeMutableRawPointer, Int32) -> Void
     guard let list = unsafeBitCast(createList, to: CreateList.self)()?.takeRetainedValue() as? [AnyObject], !list.isEmpty else { return false }
+    mtDevices = list
     for d in list {
         let dev = Unmanaged.passUnretained(d).toOpaque()
         unsafeBitCast(register, to: Register.self)(dev, mtCallback)
@@ -66,6 +70,10 @@ final class QuickPanel: NSObject, ObservableObject {
         HotKey.quickPanel.action = { [weak self] in self?.toggle(at: NSEvent.mouseLocation) }
         HotKey.quickPanel.registerSaved()
         touchOK = startMultitouch()
+        // after sleep the trackpad devices are recreated; register again (MiddleClick waits a few seconds too)
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self?.touchOK = startMultitouch() }
+        }
         apply()
         Prefs.d.set("touch \(touchOK) tap \(tapOK)", forKey: "quick.status")  // readable with `defaults read`
         // ask once for Accessibility (needed to catch the click); the 5 s retry below picks it up when granted
@@ -89,9 +97,9 @@ final class QuickPanel: NSObject, ObservableObject {
     }
 
     private func installTap() {
-        let mask = (1 << CGEventType.leftMouseDown.rawValue) | (1 << CGEventType.leftMouseUp.rawValue)
+        let mask = [CGEventType.leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp].reduce(0) { $0 | (1 << $1.rawValue) }
         let me = Unmanaged.passUnretained(self).toOpaque()
-        guard let t = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
+        guard let t = CGEvent.tapCreate(tap: .cghidEventTap, place: .headInsertEventTap, options: .defaultTap,
                                         eventsOfInterest: CGEventMask(mask), callback: { _, type, event, info in
             let qp = Unmanaged<QuickPanel>.fromOpaque(info!).takeUnretainedValue()
             return qp.handle(type, event)
@@ -107,8 +115,13 @@ final class QuickPanel: NSObject, ObservableObject {
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
             return Unmanaged.passUnretained(e)
         }
-        if type == .leftMouseUp, swallowUp { swallowUp = false; return nil }
-        if type == .leftMouseDown, isQuickClick(fingers: mtFingers, frameAge: ProcessInfo.processInfo.systemUptime - mtLastFrame) {
+        if type == .leftMouseDown || type == .rightMouseDown {
+            let f = mtFingers, age = ProcessInfo.processInfo.systemUptime - mtLastFrame
+            DispatchQueue.main.async { Prefs.d.set("fingers \(f) frame age \(String(format: "%.2f", age))s", forKey: "quick.lastClick") }
+        }
+        if type == .leftMouseUp || type == .rightMouseUp, swallowUp { swallowUp = false; return nil }
+        // three fingers down can register as a right click when "click with two fingers" is on, so catch both
+        if type == .leftMouseDown || type == .rightMouseDown, isQuickClick(fingers: mtFingers, frameAge: ProcessInfo.processInfo.systemUptime - mtLastFrame) {
             swallowUp = true
             DispatchQueue.main.async { self.toggle(at: NSEvent.mouseLocation) }
             return nil
@@ -208,8 +221,11 @@ struct RingView: View {
     var body: some View {
         let pos = ringPositions(tiles.count, radius: radius)
         ZStack {
-            // faint ring track tying the tiles together
-            Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 1).frame(width: 2 * radius, height: 2 * radius)
+            // solid black disc filling the space between the centre and the ring of tiles
+            Circle().fill(Color.black.opacity(0.92))
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
+                .frame(width: 2 * radius + tile + 12, height: 2 * radius + tile + 12)
+                .shadow(color: .black.opacity(0.4), radius: 12, y: 4)
                 .scaleEffect(shown ? 1 : 0.4).opacity(shown ? 1 : 0)
             ForEach(Array(tiles.enumerated()), id: \.element.id) { i, t in
                 Button { run(t) } label: {

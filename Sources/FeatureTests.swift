@@ -77,11 +77,15 @@ func featureSelftests() {
     assert(ringPositions(0, radius: 100).isEmpty && ringPositions(1, radius: 50).count == 1)
     assert(isQuickClick(fingers: 3, frameAge: 0.01) && !isQuickClick(fingers: 2, frameAge: 0.01) && !isQuickClick(fingers: 4, frameAge: 0.01))
     assert(!isQuickClick(fingers: 3, frameAge: 2), "stale touch frame")
+    // settings search
+    assert(SettingsPage.mixer.matches("audio", group: "Volume Mixer") && SettingsPage.island.matches("notch", group: nil))
+    assert(!SettingsPage.clipboard.matches("notch", group: "Clipboard") && SettingsPage.cpu.matches("", group: nil))
     print("feature tests ok")
 }
 
 /// Extra `--snapshot` renders for the newer features.
 func featureShots(_ shot: (AnyView, String) -> Void) {
+    shot(AnyView(SettingsDetail(page: .clipboard).frame(width: 700, height: 500).background(Color(nsColor: .windowBackgroundColor))), "settings-detail")
     shot(AnyView(RingView(tiles: QuickTile.defaults + [.app(path: "/Applications/Safari.app")], radius: 100, preview: true)
         .background(LinearGradient(colors: [.indigo, .teal], startPoint: .top, endPoint: .bottom))), "quick-ring")
     if let screen = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.main {

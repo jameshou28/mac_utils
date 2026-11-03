@@ -304,23 +304,75 @@ enum SettingsPage: String, CaseIterable, Identifiable {
 
 struct SettingsView: View {
     @AppStorage("settingsPage") private var page = SettingsPage.home  // remembered; Keep Awake menu jumps here
+    @State private var query = ""
 
     var body: some View {
         NavigationSplitView {
             List(selection: Binding<SettingsPage?>(get: { page }, set: { if let p = $0 { page = p } })) {
                 ForEach(SettingsPage.groups, id: \.pages) { g in
-                    if let title = g.title {
-                        Section(title) { ForEach(g.pages) { p in Label(p.rawValue, systemImage: p.icon).tag(p) } }
-                    } else {
-                        ForEach(g.pages) { p in Label(p.rawValue, systemImage: p.icon).tag(p) }
+                    let pages = g.pages.filter { $0.matches(query, group: g.title) }
+                    if !pages.isEmpty {
+                        if let title = g.title {
+                            Section(title) { ForEach(pages) { p in Label(p.rawValue, systemImage: p.icon).tag(p) } }
+                        } else {
+                            ForEach(pages) { p in Label(p.rawValue, systemImage: p.icon).tag(p) }
+                        }
                     }
                 }
             }
-            .navigationSplitViewColumnWidth(180)
+            .searchable(text: $query, placement: .sidebar, prompt: "Search settings")
+            .onSubmit(of: .search) {  // ↩ jumps to the first match
+                if let first = SettingsPage.groups.flatMap({ g in g.pages.filter { $0.matches(query, group: g.title) } }).first { page = first }
+            }
+            .navigationSplitViewColumnWidth(200)
         } detail: {
-            SettingsPageView(page: page)
+            SettingsDetail(page: page).toolbar(removing: .title)
         }
         .frame(width: 900, height: 660)
+    }
+}
+
+/// App name big on top, the page's name under it, then the page.
+struct SettingsDetail: View {
+    let page: SettingsPage
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("MenubarAI").font(.system(size: 28, weight: .bold))
+                Label(page.rawValue, systemImage: page.icon).font(.system(size: 15, weight: .semibold)).foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 24).padding(.top, 14).padding(.bottom, 2)
+            SettingsPageView(page: page)
+        }
+    }
+}
+
+extension SettingsPage {
+    /// Extra words each page answers to in the sidebar search.
+    var keywords: String {
+        switch self {
+        case .home: return "login launch accounts sign in claude codex"
+        case .notifications: return "alerts ready needs you sound"
+        case .dropdown: return "layout compact full colors thresholds usage"
+        case .menuBar: return "symbol percent limit color"
+        case .keepAwake: return "caffeinate sleep lid display agent sessions claude amphetamine"
+        case .notepad: return "notes scratchpad markdown obsidian shortcut"
+        case .clipboard: return "paste history copy shortcut"
+        case .wifi: return "network wireless ssid internet"
+        case .mixer: return "volume audio sound output speaker microphone mic per-app"
+        case .island: return "notch dynamic boring now playing music calendar modules"
+        case .quickPanel: return "radial ring three finger click trackpad tiles apps"
+        case .widgets: return "desktop desklets clock weather"
+        case .widgetAppearance: return "accent glass color"
+        default: return "stats system usage graph processes"
+        }
+    }
+    func matches(_ q: String, group: String?) -> Bool {
+        let q = q.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return true }
+        return q.split(separator: " ").allSatisfy { w in
+            [rawValue, group ?? "", keywords].contains { $0.localizedCaseInsensitiveContains(w) }
+        }
     }
 }
 
