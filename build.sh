@@ -41,7 +41,8 @@ PLIST
 SIGN_ID=$(security find-identity -v -p codesigning | awk -F'"' '/Apple Development/ {print $2; exit}')
 xattr -cr "$APP"  # iCloud Desktop adds xattrs that codesign rejects
 codesign --force --sign "${SIGN_ID:--}" "$APP/Contents/Frameworks/MediaRemoteAdapter.framework"
-codesign --force --sign "${SIGN_ID:--}" "$APP"
+# iCloud can re-add Finder info between steps; clear and retry once
+for i in 1 2 3 4 5; do codesign --force --sign "${SIGN_ID:--}" "$APP" && break; [ $i = 5 ] && exit 1; sleep 1; xattr -cr "$APP"; done
 echo "built $PWD/$APP"
 if [ "${1:-}" = install ]; then
   pkill -x MenubarAI || true

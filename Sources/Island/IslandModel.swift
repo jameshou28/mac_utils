@@ -30,8 +30,25 @@ enum IslandModule: String, CaseIterable, Identifiable {
         case .shelf: return "tray"
         }
     }
-    /// Width the module takes in the open island (height is fixed).
-    var width: CGFloat {
+    /// Small or full, per module (`island.size.<module>`).
+    var small: Bool {
+        get { Prefs.d.string(forKey: "island.size." + rawValue) == "small" }
+        nonmutating set { Prefs.d.set(newValue ? "small" : "full", forKey: "island.size." + rawValue) }
+    }
+    /// Width it takes in the open island right now (height is fixed).
+    var width: CGFloat { small ? smallWidth : fullWidth }
+    var smallWidth: CGFloat {
+        switch self {
+        case .nowPlaying: return 200
+        case .calendar: return 150
+        case .claude: return 140
+        case .keepAwake: return 120
+        case .wifi, .mixer: return 140
+        case .weather, .battery: return 90
+        case .shelf: return 110
+        }
+    }
+    var fullWidth: CGFloat {
         switch self {
         case .nowPlaying: return 330
         case .calendar: return 215

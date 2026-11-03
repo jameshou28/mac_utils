@@ -1,0 +1,337 @@
+import AppKit
+import Carbon.HIToolbox
+import SwiftUI
+
+// Radial quick panel: a three-finger trackpad click (or an optional shortcut) opens a ring of tiles around the pointer.
+// Finger count comes from the private MultitouchSupport framework (loaded at runtime; the feature just stays off if
+// it's missing); the click itself is caught and swallowed by a CGEvent tap, which needs Accessibility.
+
+/// Tile centres on a circle, first one at the top, going clockwise. (SwiftUI coordinates: y grows downward.)
+func ringPositions(_ n: Int, radius r: CGFloat) -> [CGPoint] {
+    (0..<n).map { i in
+        let a = -Double.pi / 2 + Double(i) * 2 * .pi / Double(max(1, n))
+        return CGPoint(x: r * cos(a), y: r * sin(a))
+    }
+}
+
+/// Three-finger click → open the panel. Two or four fingers, or no recent touch frame, pass through.
+func isQuickClick(fingers: Int32, frameAge: Double) -> Bool { fingers == 3 && frameAge < 0.25 }
+
+// MARK: - Multitouch (private framework, C callbacks → globals)
+
+private var mtFingers: Int32 = 0
+private var mtLastFrame: Double = 0
+
+private typealias MTContactCallback = @convention(c) (UnsafeMutableRawPointer?, UnsafeMutableRawPointer?, Int32, Double, Int32) -> Int32
+private let mtCallback: MTContactCallback = { _, _, n, _, _ in
+    mtFingers = n
+    mtLastFrame = ProcessInfo.processInfo.systemUptime
+    return 0
+}
+
+/// Starts the touch callback on every trackpad. False if the private framework or its symbols aren't there.
+private func startMultitouch() -> Bool {
+    guard let h = dlopen("/System/Library/PrivateFrameworks/MultitouchSupport.framework/MultitouchSupport", RTLD_NOW),
+          let createList = dlsym(h, "MTDeviceCreateList"), let register = dlsym(h, "MTRegisterContactFrameCallback"),
+          let start = dlsym(h, "MTDeviceStart") else { return false }
+    typealias CreateList = @convention(c) () -> Unmanaged<CFArray>?
+    typealias Register = @convention(c) (UnsafeMutableRawPointer, MTContactCallback) -> Void
+    typealias Start = @convention(c) (UnsafeMutableRawPointer, Int32) -> Void
+    guard let list = unsafeBitCast(createList, to: CreateList.self)()?.takeRetainedValue() as? [AnyObject], !list.isEmpty else { return false }
+    for d in list {
+        let dev = Unmanaged.passUnretained(d).toOpaque()
+        unsafeBitCast(register, to: Register.self)(dev, mtCallback)
+        unsafeBitCast(start, to: Start.self)(dev, 0)
+    }
+    return true
+}
+
+// MARK: - Controller
+
+final class QuickPanel: NSObject, ObservableObject {
+    static let shared = QuickPanel()
+    @Published private(set) var touchOK = false
+    @Published private(set) var tapOK = false
+    private var tap: CFMachPort?
+    private var swallowUp = false
+    private var panel: RingPanel?
+    private var outsideMonitor: Any?
+    var openSettings: () -> Void = {}
+
+    static var enabled: Bool { Prefs.d.object(forKey: "quick.enabled") as? Bool ?? true }
+    static var radius: Double { Prefs.d.object(forKey: "quick.radius") as? Double ?? 100 }
+
+    func setUp(openSettings: @escaping () -> Void) {
+        self.openSettings = openSettings
+        HotKey.quickPanel.action = { [weak self] in self?.toggle(at: NSEvent.mouseLocation) }
+        HotKey.quickPanel.registerSaved()
+        touchOK = startMultitouch()
+        apply()
+        Prefs.d.set("touch \(touchOK) tap \(tapOK)", forKey: "quick.status")  // readable with `defaults read`
+        // ask once for Accessibility (needed to catch the click); the 5 s retry below picks it up when granted
+        if QuickPanel.enabled, touchOK, !accessibilityTrusted(), !Prefs.d.bool(forKey: "quick.askedAX") {
+            Prefs.d.set(true, forKey: "quick.askedAX")
+            _ = accessibilityTrusted(prompt: true)
+        }
+        NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in self?.apply() }
+        // Accessibility can be granted later: retry the tap now and then until it works
+        Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+            guard let self, self.tap == nil else { return }
+            self.apply()
+            Prefs.d.set("touch \(self.touchOK) tap \(self.tapOK)", forKey: "quick.status")
+        }
+    }
+
+    func apply() {
+        let want = QuickPanel.enabled && touchOK
+        if want, tap == nil, accessibilityTrusted() { installTap() }
+        if !want, let t = tap { CGEvent.tapEnable(tap: t, enable: false); tap = nil; tapOK = false }
+    }
+
+    private func installTap() {
+        let mask = (1 << CGEventType.leftMouseDown.rawValue) | (1 << CGEventType.leftMouseUp.rawValue)
+        let me = Unmanaged.passUnretained(self).toOpaque()
+        guard let t = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
+                                        eventsOfInterest: CGEventMask(mask), callback: { _, type, event, info in
+            let qp = Unmanaged<QuickPanel>.fromOpaque(info!).takeUnretainedValue()
+            return qp.handle(type, event)
+        }, userInfo: me) else { return }
+        CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, t, 0), .commonModes)
+        CGEvent.tapEnable(tap: t, enable: true)
+        tap = t
+        tapOK = true
+    }
+
+    private func handle(_ type: CGEventType, _ e: CGEvent) -> Unmanaged<CGEvent>? {
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
+            return Unmanaged.passUnretained(e)
+        }
+        if type == .leftMouseUp, swallowUp { swallowUp = false; return nil }
+        if type == .leftMouseDown, isQuickClick(fingers: mtFingers, frameAge: ProcessInfo.processInfo.systemUptime - mtLastFrame) {
+            swallowUp = true
+            DispatchQueue.main.async { self.toggle(at: NSEvent.mouseLocation) }
+            return nil
+        }
+        return Unmanaged.passUnretained(e)
+    }
+
+    func toggle(at p: NSPoint) {
+        if panel?.isVisible == true { return hide() }
+        let tiles = QuickTile.saved
+        let r = CGFloat(QuickPanel.radius), side = 2 * (r + 50)
+        let p0 = NSRect(x: p.x - side / 2, y: p.y - side / 2, width: side, height: side)
+        let pan = panel ?? RingPanel()
+        panel = pan
+        pan.contentView = NSHostingView(rootView: RingView(tiles: tiles, radius: r, run: { [weak self] t in self?.hide(); self?.run(t) },
+                                                           close: { [weak self] in self?.hide() }))
+        pan.setFrame(p0, display: true)
+        pan.makeKeyAndOrderFront(nil)
+        outsideMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in self?.hide() }
+    }
+
+    func hide() {
+        panel?.orderOut(nil)
+        if let m = outsideMonitor { NSEvent.removeMonitor(m) }
+        outsideMonitor = nil
+    }
+
+    func run(_ t: QuickTile) {
+        switch t {
+        case .app(let path): NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: path), configuration: .init())
+        case .url(let u): if let url = URL(string: u.contains("://") ? u : "https://" + u) { NSWorkspace.shared.open(url) }
+        case .builtin(let b):
+            switch b {
+            case .notepad: Notepad.shared.show()
+            case .clipboard: Clipboard.shared.toggle()
+            case .mixer: Mixer.shared.togglePanel()
+            case .wifi: Wifi.shared.togglePanel()
+            case .keepAwake:
+                let a = KeepAwake.shared, c = Awake.defaultChip
+                a.active ? a.stop() : a.start(c.label, until: c.secs.map { Date().addingTimeInterval($0) })
+            case .playPause: NowPlaying.shared.start(); NowPlaying.shared.command("playpause")
+            case .next: NowPlaying.shared.start(); NowPlaying.shared.command("next track")
+            case .previous: NowPlaying.shared.start(); NowPlaying.shared.command("previous track")
+            case .settings: openSettings()
+            case .lock: postKey(kVK_ANSI_Q, [.maskControl, .maskCommand])  // the system's own Lock Screen shortcut
+            case .screenshot: NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Utilities/Screenshot.app"))
+            case .missionControl: NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Mission Control.app"))
+            }
+        }
+    }
+
+    private func postKey(_ key: Int, _ flags: CGEventFlags) {
+        let src = CGEventSource(stateID: .hidSystemState)
+        for down in [true, false] {
+            let e = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(key), keyDown: down)
+            e?.flags = flags
+            e?.post(tap: .cghidEventTap)
+        }
+    }
+}
+
+final class RingPanel: NSPanel {
+    init() {
+        super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = false
+        level = .popUpMenu
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
+        hidesOnDeactivate = false
+    }
+    override var canBecomeKey: Bool { true }
+    override func cancelOperation(_ sender: Any?) { QuickPanel.shared.hide() }
+}
+
+// MARK: - Ring UI
+
+func tileIcon(_ t: QuickTile, size: CGFloat) -> some View {
+    Group {
+        switch t {
+        case .builtin(let b): Image(systemName: b.icon).font(.system(size: size * 0.42, weight: .semibold))
+        case .app(let p): Image(nsImage: NSWorkspace.shared.icon(forFile: p)).resizable().frame(width: size * 0.66, height: size * 0.66)
+        case .url: Image(systemName: "globe").font(.system(size: size * 0.42, weight: .semibold))
+        }
+    }
+}
+
+struct RingView: View {
+    let tiles: [QuickTile], radius: CGFloat
+    var preview = false
+    var run: (QuickTile) -> Void = { _ in }
+    var close: () -> Void = {}
+    @State private var shown = false
+    @State private var hover: QuickTile?
+    let tile: CGFloat = 54
+
+    var body: some View {
+        let pos = ringPositions(tiles.count, radius: radius)
+        ZStack {
+            // faint ring track tying the tiles together
+            Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 1).frame(width: 2 * radius, height: 2 * radius)
+                .scaleEffect(shown ? 1 : 0.4).opacity(shown ? 1 : 0)
+            ForEach(Array(tiles.enumerated()), id: \.element.id) { i, t in
+                Button { run(t) } label: {
+                    tileIcon(t, size: tile).foregroundStyle(.white)
+                        .frame(width: tile, height: tile)
+                        .background(Circle().fill(hover == t ? accent.opacity(0.7) : Color.black.opacity(0.45)))
+                        .background(.ultraThinMaterial, in: Circle())
+                        .overlay(Circle().strokeBorder(Color.white.opacity(0.22), lineWidth: 1))
+                        .shadow(color: .black.opacity(0.35), radius: 8, y: 3)
+                }
+                .buttonStyle(.plain)
+                .onHover { hover = $0 ? t : (hover == t ? nil : hover) }
+                .scaleEffect(shown ? (hover == t ? 1.15 : 1) : 0.3)
+                .offset(x: shown ? pos[i].x : 0, y: shown ? pos[i].y : 0)
+                .opacity(shown ? 1 : 0)
+                .animation(.spring(response: 0.34, dampingFraction: 0.72).delay(preview ? 0 : Double(i) * 0.018), value: shown)
+                .animation(.spring(response: 0.25, dampingFraction: 0.7), value: hover)
+            }
+            // centre: shows the hovered tile's name; click to close
+            Button(action: close) {
+                VStack(spacing: 2) {
+                    if let h = hover { Text(h.title).font(.system(size: 10, weight: .semibold)).lineLimit(2).multilineTextAlignment(.center) }
+                    else { Image(systemName: "xmark").font(.system(size: 14, weight: .bold)) }
+                }
+                .foregroundStyle(.white).frame(width: 72, height: 72)
+                .background(Circle().fill(Color.black.opacity(0.55)))
+                .background(.ultraThinMaterial, in: Circle())
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.22), lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+            .scaleEffect(shown ? 1 : 0.5).opacity(shown ? 1 : 0)
+            .animation(.spring(response: 0.3, dampingFraction: 0.75), value: shown)
+        }
+        .frame(width: 2 * (radius + 50), height: 2 * (radius + 50))
+        .preferredColorScheme(.dark)
+        .onAppear { if preview { shown = true } else { DispatchQueue.main.async { shown = true } } }
+    }
+}
+
+// MARK: - Settings page
+
+struct QuickPanelPage: View {
+    @ObservedObject var qp = QuickPanel.shared
+    @AppStorage("quick.enabled") private var enabled = true
+    @AppStorage("quick.radius") private var radius = 100.0
+    @State private var tiles = QuickTile.saved
+    @State private var url = ""
+    @State private var trusted = accessibilityTrusted()
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Open with a three-finger click", isOn: $enabled)
+                if !qp.touchOK {
+                    Text("No trackpad found (or macOS blocked the touch framework), so three-finger clicks can't be detected. Use the shortcut instead.")
+                        .font(.caption).foregroundStyle(.orange)
+                } else if enabled && !trusted {
+                    LabeledContent("Accessibility") { Button("Grant Access…") { _ = accessibilityTrusted(prompt: true) } }
+                }
+                ShortcutRecorder(hotKey: HotKey.quickPanel, title: "Or open with a shortcut")
+            } footer: {
+                Text("Press the trackpad with three fingers to open the ring around the pointer. Click a tile, click the centre or press Esc to close. Needs Accessibility to catch the click.")
+            }
+            Section("Preview") {
+                HStack { Spacer(); RingView(tiles: tiles, radius: radius, preview: true).scaleEffect(0.8).frame(height: 2 * (radius + 50) * 0.8); Spacer() }
+                    .padding(.vertical, 4).background(RoundedRectangle(cornerRadius: 12).fill(Color.black.opacity(0.85)))
+                LabeledContent("Ring size") {
+                    HStack { Slider(value: $radius, in: 80...160).frame(width: 200); Text("\(Int(radius))").monospacedDigit().frame(width: 30) }
+                }
+            }
+            Section {
+                List {
+                    ForEach(tiles) { t in
+                        HStack(spacing: 10) {
+                            Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary)
+                            tileIcon(t, size: 30).frame(width: 22)
+                            Text(t.title)
+                            Spacer()
+                            Button { tiles.removeAll { $0 == t }; QuickTile.saved = tiles } label: { Image(systemName: "minus.circle.fill").foregroundStyle(.red) }
+                                .buttonStyle(.plain).help("Remove")
+                        }
+                    }
+                    .onMove { f, to in tiles.move(fromOffsets: f, toOffset: to); QuickTile.saved = tiles }
+                }
+                .frame(minHeight: CGFloat(max(1, tiles.count)) * 30)
+                HStack {
+                    Menu("Add Tile") {
+                        ForEach(QuickTile.Builtin.allCases.filter { !tiles.contains(.builtin($0)) }, id: \.self) { b in
+                            Button { add(.builtin(b)) } label: { Label(b.title, systemImage: b.icon) }
+                        }
+                        Divider()
+                        Button("App…") { pickApp() }
+                    }
+                    .fixedSize()
+                    Spacer()
+                    TextField("Add a website (claude.ai)", text: $url).frame(width: 220).onSubmit(addURL)
+                    Button("Add", action: addURL).disabled(url.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            } header: { Text("Tiles (\(tiles.count) of 12)") } footer: { Text("Drag to reorder. The first tile sits at the top of the ring, then clockwise.") }
+        }
+        .formStyle(.grouped)
+        .navigationTitle("Quick Panel")
+        .onAppear { tiles = QuickTile.saved }
+        .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in trusted = accessibilityTrusted() }
+    }
+
+    func add(_ t: QuickTile) {
+        guard tiles.count < 12, !tiles.contains(t) else { return NSSound.beep() }
+        tiles.append(t)
+        QuickTile.saved = tiles
+    }
+    func addURL() {
+        let u = url.trimmingCharacters(in: .whitespaces)
+        guard !u.isEmpty else { return }
+        add(.url(u)); url = ""
+    }
+    func pickApp() {
+        let p = NSOpenPanel()
+        p.directoryURL = URL(fileURLWithPath: "/Applications")
+        p.allowedContentTypes = [.application]
+        p.allowsMultipleSelection = true
+        guard p.runModal() == .OK else { return }
+        p.urls.forEach { add(.app(path: $0.path)) }
+    }
+}

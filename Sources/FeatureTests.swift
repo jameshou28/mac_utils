@@ -52,8 +52,15 @@ func featureSelftests() {
     assert(notch == CGSize(width: 208, height: 38), "notch \(notch)")
     assert(islandClosedSize(screenWidth: 2560, leftAux: nil, rightAux: nil, safeTop: 0) == CGSize(width: 185, height: 32))
     assert(islandLiveWidth(closedWidth: 208, height: 38) == 208 + 52 + 20)
-    let w3 = islandOpenWidth([.nowPlaying, .calendar, .claude], closedWidth: 208, screenWidth: 1512)
-    assert(w3 == 330 + 215 + 220 + 28 + 62 && w3 > 640, "open width not capped at 640: \(w3)")
+    if let scr = NSScreen.main {
+        let vm = IslandVM(screen: scr)
+        assert(vm.size.width == vm.closed.width + 8 || IslandState.shared.activity != nil, "closed = closedW − 20 + 2×14")
+    }
+    let three: [IslandModule] = [.nowPlaying, .calendar, .claude]
+    let w3 = islandOpenWidth(three, closedWidth: 208, screenWidth: 1512)
+    assert(w3 == three.map(\.width).reduce(0, +) + 28 + 62, "open width = modules + chrome: \(w3)")
+    assert(three.map(\.fullWidth).reduce(0, +) + 28 + 62 > 640, "full size isn't capped at boringNotch's 640")
+    assert(IslandModule.allCases.allSatisfy { $0.smallWidth < $0.fullWidth })
     assert(islandOpenWidth(IslandModule.allCases, closedWidth: 208, screenWidth: 1512) == 1472, "clamped to screen")
     assert(islandOpenWidth([], closedWidth: 208, screenWidth: 1512) == 468, "header minimum")
     let n0 = Date(timeIntervalSince1970: 0)
@@ -63,11 +70,20 @@ func featureSelftests() {
     assert(act(0) == .music && act(2.9) == .music && act(3.1) == nil, "music lingers 3 s")
     assert(act(5, busy: 2) == .claude(2) && act(5, awake: true) == .awake && act(1, busy: 1) == .music)
     assert(IslandModule.allCases.allSatisfy { IslandModule(rawValue: $0.rawValue) == $0 })
+    // quick panel ring + click detection
+    let ring = ringPositions(4, radius: 100)
+    func near(_ a: CGPoint, _ b: CGPoint) -> Bool { abs(a.x - b.x) < 0.001 && abs(a.y - b.y) < 0.001 }
+    assert(near(ring[0], CGPoint(x: 0, y: -100)) && near(ring[1], CGPoint(x: 100, y: 0)) && near(ring[2], CGPoint(x: 0, y: 100)), "ring \(ring)")
+    assert(ringPositions(0, radius: 100).isEmpty && ringPositions(1, radius: 50).count == 1)
+    assert(isQuickClick(fingers: 3, frameAge: 0.01) && !isQuickClick(fingers: 2, frameAge: 0.01) && !isQuickClick(fingers: 4, frameAge: 0.01))
+    assert(!isQuickClick(fingers: 3, frameAge: 2), "stale touch frame")
     print("feature tests ok")
 }
 
 /// Extra `--snapshot` renders for the newer features.
 func featureShots(_ shot: (AnyView, String) -> Void) {
+    shot(AnyView(RingView(tiles: QuickTile.defaults + [.app(path: "/Applications/Safari.app")], radius: 100, preview: true)
+        .background(LinearGradient(colors: [.indigo, .teal], startPoint: .top, endPoint: .bottom))), "quick-ring")
     if let screen = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.main {
         NowPlaying.shared.start(); Events.shared.start(); ClaudeStore.shared.start(); Weather.shared.start(); Wifi.shared.start()
         RunLoop.main.run(until: Date().addingTimeInterval(2.5))  // let now playing / calendar / weather arrive
@@ -76,6 +92,12 @@ func featureShots(_ shot: (AnyView, String) -> Void) {
             vm.modules = mods; vm.open = true
             shot(AnyView(IslandView(vm: vm).frame(width: vm.size.width + 40, height: 220).background(Color(white: 0.55))), name)
         }
+        let saved = IslandModule.allCases.map { Prefs.d.object(forKey: "island.size." + $0.rawValue) }
+        IslandModule.allCases.forEach { $0.small = true }
+        let small = IslandVM(screen: screen)
+        small.modules = IslandModule.allCases; small.open = true
+        shot(AnyView(IslandView(vm: small).frame(width: small.size.width + 40, height: 220).background(Color(white: 0.55))), "island-open-small")
+        for (m, v) in zip(IslandModule.allCases, saved) { Prefs.d.set(v, forKey: "island.size." + m.rawValue) }  // put the user's sizes back
         let closed = IslandVM(screen: screen)
         IslandState.shared.start()
         shot(AnyView(IslandView(vm: closed).frame(width: closed.size.width + 140, height: 60).background(Color(white: 0.55))), "island-closed")

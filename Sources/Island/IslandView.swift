@@ -30,32 +30,53 @@ struct IslandView: View {
     @ObservedObject var vm: IslandVM
     @ObservedObject var state = IslandState.shared
 
-    /// Same construction as boringNotch: padded content on black, clipped to the notch shape, 1 pt top seam, shadow while open/hovered.
+    /// Same construction and animations as boringNotch's ContentView: the content's own size drives the shape
+    /// (no forced width), padded, on black, clipped to the notch shape, one spring on the whole layout keyed on open.
     var body: some View {
-        let s = vm.size, r = vm.radii, pad = vm.open ? r.top : IslandMetrics.closedRadii.bottom
+        let r = vm.radii
         VStack(spacing: 0) {
-            Group {
-                if vm.open {
-                    OpenIsland(vm: vm).transition(.scale(scale: 0.8, anchor: .top).combined(with: .opacity).animation(.smooth(duration: 0.35)))
-                } else {
-                    closedContent.transition(.opacity.animation(.smooth(duration: 0.35)))
-                }
-            }
-            .frame(width: max(0, s.width - 2 * pad), height: s.height, alignment: .top)
-            .padding(.horizontal, pad)
-            .background(.black)
-            .clipShape(IslandShape(top: r.top, bottom: r.bottom))
-            .overlay(alignment: .top) { Rectangle().fill(.black).frame(height: 1).padding(.horizontal, r.top) }
-            .shadow(color: vm.open || vm.hovering ? .black.opacity(0.7) : .clear, radius: 6)
-            .contentShape(IslandShape(top: r.top, bottom: r.bottom))
-            .onTapGesture { if !vm.open { Island.shared.open(vm) } }
+            layout
+                .padding(.horizontal, vm.open ? IslandMetrics.openRadii.top : IslandMetrics.closedRadii.bottom)
+                .padding([.horizontal, .bottom], vm.open ? IslandMetrics.inset : 0)
+                .background(.black)
+                .clipShape(IslandShape(top: r.top, bottom: r.bottom))
+                .overlay(alignment: .top) { Rectangle().fill(.black).frame(height: 1).padding(.horizontal, r.top) }
+                .shadow(color: vm.open || vm.hovering ? .black.opacity(0.7) : .clear, radius: 6)
+                .frame(height: vm.open ? IslandMetrics.openHeight : nil)
+                .animation(vm.open ? .spring(response: 0.42, dampingFraction: 0.8, blendDuration: 0)
+                                   : .spring(response: 0.45, dampingFraction: 1.0, blendDuration: 0), value: vm.open)
+                .contentShape(Rectangle())
+                .onTapGesture { if !vm.open { Island.shared.open(vm) } }
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .compositingGroup()
         .preferredColorScheme(.dark)
     }
 
-    @ViewBuilder var closedContent: some View {
+    var layout: some View {
+        VStack(alignment: .leading) {
+            VStack(alignment: .leading) {
+                if !vm.open, state.activity != nil {
+                    liveActivity
+                } else if vm.open {
+                    OpenIsland(vm: vm).header.frame(height: max(24, vm.closed.height))
+                } else {
+                    Rectangle().fill(.clear).frame(width: vm.closed.width - 20, height: vm.closed.height)
+                }
+            }
+            .zIndex(2)
+            if vm.open {
+                OpenIsland(vm: vm).row
+                    .transition(.scale(scale: 0.8, anchor: .top).combined(with: .opacity).animation(.smooth(duration: 0.35)))
+                    .zIndex(1)
+                    .allowsHitTesting(vm.open)
+            }
+        }
+        .frame(width: vm.open ? vm.size.width - 2 * (IslandMetrics.openRadii.top + IslandMetrics.inset) : nil, alignment: .leading)
+    }
+
+    @ViewBuilder var liveActivity: some View {
         let h = vm.closed.height, item = max(14, h - 12)
         if let a = state.activity {
             HStack(spacing: 0) {
@@ -67,8 +88,8 @@ struct IslandView: View {
                     case .awake: Image(systemName: Awake.icon + ".fill").font(.system(size: item * 0.7)).foregroundStyle(awakeTint)
                     }
                 }
-                .frame(width: item + 10, height: h)
-                Spacer(minLength: 0)
+                .frame(width: item, height: h)
+                Rectangle().fill(.black).frame(maxWidth: .infinity)
                 Group {
                     switch a {
                     case .music: MusicBars(playing: NowPlaying.shared.track?.playing == true).frame(width: 16, height: 12)
@@ -76,10 +97,9 @@ struct IslandView: View {
                     case .awake: Text("on").font(.system(size: item * 0.55, weight: .semibold)).foregroundStyle(awakeTint)
                     }
                 }
-                .frame(width: item + 10, height: h)
+                .frame(width: item, height: h)
             }
-            .padding(.horizontal, 2)
-            .transition(.opacity)
+            .frame(width: islandLiveWidth(closedWidth: vm.closed.width, height: h) - 2 * IslandMetrics.closedRadii.bottom, height: h)
         }
     }
 }
@@ -117,25 +137,18 @@ struct MusicBars: View {
 
 struct OpenIsland: View {
     @ObservedObject var vm: IslandVM
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            header
-            // too many modules for the screen: scroll sideways instead of clipping
-            ViewThatFits(in: .horizontal) {
-                row
-                ScrollView(.horizontal, showsIndicators: false) { row }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        }
-        .padding(.horizontal, IslandMetrics.inset)
-        .padding(.bottom, IslandMetrics.inset)
-        .foregroundStyle(.white)
-    }
+    var body: some View { VStack(alignment: .leading) { header; row } }
 
     var row: some View {
-        HStack(alignment: .top, spacing: IslandMetrics.spacing) {
+        let need = vm.modules.map(\.width).reduce(0, +) + CGFloat(max(0, vm.modules.count - 1)) * IslandMetrics.spacing
+        let have = vm.size.width - 2 * (IslandMetrics.openRadii.top + IslandMetrics.inset)
+        let hs = HStack(alignment: .top, spacing: IslandMetrics.spacing) {
             ForEach(vm.modules) { m in module(m).frame(width: m.width, alignment: .topLeading) }
+        }
+        .foregroundStyle(.white)
+        return Group {
+            if need > have + 0.5 { ScrollView(.horizontal, showsIndicators: false) { hs }.frame(width: have) }
+            else { hs.frame(width: have) }
         }
         .frame(maxHeight: .infinity, alignment: .top)
     }
@@ -147,12 +160,11 @@ struct OpenIsland: View {
                     .font(.system(size: 12, weight: .semibold, design: .rounded)).foregroundStyle(.gray)
             }
             Spacer()
-            Color.black.frame(width: vm.hasNotch ? vm.closed.width : 0)
+            Rectangle().fill(.black).frame(width: vm.hasNotch ? vm.closed.width : 0)
             Spacer()
             headerButton("square.grid.2x2") { Prefs.d.set(SettingsPage.island.rawValue, forKey: "settingsPage"); vm.openSettings() }
                 .help("Island settings")
         }
-        .frame(height: max(24, vm.closed.height))
     }
 
     func headerButton(_ sym: String, _ act: @escaping () -> Void) -> some View {
@@ -165,15 +177,15 @@ struct OpenIsland: View {
 
     @ViewBuilder func module(_ m: IslandModule) -> some View {
         switch m {
-        case .nowPlaying: IslandMusic()
-        case .calendar: IslandCalendar()
-        case .claude: IslandClaude()
-        case .keepAwake: IslandAwake()
-        case .wifi: IslandWifi()
-        case .weather: IslandWeather()
-        case .mixer: IslandVolume()
-        case .battery: IslandBattery()
-        case .shelf: IslandShelf()
+        case .nowPlaying: IslandMusic(small: m.small)
+        case .calendar: IslandCalendar(small: m.small)
+        case .claude: IslandClaude(small: m.small)
+        case .keepAwake: IslandAwake(small: m.small)
+        case .wifi: IslandWifi(small: m.small)
+        case .weather: IslandWeather(small: m.small)
+        case .mixer: IslandVolume(small: m.small)
+        case .battery: IslandBattery(small: m.small)
+        case .shelf: IslandShelf(small: m.small)
         }
     }
 }
@@ -186,21 +198,44 @@ func islandCaption(_ s: String) -> some View {
 // MARK: Now Playing
 
 struct IslandMusic: View {
+    var small = false
     @ObservedObject var np = NowPlaying.shared
 
     var body: some View {
-        if let t = np.track, t.playing { playing(t) } else { idle }
+        if let t = np.track, t.playing { small ? AnyView(compact(t)) : AnyView(playing(t)) } else { idle }
+    }
+
+    /// Small: art, titles and controls, no progress bar.
+    func compact(_ t: Track) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Group {
+                    if let a = np.art { Image(nsImage: a).resizable().scaledToFill() }
+                    else { Color.white.opacity(0.08).overlay(Image(systemName: "music.note").foregroundStyle(accent)) }
+                }
+                .frame(width: 56, height: 56).clipShape(RoundedRectangle(cornerRadius: 10))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(t.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                    Text(t.artist).font(.system(size: 12)).foregroundStyle(.gray).lineLimit(1)
+                }
+            }
+            HStack(spacing: 14) {
+                ctl("backward.fill", 14) { np.command("previous track") }
+                ctl("pause.fill", 20) { np.command("playpause") }
+                ctl("forward.fill", 14) { np.command("next track") }
+            }
+            .frame(maxWidth: .infinity)
+        }
     }
 
     /// Stopped or paused: the same big play button as the desktop widget.
     var idle: some View {
         VStack(spacing: 6) {
             Button { np.command("play") } label: {
-                Image(systemName: "play.circle.fill").font(.system(size: 56)).foregroundStyle(accent)
+                Image(systemName: "play.circle.fill").font(.system(size: small ? 44 : 56)).foregroundStyle(accent)
             }
             .buttonStyle(.plain)
             Text("Not Playing").font(.system(size: 13, weight: .semibold)).foregroundStyle(.gray)
-            if let t = np.track { Text(t.title).font(.system(size: 11)).foregroundStyle(.gray.opacity(0.7)).lineLimit(1) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -261,6 +296,7 @@ struct IslandMusic: View {
 // MARK: Calendar (month/year header, day strip, events)
 
 struct IslandCalendar: View {
+    var small = false
     @ObservedObject var events = Events.shared
     @State private var selected = Calendar.current.startOfDay(for: Date())
     let cal = Calendar.current
@@ -269,8 +305,8 @@ struct IslandCalendar: View {
         let days = (-7...14).compactMap { cal.date(byAdding: .day, value: $0, to: cal.startOfDay(for: Date())) }
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(selected.formatted(.dateTime.month(.wide))).font(.system(size: 15, weight: .semibold))
-                Text(selected.formatted(.dateTime.year())).font(.system(size: 15, weight: .light)).foregroundStyle(.white.opacity(0.65))
+                Text(selected.formatted(.dateTime.month(small ? .abbreviated : .wide))).font(.system(size: small ? 13 : 15, weight: .semibold))
+                Text(selected.formatted(.dateTime.year())).font(.system(size: small ? 13 : 15, weight: .light)).foregroundStyle(.white.opacity(0.65))
             }
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -315,7 +351,8 @@ struct IslandCalendar: View {
             }
             .frame(maxWidth: .infinity, alignment: .center).padding(.top, 4)
         } else {
-            ScrollView(showsIndicators: false) {
+            // visible scroller + fade at the bottom so it's obvious when there's more
+            ScrollView(showsIndicators: true) {
                 VStack(alignment: .leading, spacing: 5) {
                     ForEach(list, id: \.eventIdentifier) { e in
                         HStack(spacing: 6) {
@@ -329,7 +366,12 @@ struct IslandCalendar: View {
                         .fixedSize(horizontal: false, vertical: true)
                     }
                 }
+                .padding(.trailing, 8)
             }
+            .scrollIndicators(.visible)
+            .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: list.count > 2 ? 0.75 : 1),
+                                         .init(color: .black.opacity(list.count > 2 ? 0.25 : 1), location: 1)], startPoint: .top, endPoint: .bottom))
+            if list.count > 2 { Text("\(list.count) events · scroll for more").font(.system(size: 9)).foregroundStyle(.gray) }
         }
     }
 }
@@ -337,6 +379,7 @@ struct IslandCalendar: View {
 // MARK: Claude
 
 struct IslandClaude: View {
+    var small = false
     @ObservedObject var c = ClaudeStore.shared
     var body: some View {
         let five = c.usage.first { $0.source == "Claude" }?.limits.first { $0.label == "5-hour" }
@@ -356,6 +399,12 @@ struct IslandClaude: View {
                 .frame(height: 4)
             }
             if c.sessions.isEmpty { Text("No sessions").font(.caption).foregroundStyle(.gray).padding(.top, 4) }
+            if small {
+                let busy = c.sessions.filter { $0.status == "busy" }.count, wait = c.sessions.filter { $0.status == "waiting" }.count
+                if busy > 0 { Label("\(busy) working", systemImage: "circle.fill").font(.system(size: 11)).foregroundStyle(.blue) }
+                if wait > 0 { Label("\(wait) need you", systemImage: "circle.fill").font(.system(size: 11)).foregroundStyle(.red) }
+                if busy + wait == 0 && !c.sessions.isEmpty { Text("\(c.sessions.count) idle").font(.system(size: 11)).foregroundStyle(.gray) }
+            } else {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(c.sessions, id: \.id) { s in
@@ -373,6 +422,7 @@ struct IslandClaude: View {
                     }
                 }
             }
+            }
         }
     }
 }
@@ -380,6 +430,7 @@ struct IslandClaude: View {
 // MARK: Keep Awake
 
 struct IslandAwake: View {
+    var small = false
     @ObservedObject var a = KeepAwake.shared
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -392,6 +443,7 @@ struct IslandAwake: View {
             TimelineView(.periodic(from: .now, by: 1)) { ctx in
                 Text(a.status(now: ctx.date)).font(.system(size: 11)).foregroundStyle(.gray).lineLimit(2)
             }
+            if !small {
             HStack(spacing: 6) {
                 ForEach(["1h", "2h", "∞"], id: \.self) { c in
                     chip(c, on: a.chip == c) { a.toggle(c, for: Awake.chips.first { $0.label == c }?.secs) }
@@ -399,6 +451,7 @@ struct IslandAwake: View {
             }
             chip("Sync to Agent Sessions", on: a.chip == Awake.claudeChip) {
                 a.chip == Awake.claudeChip ? a.stop() : a.startClaude()
+            }
             }
         }
     }
@@ -414,6 +467,7 @@ struct IslandAwake: View {
 // MARK: Wi-Fi
 
 struct IslandWifi: View {
+    var small = false
     @ObservedObject var w = Wifi.shared
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -426,7 +480,7 @@ struct IslandWifi: View {
                 Image(systemName: w.power ? "wifi" : "wifi.slash").foregroundStyle(w.power ? accent : .gray)
                 Text(w.current ?? (w.power ? (w.rssi != 0 ? "Connected" : "Not connected") : "Off")).font(.system(size: 13, weight: .semibold)).lineLimit(1)
             }
-            ForEach(w.networks.filter { $0.ssid != w.current }.prefix(4)) { n in
+            ForEach(w.networks.filter { $0.ssid != w.current }.prefix(small ? 0 : 4)) { n in
                 Button { n.secure && !n.known ? w.togglePanel() : w.join(n) } label: {
                     HStack(spacing: 6) {
                         WifiBars(rssi: n.rssi).frame(width: 14).foregroundStyle(.gray)
@@ -447,6 +501,7 @@ struct IslandWifi: View {
 // MARK: Weather
 
 struct IslandWeather: View {
+    var small = false
     @ObservedObject var w = Weather.shared
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -457,8 +512,8 @@ struct IslandWeather: View {
                     Image(systemName: look.symbol).symbolRenderingMode(.multicolor).font(.system(size: 26))
                     Text("\(Int(d.temp.rounded()))°").font(.system(size: 30, weight: .light, design: .rounded))
                 }
-                Text(look.text).font(.system(size: 11)).foregroundStyle(.gray)
-                if let t = d.days.first { Text("H \(Int(t.hi.rounded()))°  L \(Int(t.lo.rounded()))°").font(.system(size: 11)).foregroundStyle(.gray) }
+                if !small { Text(look.text).font(.system(size: 11)).foregroundStyle(.gray) }
+                if let t = d.days.first, !small { Text("H \(Int(t.hi.rounded()))°  L \(Int(t.lo.rounded()))°").font(.system(size: 11)).foregroundStyle(.gray) }
             } else {
                 Text(w.status).font(.system(size: 11)).foregroundStyle(.gray)
             }
@@ -470,6 +525,7 @@ struct IslandWeather: View {
 // MARK: Volume
 
 struct IslandVolume: View {
+    var small = false
     @ObservedObject var m = Mixer.shared
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -489,7 +545,10 @@ struct IslandVolume: View {
                 MixSlider(value: Binding(get: { m.outVolume }, set: { m.setOutVolume($0) }))
                 Text("\(Int((m.outVolume * 100).rounded()))").font(.system(size: 11)).monospacedDigit().foregroundStyle(.gray).frame(width: 24)
             }
-            Text({ let n = m.apps.filter(\.active).count; return n == 1 ? "1 app playing" : "\(n) apps playing" }()).font(.system(size: 11)).foregroundStyle(.gray)
+            if !small {
+                let n = m.apps.filter(\.active).count
+                Text(n == 1 ? "1 app playing" : "\(n) apps playing").font(.system(size: 11)).foregroundStyle(.gray)
+            }
         }
         .onAppear { m.watch(true) }
         .onDisappear { m.watch(false) }
@@ -512,6 +571,7 @@ func batteryInfo() -> (pct: Int, charging: Bool, present: Bool) {
 }
 
 struct IslandBattery: View {
+    var small = false
     @State private var b = batteryInfo()
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -522,7 +582,7 @@ struct IslandBattery: View {
                         .font(.system(size: 18)).foregroundStyle(b.pct <= 20 && !b.charging ? .red : .green)
                     Text("\(b.pct)%").font(.system(size: 20, weight: .light, design: .rounded)).monospacedDigit()
                 }
-                Text(b.charging ? "Charging" : "On battery").font(.system(size: 11)).foregroundStyle(.gray)
+                if !small { Text(b.charging ? "Charging" : "On battery").font(.system(size: 11)).foregroundStyle(.gray) }
             } else {
                 Text("No battery").font(.system(size: 11)).foregroundStyle(.gray)
             }
@@ -534,6 +594,7 @@ struct IslandBattery: View {
 // MARK: Shelf (drop files to keep them handy, drag them back out)
 
 struct IslandShelf: View {
+    var small = false
     @ObservedObject var s = IslandState.shared
     @State private var targeted = false
     var body: some View {
@@ -621,7 +682,10 @@ struct IslandPage: View {
                             Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary)
                             Label(m.title, systemImage: m.icon)
                             Spacer()
-                            Text("\(Int(m.width)) pt").foregroundStyle(.tertiary).monospacedDigit()
+                            Picker("", selection: Binding(get: { m.small }, set: { m.small = $0; raw = raw })) {
+                                Text("Small").tag(true); Text("Full").tag(false)
+                            }
+                            .pickerStyle(.segmented).labelsHidden().frame(width: 110)
                             Button { set(modules.filter { $0 != m }) } label: { Image(systemName: "minus.circle.fill").foregroundStyle(.red) }
                                 .buttonStyle(.plain).help("Remove")
                         }
@@ -637,7 +701,7 @@ struct IslandPage: View {
                     .fixedSize()
                 }
             } header: { Text("Modules") } footer: {
-                Text("Drag to reorder. The open island grows to fit its modules (no fixed width), up to the width of the screen.")
+                Text("Drag to reorder. Each module can be Small or Full. The open island grows to fit its modules (no fixed width), up to the width of the screen.")
             }
             Section {
                 Toggle("Music (album art and bars)", isOn: $liveMusic)

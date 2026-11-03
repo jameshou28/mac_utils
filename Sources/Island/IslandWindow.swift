@@ -95,8 +95,10 @@ final class IslandVM: ObservableObject {
     /// The drawn shape's size, flares included.
     var size: CGSize {
         if open { return CGSize(width: islandOpenWidth(modules, closedWidth: closed.width, screenWidth: screenFrame.width), height: IslandMetrics.openHeight) }
-        let w = state.activity == nil ? closed.width : islandLiveWidth(closedWidth: closed.width, height: closed.height)
-        return CGSize(width: w + 2 * IslandMetrics.closedRadii.top, height: closed.height)
+        // closed content (boringNotch): an empty closedW − 20 spacer, or the live activity, plus 14 pt padding each side
+        let w = state.activity == nil ? closed.width - 20 + 2 * IslandMetrics.closedRadii.bottom
+                                      : islandLiveWidth(closedWidth: closed.width, height: closed.height)
+        return CGSize(width: w, height: closed.height)
     }
 
     /// Where the island is on screen (for hover hit-testing). Reaches past the screen's top edge: NSRect.contains
@@ -128,11 +130,12 @@ final class Island {
     func setUp(openSettings: @escaping () -> Void) {
         self.openSettings = openSettings
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in self?.rebuild() }
-        var last = (Island.enabled, Island.allScreens, IslandModule.enabled)
+        func layoutKey() -> String { IslandModule.enabled.map { $0.rawValue + ($0.small ? "s" : "") }.joined(separator: ",") }
+        var last = (Island.enabled, Island.allScreens, layoutKey())
         NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
-            let now = (Island.enabled, Island.allScreens, IslandModule.enabled)
+            let now = (Island.enabled, Island.allScreens, layoutKey())
             if now.0 != last.0 || now.1 != last.1 { self?.rebuild() }
-            else if now.2 != last.2 { self?.islands.forEach { $0.vm.modules = now.2 } }
+            else if now.2 != last.2 { self?.islands.forEach { $0.vm.modules = IslandModule.enabled } }  // sizes are read live; reassigning redraws
             last = now
         }
         rebuild()
@@ -188,7 +191,7 @@ final class Island {
             let work = DispatchWorkItem { [weak vm] in
                 guard let vm, vm.hovering == inside else { return }
                 if inside && !Island.hoverOpen { return }
-                withAnimation(inside ? .spring(response: 0.42, dampingFraction: 0.8) : .spring(response: 0.45, dampingFraction: 1.0)) { vm.open = inside }
+                vm.open = inside  // the view's own .animation(value: open) springs it, like boringNotch
             }
             pending[key] = work
             DispatchQueue.main.asyncAfter(deadline: .now() + (inside ? Island.hoverDelay : 0.1), execute: work)
@@ -197,6 +200,6 @@ final class Island {
 
     /// Click on a closed island (when hover-open is off).
     func open(_ vm: IslandVM) {
-        withAnimation(.spring(response: 0.42, dampingFraction: 0.8)) { vm.open = true }
+        withAnimation(.interactiveSpring(response: 0.38, dampingFraction: 0.8, blendDuration: 0)) { vm.open = true }
     }
 }
