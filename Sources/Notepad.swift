@@ -285,6 +285,22 @@ extension NSAttributedString.Key {
 
 /// Draws markdown horizontal rules edge to edge.
 final class MDTextView: NSTextView {
+    /// Accessory app has no Edit menu, so ⌘A/C/V/X/Z have nothing to route through; handle them here.
+    override func performKeyEquivalent(with e: NSEvent) -> Bool {
+        let f = e.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        guard window?.firstResponder === self, f.subtracting(.shift) == .command else { return super.performKeyEquivalent(with: e) }
+        switch (e.charactersIgnoringModifiers?.lowercased(), f.contains(.shift)) {
+        case ("a", false): selectAll(nil)
+        case ("c", false): copy(nil)
+        case ("v", false): pasteAsPlainText(nil)
+        case ("x", false): cut(nil)
+        case ("z", false): undoManager?.undo()
+        case ("z", true): undoManager?.redo()
+        default: return super.performKeyEquivalent(with: e)
+        }
+        return true
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
         guard let lm = layoutManager, let ts = textStorage else { return }
@@ -368,6 +384,8 @@ struct MarkdownEditor: NSViewRepresentable {
         init(_ p: MarkdownEditor) { parent = p }
 
         func restyle(_ ts: NSTextStorage) {
+            // mid-IME (pinyin not yet committed): restyling wipes the marked-text attributes and the text overlaps
+            if ts.layoutManagers.first?.firstTextView?.hasMarkedText() == true { return }
             styleMarkdown(ts, accent: style.accent, reveal: style.raw ? NSRange(location: 0, length: ts.length) : reveal,
                           size: style.size, mono: style.mono)
         }
