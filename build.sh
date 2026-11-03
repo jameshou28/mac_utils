@@ -30,6 +30,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>CFBundleVersion</key><string>1</string>
   <key>LSMinimumSystemVersion</key><string>26.0</string>
   <key>NSCalendarsFullAccessUsageDescription</key><string>MenubarAI shows your upcoming events in the Calendar widget.</string>
+  <key>NSAudioCaptureUsageDescription</key><string>MenubarAI taps an app's audio to change its volume or send it to another output in the volume mixer.</string>
   <key>NSAppleEventsUsageDescription</key><string>MenubarAI shows what's playing in Spotify or Music and controls playback.</string>
   <key>NSLocationUsageDescription</key><string>MenubarAI shows the weather where you are.</string>
   <key>NSLocationWhenInUseUsageDescription</key><string>MenubarAI shows the weather where you are.</string>

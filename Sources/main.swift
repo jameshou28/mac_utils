@@ -123,6 +123,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         desk.start()  // desktop widgets, see Sources/Desk
         Notepad.shared.setUp()  // global shortcut, see Notepad.swift
         Clipboard.shared.setUp()  // history + ⌃⌥⌘V, see Clipboard.swift
+        Mixer.shared.start()  // per-app volume/output, see Mixer.swift
         if Wifi.showInMenuBar { Wifi.shared.start() }  // optional menu bar icon, see Wifi.swift
         keepAwake = KeepAwakeItem(openSettings: { [weak self] in self?.openSettings() })  // second menu bar icon, see KeepAwake.swift
         statsItems = StatsItems(openSettings: { [weak self] in self?.openSettings() })  // CPU/GPU/Memory/Disk, see StatsUI.swift
@@ -146,7 +147,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         }
     }
 
-    func applicationWillTerminate(_ n: Notification) { KeepAwake.shared.stop() }  // release assertion, undo lid setting
+    func applicationWillTerminate(_ n: Notification) { KeepAwake.shared.stop(); Mixer.shared.stopAll() }  // release assertion, undo lid setting
 
     func refresh() {
         sessions = readSessions()
@@ -526,6 +527,11 @@ func selftest() {
 }
 
 if CommandLine.arguments.contains("--selftest") { selftest(); exit(0) }
+// `--test-tap`: tap a short afplay loop at 20% for 2 s through the real engine, then tear down.
+if CommandLine.arguments.contains("--test-tap") {
+    testTap()
+    exit(0)
+}
 // `--test-login claude|codex`: run the real in-app sign-in with the browser suppressed, check the link
 // (and Codex code) are parsed, then cancel. Careful: a Codex sign-in signs Codex out when it starts.
 if let i = CommandLine.arguments.firstIndex(of: "--test-login"), i + 1 < CommandLine.arguments.count {

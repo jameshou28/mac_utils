@@ -1,3 +1,4 @@
+import CoreAudio
 import SwiftUI
 
 /// Asserts for the features added after the core app (Keep Awake ↔ Claude, clipboard, mixer, island, quick panel, Wi-Fi).
@@ -30,10 +31,28 @@ func featureSelftests() {
     assert(nets.map(\.ssid) == ["cur", "home", "a"] && nets[2].rssi == -60, "wifi order \(nets.map(\.ssid))")
     let tiles: [QuickTile] = [.builtin(.wifi), .app(path: "/Applications/Safari.app"), .url("https://claude.ai")]
     assert(try! JSONDecoder().decode([QuickTile].self, from: JSONEncoder().encode(tiles)) == tiles)
+    // mixer: gain + channel mapping on a stereo tap buffer
+    var src: [Float] = [1, -1, 0.5, 0.5]  // 2 frames L/R
+    var stereo = [Float](repeating: 9, count: 6), mono = [Float](repeating: 9, count: 3)
+    src.withUnsafeMutableBytes { sp in stereo.withUnsafeMutableBytes { dp in mono.withUnsafeMutableBytes { mp in
+        let inBuf = AudioBuffer(mNumberChannels: 2, mDataByteSize: 16, mData: sp.baseAddress)
+        let list = AudioBufferList.allocate(maximumBuffers: 2)
+        list[0] = AudioBuffer(mNumberChannels: 2, mDataByteSize: 24, mData: dp.baseAddress)  // 3 frames: last one silenced
+        list[1] = AudioBuffer(mNumberChannels: 1, mDataByteSize: 12, mData: mp.baseAddress)
+        mixInto(list, from: inBuf, gain: 0.5)
+        free(list.unsafeMutablePointer)
+    } } }
+    assert(stereo == [0.5, -0.5, 0.25, 0.25, 0, 0], "stereo \(stereo)")
+    assert(mono == [0, 0.25, 0], "mono \(mono)")
+    let outs = audioDevices().filter(\.outputs)
+    assert(!outs.isEmpty && outs.contains { $0.id == defaultDevice(kAudioHardwarePropertyDefaultOutputDevice) }, "devices \(outs.map(\.name))")
+    print("audio: \(outs.map(\.name)) · apps: \(audioApps().map { "\($0.name)\($0.active ? "▶" : "")" })")
     print("feature tests ok")
 }
 
 /// Extra `--snapshot` renders for the newer features.
 func featureShots(_ shot: (AnyView, String) -> Void) {
+    Mixer.shared.start()
+    shot(AnyView(MixerView(mixer: .shared, compact: true).padding(14).frame(width: 380).background(Color(nsColor: .windowBackgroundColor))), "mixer-panel")
     shot(AnyView(WifiView(wifi: .shared, compact: true).padding(12).frame(width: 320, height: 420).background(Color(nsColor: .windowBackgroundColor))), "wifi-panel")
 }
