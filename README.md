@@ -51,6 +51,44 @@ The Desklets widgets (formerly the separate Widgets app, github.com/jameshou28/w
 - The first launch copies the old Widgets app's layout and settings over.
 - Requires macOS 26 (Liquid Glass). Now Playing uses the bundled `vendor/mediaremote-adapter` (BSD-3-Clause).
 
+## Dynamic island
+
+Replaces boringNotch: a black notch-shaped island at the top of each screen (Settings › Island). Its look and springs match boringNotch's (reimplemented from scratch; boringNotch is GPL). It is not capped at 640 pt wide and grows to fit its modules, up to the screen width.
+
+- **Closed:** hugs the notch. It widens for a live activity: music (art + bars, collapses 3 s after it stops), Claude working (spinner + count), and Keep Awake (off by default).
+- **Open:** hover (0.1 s) or click. You get a header plus a row of modules you add, remove, reorder and size (Small / Full): Now Playing (a play button when stopped), Calendar (day strip + events), Claude, Keep Awake, Wi-Fi, Weather, Volume, Battery and Shelf (drop files, drag them out).
+- The window spans the top strip but ignores the mouse except over the island, so the menu bar keeps working.
+
+## Quick panel (three-finger click)
+
+A three-finger trackpad click opens a ring of tiles around the pointer (Settings › Quick Panel). You can also give it an optional shortcut.
+
+- **Tiles:** Notepad, Clipboard, Volume Mixer, Wi-Fi, Keep Awake, media keys, Settings, Lock, Screenshot, Mission Control, any app, any website. Up to 12, reorderable.
+- **Detection:** finger count comes from the private MultitouchSupport framework, and a CGEvent tap catches the click, which needs Accessibility.
+
+## Volume mixer
+
+Settings › Volume Mixer covers output, system sounds and microphone devices, plus per-app volume and per-app output device.
+
+- Per-app control uses Core Audio process taps. The app's audio is muted at the system and replayed with our gain through a private aggregate device on the chosen output.
+- Apps at 100% on the default device aren't touched.
+- The first change asks for System Audio Recording.
+- `MenubarAI --test-tap` checks the pipeline with an afplay loop.
+
+## Clipboard history
+
+⌃⌥⌘V (Settings › Clipboard) keeps text, images and files.
+
+- History is saved in `~/Library/Application Support/MenubarAI/clipboard.json`.
+- The panel searches and previews items. ↩ pastes into the app you were in (needs Accessibility), ⌘1–9 picks quickly, and ⌘P pins.
+- Concealed copies from password managers are skipped.
+
+## Wi-Fi
+
+Settings › Wi-Fi: scan and join networks (CoreWLAN; names need Location). It can also show as a menu bar icon, an island module or a quick-panel tile.
+
+Keep Awake's right-click (and the **Sync to Agent Sessions** row) keeps the Mac awake while any Claude Code session is working or waiting. It stops after they've all been idle for a grace period (2 min by default).
+
 ## Settings (⌘, from the dropdown)
 
 A window with a sidebar:
