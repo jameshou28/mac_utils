@@ -509,6 +509,8 @@ func selftest() {
               + procs.sorted { $0.sortKey(m) > $1.sortKey(m) }.prefix(3).map { "\($0.name) \(procValue(m, $0))" }.joined(separator: ", "))
     }
 
+    featureSelftests()  // Sources/FeatureTests.swift
+
     // render the real title + menu against live data
     _ = NSApplication.shared
     let a = App(), m = NSMenu()

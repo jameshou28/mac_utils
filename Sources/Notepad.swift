@@ -416,16 +416,6 @@ struct Shortcut: Equatable {
     static let none = Shortcut(code: -1, mods: 0, label: "")
     static let fallback = Shortcut(code: kVK_ANSI_N, mods: controlKey | optionKey, label: "⌃⌥N")
 
-    static var saved: Shortcut {
-        guard let code = Prefs.d.object(forKey: "scratch.key.code") as? Int else { return fallback }
-        return Shortcut(code: code, mods: Prefs.d.integer(forKey: "scratch.key.mods"), label: Prefs.d.string(forKey: "scratch.key.label") ?? "")
-    }
-    func save() {
-        Prefs.d.set(code, forKey: "scratch.key.code")
-        Prefs.d.set(mods, forKey: "scratch.key.mods")
-        Prefs.d.set(label, forKey: "scratch.key.label")
-    }
-
     /// A key press → shortcut; nil unless it has ⌘, ⌥ or ⌃ (plain keys would hijack typing everywhere).
     static func from(code: Int, flags: NSEvent.ModifierFlags, chars: String?) -> Shortcut? {
         let f = flags.intersection(.deviceIndependentFlagsMask)
@@ -440,29 +430,6 @@ struct Shortcut: Equatable {
                      kVK_F6: "F6", kVK_F7: "F7", kVK_F8: "F8", kVK_F9: "F9", kVK_F10: "F10", kVK_F11: "F11", kVK_F12: "F12"]
         label += named[code] ?? (chars ?? "?").uppercased()
         return Shortcut(code: code, mods: mods, label: label)
-    }
-}
-
-final class HotKey {
-    static let shared = HotKey()
-    var action: () -> Void = {}
-    private var ref: EventHotKeyRef?
-
-    private init() {
-        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
-            DispatchQueue.main.async { HotKey.shared.action() }
-            return noErr
-        }, 1, &spec, nil, nil)
-    }
-
-    /// Registers `s` (replacing the old one). False if another app already owns that combination.
-    @discardableResult func register(_ s: Shortcut) -> Bool {
-        if let ref { UnregisterEventHotKey(ref) }
-        ref = nil
-        guard s.code >= 0 else { return true }
-        return RegisterEventHotKey(UInt32(s.code), UInt32(s.mods), EventHotKeyID(signature: 0x4D424149, id: 1),
-                                   GetApplicationEventTarget(), 0, &ref) == noErr
     }
 }
 
@@ -483,8 +450,8 @@ final class Notepad: NSObject, NSWindowDelegate {
     var isVisible: Bool { panel?.isVisible == true }
 
     func setUp() {
-        HotKey.shared.action = { [weak self] in self?.toggle() }
-        HotKey.shared.register(.saved)
+        HotKey.notepad.action = { [weak self] in self?.toggle() }
+        HotKey.notepad.registerSaved()
     }
 
     func toggle() { isVisible && panel?.isKeyWindow == true ? hide() : show() }
@@ -694,10 +661,6 @@ struct NotepadView: View {
 // MARK: - Settings page
 
 struct NotepadPage: View {
-    @State private var shortcut = Shortcut.saved
-    @State private var recording = false
-    @State private var monitor: Any?
-    @State private var taken = false
     @AppStorage("scratch.pinned") private var pinned = false
     @AppStorage("scratch.dir") private var customDir = ""
 
@@ -706,23 +669,10 @@ struct NotepadPage: View {
         let inVault = vault(containing: dir)
         Form {
             Section {
-                LabeledContent("Keyboard shortcut") {
-                    HStack {
-                        Button(recording ? "Press a shortcut…" : shortcut.code < 0 ? "Record Shortcut" : shortcut.label) {
-                            recording ? stopRecording() : startRecording()
-                        }
-                        .frame(minWidth: 120)
-                        if shortcut.code >= 0 && !recording {
-                            Button { set(.none) } label: { Image(systemName: "xmark.circle.fill") }
-                                .buttonStyle(.plain).foregroundStyle(.secondary).help("Remove shortcut")
-                        }
-                    }
-                }
+                ShortcutRecorder(hotKey: HotKey.notepad)
                 Button("Open Notepad") { Notepad.shared.show() }
             } footer: {
-                Text(taken ? "Another app already uses that shortcut. Pick a different one."
-                     : "Opens or closes the notepad from any app. Use ⌘, ⌥ or ⌃ plus a key; Esc cancels recording.")
-                    .foregroundStyle(taken ? .red : .secondary)
+                Text("Opens or closes the notepad from any app. Use ⌘, ⌥ or ⌃ plus a key; Esc cancels recording.")
             }
             Section {
                 Toggle("Pinned (stays open when you click away)", isOn: $pinned)
@@ -756,7 +706,6 @@ struct NotepadPage: View {
         }
         .formStyle(.grouped)
         .navigationTitle("Notepad")
-        .onDisappear { stopRecording() }
     }
 
     func chooseFolder(from dir: URL) {
@@ -775,29 +724,5 @@ struct NotepadPage: View {
     func setFolder(_ url: URL?) {
         customDir = url?.path ?? ""
         Notepad.shared.notes.use(notepadDir)
-    }
-
-    func set(_ s: Shortcut) {
-        shortcut = s
-        s.save()
-        taken = !HotKey.shared.register(s)
-    }
-
-    func startRecording() {
-        HotKey.shared.register(.none)  // so pressing the current combo records it instead of toggling the panel
-        recording = true
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
-            if e.keyCode == UInt16(kVK_Escape) { stopRecording(); return nil }
-            guard let s = Shortcut.from(code: Int(e.keyCode), flags: e.modifierFlags, chars: e.charactersIgnoringModifiers) else { NSSound.beep(); return nil }
-            set(s)
-            stopRecording()
-            return nil
-        }
-    }
-
-    func stopRecording() {
-        if let monitor { NSEvent.removeMonitor(monitor) }
-        monitor = nil
-        if recording { recording = false; taken = !HotKey.shared.register(shortcut) }
     }
 }

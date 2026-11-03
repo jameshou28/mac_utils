@@ -25,6 +25,11 @@ enum Awake {
     static var jiggle: Bool { d.bool(forKey: "awake.jiggle") }
     static var jiggleInterval: Double { d.object(forKey: "awake.jiggleInterval") as? Double ?? 60 }
     static var lid: Bool { d.bool(forKey: "awake.lid") }
+    /// Right-click links to Claude (default) or starts the default duration.
+    static var rightClickClaude: Bool { d.object(forKey: "awake.rightClaude") as? Bool ?? true }
+    /// How long Claude mode stays on after the last session stopped working.
+    static var claudeGrace: Double { d.object(forKey: "awake.claudeGrace") as? Double ?? 120 }
+    static let claudeChip = "Claude"
     static var defaultChip: (label: String, secs: TimeInterval?) {
         chips.first { $0.label == d.string(forKey: "awake.default") } ?? chips[2]  // 1h
     }
@@ -33,6 +38,13 @@ enum Awake {
 /// Next time the clock shows `t`'s hour:minute, strictly after `now` (rolls to tomorrow if it's passed).
 func nextOccurrence(of t: Date, after now: Date, cal: Calendar = .current) -> Date {
     cal.nextDate(after: now, matching: cal.dateComponents([.hour, .minute], from: t), matchingPolicy: .nextTime) ?? now
+}
+
+/// Claude mode: on while any session is busy or waiting; after that, on for `grace` more.
+/// Returns whether to stay on and the updated "last working" time.
+func claudeLink(statuses: [String], lastWorking: Date, now: Date, grace: TimeInterval) -> (keep: Bool, lastWorking: Date) {
+    if statuses.contains(where: { $0 == "busy" || $0 == "waiting" }) { return (true, now) }
+    return (now.timeIntervalSince(lastWorking) < grace, lastWorking)
 }
 
 func timeLeft(_ t: TimeInterval) -> String { t < 60 ? "\(max(0, Int(t)))s" : duration(t) }
@@ -54,6 +66,9 @@ final class KeepAwake: ObservableObject {
     /// Which chip started it ("15m", "∞", "Until"); nil = off.
     @Published private(set) var chip: String?
     @Published private(set) var endsAt: Date?  // nil = until turned off
+    /// Claude mode: sessions working right now, and when one last was.
+    @Published private(set) var claudeWorking = 0
+    private var claudeLastWorking = Date()
     var active: Bool { chip != nil }
     var onChange: () -> Void = {}
 
@@ -74,7 +89,20 @@ final class KeepAwake: ObservableObject {
     func toggle(_ chip: String, for secs: TimeInterval?) {
         if self.chip == chip { stop() } else { start(chip, until: secs.map { Date().addingTimeInterval($0) }) }
     }
-    func start(_ chip: String, until: Date?) { self.chip = chip; endsAt = until; apply() }
+    func start(_ chip: String, until: Date?) {
+        self.chip = chip; endsAt = until
+        if chip == Awake.claudeChip { claudeLastWorking = Date(); checkClaude() }
+        apply()
+    }
+    func startClaude() { start(Awake.claudeChip, until: nil) }
+
+    private func checkClaude() {
+        let st = readSessions().map(\.status)
+        claudeWorking = st.filter { $0 == "busy" || $0 == "waiting" }.count
+        let r = claudeLink(statuses: st, lastWorking: claudeLastWorking, now: Date(), grace: Awake.claudeGrace)
+        claudeLastWorking = r.lastWorking
+        if !r.keep { stop() }
+    }
     func stop() { chip = nil; endsAt = nil; apply() }
 
     /// Brings the assertion, lid setting and timer in line with the current state + prefs. Idempotent.
@@ -111,6 +139,7 @@ final class KeepAwake: ObservableObject {
 
     private func onTick() {
         if let endsAt, Date() >= endsAt { return stop() }
+        if chip == Awake.claudeChip { checkClaude(); if !active { return } }
         let every = Awake.jiggleInterval
         let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
         // only nudge while you're away, so it never fights your own mouse
@@ -125,6 +154,10 @@ final class KeepAwake: ObservableObject {
 
     func status(now: Date = Date()) -> String {
         guard active else { return "The Mac follows its normal energy rules" }
+        if chip == Awake.claudeChip {
+            return claudeWorking > 0 ? "Awake while Claude works · \(claudeWorking) working"
+                : "Claude idle · stops in \(timeLeft(Awake.claudeGrace - now.timeIntervalSince(claudeLastWorking)))"
+        }
         guard let endsAt else { return "Awake until you turn it off" }
         return "Awake \(timeLeft(endsAt.timeIntervalSince(now))) more · until \(endsAt.formatted(date: .omitted, time: .shortened))"
     }
@@ -147,7 +180,7 @@ final class KeepAwake: ObservableObject {
 // MARK: - Menu bar icon + menu
 
 /// Left click opens a real NSMenu (closes on any outside click, same look as the main dropdown);
-/// right click starts the default duration, or stops if already on.
+/// right click links to Claude sessions (or starts the default duration), or stops if already on.
 final class KeepAwakeItem: NSObject, NSMenuDelegate {
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     let menu = NSMenu()
@@ -168,7 +201,8 @@ final class KeepAwakeItem: NSObject, NSMenuDelegate {
     @objc func click() {
         if NSApp.currentEvent?.type == .rightMouseUp {
             let a = KeepAwake.shared, c = Awake.defaultChip
-            return a.active ? a.stop() : a.start(c.label, until: c.secs.map { Date().addingTimeInterval($0) })
+            if a.active { return a.stop() }
+            return Awake.rightClickClaude ? a.startClaude() : a.start(c.label, until: c.secs.map { Date().addingTimeInterval($0) })
         }
         // ponytail: attach the menu only for this click, so right click can do something else
         item.menu = menu
@@ -204,7 +238,7 @@ final class KeepAwakeItem: NSObject, NSMenuDelegate {
             img?.isTemplate = true
         }
         item.button?.image = img
-        item.button?.toolTip = a.status() + "\nRight-click: " + (a.active ? "stop" : "start \(Awake.defaultChip.label)")
+        item.button?.toolTip = a.status() + "\nRight-click: " + (a.active ? "stop" : Awake.rightClickClaude ? "stay awake while Claude works" : "start \(Awake.defaultChip.label)")
     }
 }
 
@@ -239,6 +273,10 @@ struct KeepAwakeMenu: View {
                 chip(Text("Until"), on: awake.chip == "Until", tint: tint) {
                     awake.chip == "Until" ? awake.stop() : startUntil()
                 }
+                chip(Text(Image(systemName: "sparkle")) + Text(" Claude"), on: awake.chip == Awake.claudeChip, tint: tint) {
+                    awake.chip == Awake.claudeChip ? awake.stop() : awake.startClaude()
+                }
+                .help("Stay awake while any Claude session is working")
             }
             HStack(spacing: 6) {
                 Text("Until time").foregroundStyle(.secondary)
@@ -289,6 +327,8 @@ struct KeepAwakePage: View {
     @AppStorage("awake.jiggle") private var jiggle = false
     @AppStorage("awake.jiggleInterval") private var interval = 60.0
     @AppStorage("awake.lid") private var lid = false
+    @AppStorage("awake.rightClaude") private var rightClaude = true
+    @AppStorage("awake.claudeGrace") private var grace = 120.0
     @State private var installing = false
 
     var body: some View {
@@ -298,7 +338,16 @@ struct KeepAwakePage: View {
                 Picker("Default duration", selection: $defaultChip) {
                     ForEach(Awake.chips, id: \.label) { Text($0.label == "∞" ? "Until turned off" : $0.label).tag($0.label) }
                 }
-            } footer: { Text("Right-click the Keep Awake icon to start it for this long. Right-click again to stop.") }
+                Picker("Right-click", selection: $rightClaude) {
+                    Text("Stay awake while Claude works").tag(true)
+                    Text("Start the default duration").tag(false)
+                }
+                Picker("After Claude stops", selection: $grace) {
+                    ForEach([(60.0, "1 min"), (120.0, "2 min"), (300.0, "5 min"), (600.0, "10 min"), (1800.0, "30 min")], id: \.0) { Text($0.1).tag($0.0) }
+                }
+            } footer: {
+                Text("Claude mode stays on while any Claude Code session (personal or work) is working or waiting on you, including sessions you open later, then turns off once they've all been idle for the time above. Right-click again to stop.")
+            }
             Section("Icon") {
                 LabeledContent("Active icon") {
                     HStack(spacing: 6) {
