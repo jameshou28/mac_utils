@@ -262,7 +262,7 @@ func hexBinding(_ hex: Binding<String>, fallback: NSColor) -> Binding<Color> {
 // MARK: Pages
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case home = "Home", notifications = "Notifications", dropdown = "Dropdown", menuBar = "Menu bar", keepAwake = "Keep Awake", notepad = "Notepad"
+    case home = "Home", notifications = "Notifications", dropdown = "Dropdown", menuBar = "Menu bar", keepAwake = "Keep Awake", notepad = "Notepad", clipboard = "Clipboard"
     case cpu = "CPU", gpu = "GPU", memory = "Memory", disk = "Disk"
     case widgets = "Widgets", widgetAppearance = "Appearance"
     var id: String { rawValue }
@@ -272,6 +272,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         ("MenubarAI", [.dropdown, .menuBar]),
         ("Keep Awake", [.keepAwake]),
         ("Notepad", [.notepad]),
+        ("Clipboard", [.clipboard]),
         ("System Stats", [.cpu, .gpu, .memory, .disk]),
         ("Widgets", [.widgets, .widgetAppearance]),
     ]
@@ -287,6 +288,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .menuBar: return "menubar.rectangle"
         case .keepAwake: return "cup.and.saucer"
         case .notepad: return "note.text"
+        case .clipboard: return "doc.on.clipboard"
         default: return metric!.icon
         }
     }
@@ -326,6 +328,7 @@ struct SettingsPageView: View {
         case .menuBar: MenuBarPage()
         case .keepAwake: KeepAwakePage()
         case .notepad: NotepadPage()
+        case .clipboard: ClipboardPage()
         default: StatsPage(metric: page.metric!).id(page)  // fresh view per metric so its @AppStorage keys switch
         }
     }

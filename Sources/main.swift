@@ -122,6 +122,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         desk.closeSettings = { [weak self] in self?.settingsWindow?.close() }
         desk.start()  // desktop widgets, see Sources/Desk
         Notepad.shared.setUp()  // global shortcut, see Notepad.swift
+        Clipboard.shared.setUp()  // history + ⌃⌥⌘V, see Clipboard.swift
         keepAwake = KeepAwakeItem(openSettings: { [weak self] in self?.openSettings() })  // second menu bar icon, see KeepAwake.swift
         statsItems = StatsItems(openSettings: { [weak self] in self?.openSettings() })  // CPU/GPU/Memory/Disk, see StatsUI.swift
         // Settings changes (symbols, colors, % toggle) show up immediately.
@@ -541,7 +542,9 @@ if let i = CommandLine.arguments.firstIndex(of: "--test-login"), i + 1 < Command
 if let i = CommandLine.arguments.firstIndex(of: "--snapshot"), i + 1 < CommandLine.arguments.count {
     _ = NSApplication.shared
     let dir = CommandLine.arguments[i + 1]
+    let only = CommandLine.arguments.count > i + 2 ? CommandLine.arguments[i + 2] : nil  // `--snapshot <dir> island` renders only matching names
     func shot<V: View>(_ v: V, _ name: String, dark: Bool) {
+        if let only, !name.localizedCaseInsensitiveContains(only) { return }
         let host = NSHostingView(rootView: v)
         host.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         let size = host.fittingSize
@@ -556,7 +559,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--snapshot"), i + 1 < CommandLi
     let live = [fetchClaudeUsage(), fetchCodex()?.usage].compactMap { $0 }, ses = readSessions()
     Prefs.d.set(1.0, forKey: "stats.interval")
     Stats.shared.watch(true)
-    RunLoop.main.run(until: Date().addingTimeInterval(8))  // a few seconds of history for the graphs
+    RunLoop.main.run(until: Date().addingTimeInterval(only == nil ? 8 : 0.5))  // a few seconds of history for the graphs
     Prefs.d.removeObject(forKey: "stats.interval")
     for dark in [true, false] {
         for page in SettingsPage.allCases {
@@ -582,6 +585,9 @@ if let i = CommandLine.arguments.firstIndex(of: "--snapshot"), i + 1 < CommandLi
                     .background(LinearGradient(colors: dark ? [.indigo, .black] : [.cyan, .white], startPoint: .topLeading, endPoint: .bottomTrailing))
                     .clipShape(RoundedRectangle(cornerRadius: 22)), "widget-\(k.rawValue)", dark: dark)
         }
+        Clipboard.shared.setUp()
+        shot(ClipboardView(store: .shared).frame(width: 640, height: 420).background(Color(nsColor: .windowBackgroundColor)), "clipboard-panel", dark: dark)
+        featureShots { v, name in shot(v, name, dark: dark) }  // FeatureTests.swift
         shot(KeepAwakeMenu(awake: .shared).padding(.vertical, 6).background(Color(nsColor: .windowBackgroundColor)), "keep-awake-menu", dark: dark)
         for m in Metric.allCases {
             shot(StatsMenu(metric: m, stats: .shared).padding(.vertical, 6).background(Color(nsColor: .windowBackgroundColor)), "stats-menu-\(m.rawValue)", dark: dark)
