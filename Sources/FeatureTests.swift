@@ -47,11 +47,39 @@ func featureSelftests() {
     let outs = audioDevices().filter(\.outputs)
     assert(!outs.isEmpty && outs.contains { $0.id == defaultDevice(kAudioHardwarePropertyDefaultOutputDevice) }, "devices \(outs.map(\.name))")
     print("audio: \(outs.map(\.name)) · apps: \(audioApps().map { "\($0.name)\($0.active ? "▶" : "")" })")
+    // island sizing + live activity
+    let notch = islandClosedSize(screenWidth: 1512, leftAux: 654, rightAux: 654, safeTop: 38)
+    assert(notch == CGSize(width: 208, height: 38), "notch \(notch)")
+    assert(islandClosedSize(screenWidth: 2560, leftAux: nil, rightAux: nil, safeTop: 0) == CGSize(width: 185, height: 32))
+    assert(islandLiveWidth(closedWidth: 208, height: 38) == 208 + 52 + 20)
+    let w3 = islandOpenWidth([.nowPlaying, .calendar, .claude], closedWidth: 208, screenWidth: 1512)
+    assert(w3 == 330 + 215 + 220 + 28 + 62 && w3 > 640, "open width not capped at 640: \(w3)")
+    assert(islandOpenWidth(IslandModule.allCases, closedWidth: 208, screenWidth: 1512) == 1472, "clamped to screen")
+    assert(islandOpenWidth([], closedWidth: 208, screenWidth: 1512) == 468, "header minimum")
+    let n0 = Date(timeIntervalSince1970: 0)
+    func act(_ last: Double, busy: Int = 0, awake: Bool = false) -> IslandActivity? {
+        islandActivity(hasTrack: true, lastPlaying: n0, now: n0 + last, claudeBusy: busy, awake: awake, showMusic: true, showClaude: true, showAwake: true)
+    }
+    assert(act(0) == .music && act(2.9) == .music && act(3.1) == nil, "music lingers 3 s")
+    assert(act(5, busy: 2) == .claude(2) && act(5, awake: true) == .awake && act(1, busy: 1) == .music)
+    assert(IslandModule.allCases.allSatisfy { IslandModule(rawValue: $0.rawValue) == $0 })
     print("feature tests ok")
 }
 
 /// Extra `--snapshot` renders for the newer features.
 func featureShots(_ shot: (AnyView, String) -> Void) {
+    if let screen = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.main {
+        NowPlaying.shared.start(); Events.shared.start(); ClaudeStore.shared.start(); Weather.shared.start(); Wifi.shared.start()
+        RunLoop.main.run(until: Date().addingTimeInterval(2.5))  // let now playing / calendar / weather arrive
+        for (name, mods) in [("island-open", IslandModule.defaults), ("island-open-all", IslandModule.allCases)] {
+            let vm = IslandVM(screen: screen)
+            vm.modules = mods; vm.open = true
+            shot(AnyView(IslandView(vm: vm).frame(width: vm.size.width + 40, height: 220).background(Color(white: 0.55))), name)
+        }
+        let closed = IslandVM(screen: screen)
+        IslandState.shared.start()
+        shot(AnyView(IslandView(vm: closed).frame(width: closed.size.width + 140, height: 60).background(Color(white: 0.55))), "island-closed")
+    }
     Mixer.shared.start()
     shot(AnyView(MixerView(mixer: .shared, compact: true).padding(14).frame(width: 380).background(Color(nsColor: .windowBackgroundColor))), "mixer-panel")
     shot(AnyView(WifiView(wifi: .shared, compact: true).padding(12).frame(width: 320, height: 420).background(Color(nsColor: .windowBackgroundColor))), "wifi-panel")

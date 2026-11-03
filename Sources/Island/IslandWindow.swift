@@ -1,0 +1,202 @@
+import AppKit
+import Combine
+import SwiftUI
+
+// Dynamic island: a black notch-shaped panel at the top centre of each screen. Closed it hugs the notch
+// (widening for a live activity: music, Claude working, Keep Awake); hovered it springs open to a row of modules.
+// The window spans the screen's top strip but ignores the mouse except over the drawn island, so the menu bar keeps working.
+
+enum IslandActivity: Equatable { case music, claude(Int), awake }
+
+/// What the closed island shows, by priority. Music lingers 3 s after playback stops.
+func islandActivity(hasTrack: Bool, lastPlaying: Date, now: Date, claudeBusy: Int, awake: Bool,
+                    showMusic: Bool, showClaude: Bool, showAwake: Bool) -> IslandActivity? {
+    if showMusic, hasTrack, now.timeIntervalSince(lastPlaying) < 3 { return .music }
+    if showClaude, claudeBusy > 0 { return .claude(claudeBusy) }
+    if showAwake, awake { return .awake }
+    return nil
+}
+
+/// Closed notch size: the real notch (between the menu bar's two halves) or a 185×32 pill without one.
+func islandClosedSize(screenWidth: CGFloat, leftAux: CGFloat?, rightAux: CGFloat?, safeTop: CGFloat) -> CGSize {
+    guard safeTop > 0, let l = leftAux, let r = rightAux else { return CGSize(width: 185, height: 32) }
+    return CGSize(width: screenWidth - l - r + 4, height: safeTop)
+}
+
+enum IslandMetrics {
+    static let openHeight: CGFloat = 190
+    static let closedRadii = (top: CGFloat(6), bottom: CGFloat(14))
+    static let openRadii = (top: CGFloat(19), bottom: CGFloat(24))
+    static let inset: CGFloat = 12, spacing: CGFloat = 14
+    static let windowHeight: CGFloat = 260
+}
+
+/// Open width: as wide as its modules need (no fixed cap), at least room for the header, at most the screen − 40.
+func islandOpenWidth(_ modules: [IslandModule], closedWidth: CGFloat, screenWidth: CGFloat) -> CGFloat {
+    let content = modules.map(\.width).reduce(0, +) + CGFloat(max(0, modules.count - 1)) * IslandMetrics.spacing
+    let chrome = 2 * (IslandMetrics.openRadii.top + IslandMetrics.inset)
+    return min(screenWidth - 40, max(closedWidth + 260, content + chrome))
+}
+
+/// Closed width with a live activity: room for a (h−12)² item on each side of the notch.
+func islandLiveWidth(closedWidth: CGFloat, height: CGFloat) -> CGFloat { closedWidth + 2 * (height - 12) + 20 }
+
+/// Shared live-activity state (one for all screens).
+final class IslandState: ObservableObject {
+    static let shared = IslandState()
+    @Published private(set) var activity: IslandActivity?
+    @Published var shelf: [URL] = (Prefs.d.stringArray(forKey: "island.shelf") ?? []).map { URL(fileURLWithPath: $0) }
+        .filter { FileManager.default.fileExists(atPath: $0.path) } {
+        didSet { Prefs.d.set(shelf.map(\.path), forKey: "island.shelf") }
+    }
+    private var lastPlaying = Date.distantPast
+    private var timer: Timer?
+
+    func start() {
+        guard timer == nil else { return }
+        NowPlaying.shared.start()
+        ClaudeStore.shared.start()
+        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.update() }
+        update()
+    }
+
+    func update() {
+        let np = NowPlaying.shared.track, now = Date()
+        if np?.playing == true { lastPlaying = now }
+        let d = Prefs.d
+        let a = islandActivity(hasTrack: np != nil, lastPlaying: lastPlaying, now: now,
+                               claudeBusy: ClaudeStore.shared.sessions.filter { $0.status == "busy" }.count,
+                               awake: KeepAwake.shared.active,
+                               showMusic: d.object(forKey: "island.live.music") as? Bool ?? true,
+                               showClaude: d.object(forKey: "island.live.claude") as? Bool ?? true,
+                               showAwake: d.bool(forKey: "island.live.awake"))
+        if a != activity { withAnimation(.spring(response: 0.42, dampingFraction: 0.8)) { activity = a } }
+    }
+}
+
+/// One island per screen.
+final class IslandVM: ObservableObject {
+    let screenFrame: NSRect, closed: CGSize, hasNotch: Bool
+    @Published var open = false
+    @Published var hovering = false
+    @Published var modules = IslandModule.enabled
+    let state = IslandState.shared
+    var openSettings: () -> Void = {}
+
+    init(screen: NSScreen) {
+        screenFrame = screen.frame
+        closed = islandClosedSize(screenWidth: screen.frame.width, leftAux: screen.auxiliaryTopLeftArea?.width,
+                                  rightAux: screen.auxiliaryTopRightArea?.width, safeTop: screen.safeAreaInsets.top)
+        hasNotch = screen.safeAreaInsets.top > 0
+    }
+
+    var radii: (top: CGFloat, bottom: CGFloat) { open ? IslandMetrics.openRadii : IslandMetrics.closedRadii }
+
+    /// The drawn shape's size, flares included.
+    var size: CGSize {
+        if open { return CGSize(width: islandOpenWidth(modules, closedWidth: closed.width, screenWidth: screenFrame.width), height: IslandMetrics.openHeight) }
+        let w = state.activity == nil ? closed.width : islandLiveWidth(closedWidth: closed.width, height: closed.height)
+        return CGSize(width: w + 2 * IslandMetrics.closedRadii.top, height: closed.height)
+    }
+
+    /// Where the island is on screen (for hover hit-testing). Reaches past the screen's top edge: NSRect.contains
+    /// excludes maxY, and the pointer pinned at the very top sits exactly there.
+    var hitRect: NSRect {
+        let s = size
+        return NSRect(x: screenFrame.midX - s.width / 2, y: screenFrame.maxY - s.height - 4, width: s.width, height: s.height + 12)
+    }
+}
+
+final class IslandPanel: NSPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+}
+
+final class Island {
+    static let shared = Island()
+    private var islands: [(panel: IslandPanel, vm: IslandVM)] = []
+    private var monitors: [Any] = []
+    private var pending: [ObjectIdentifier: DispatchWorkItem] = [:]
+    private var bag = Set<AnyCancellable>()
+    var openSettings: () -> Void = {}
+
+    static var enabled: Bool { Prefs.d.object(forKey: "island.enabled") as? Bool ?? true }
+    static var allScreens: Bool { Prefs.d.object(forKey: "island.allScreens") as? Bool ?? true }
+    static var hoverOpen: Bool { Prefs.d.object(forKey: "island.hoverOpen") as? Bool ?? true }
+    static var hoverDelay: Double { Prefs.d.object(forKey: "island.hoverDelay") as? Double ?? 0.1 }
+
+    func setUp(openSettings: @escaping () -> Void) {
+        self.openSettings = openSettings
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in self?.rebuild() }
+        var last = (Island.enabled, Island.allScreens, IslandModule.enabled)
+        NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            let now = (Island.enabled, Island.allScreens, IslandModule.enabled)
+            if now.0 != last.0 || now.1 != last.1 { self?.rebuild() }
+            else if now.2 != last.2 { self?.islands.forEach { $0.vm.modules = now.2 } }
+            last = now
+        }
+        rebuild()
+    }
+
+    func rebuild() {
+        islands.forEach { $0.panel.orderOut(nil) }
+        islands = []
+        monitors.forEach(NSEvent.removeMonitor)
+        monitors = []
+        bag = []
+        guard Island.enabled else { return }
+        IslandState.shared.start()
+        let notched = NSScreen.screens.first { $0.safeAreaInsets.top > 0 }
+        let screens = Island.allScreens ? NSScreen.screens : [notched ?? NSScreen.main].compactMap { $0 }
+        for s in screens {
+            let vm = IslandVM(screen: s)
+            vm.openSettings = openSettings
+            let p = IslandPanel(contentRect: NSRect(x: s.frame.minX, y: s.frame.maxY - IslandMetrics.windowHeight,
+                                                    width: s.frame.width, height: IslandMetrics.windowHeight),
+                                styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            p.isFloatingPanel = true
+            p.isOpaque = false
+            p.backgroundColor = .clear
+            p.hasShadow = false
+            p.isMovable = false
+            p.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 3)
+            p.collectionBehavior = [.fullScreenAuxiliary, .stationary, .canJoinAllSpaces, .ignoresCycle]
+            p.appearance = NSAppearance(named: .darkAqua)
+            p.ignoresMouseEvents = true
+            p.acceptsMouseMovedEvents = true
+            p.contentView = NSHostingView(rootView: IslandView(vm: vm))
+            p.setFrame(NSRect(x: s.frame.minX, y: s.frame.maxY - IslandMetrics.windowHeight, width: s.frame.width, height: IslandMetrics.windowHeight), display: true)
+            p.orderFrontRegardless()
+            islands.append((p, vm))
+            // the activity changes the closed width: re-check hover against the new shape
+            IslandState.shared.$activity.sink { [weak self] _ in DispatchQueue.main.async { self?.track(NSEvent.mouseLocation) } }.store(in: &bag)
+        }
+        let events: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged]
+        if let g = NSEvent.addGlobalMonitorForEvents(matching: events, handler: { [weak self] _ in self?.track(NSEvent.mouseLocation) }) { monitors.append(g) }
+        if let l = NSEvent.addLocalMonitorForEvents(matching: events, handler: { [weak self] e in self?.track(NSEvent.mouseLocation); return e }) { monitors.append(l) }
+    }
+
+    /// Hover in → take the mouse (and open after the delay); hover out → let clicks through and close shortly after.
+    func track(_ p: NSPoint) {
+        for (panel, vm) in islands {
+            let inside = vm.hitRect.contains(p)
+            panel.ignoresMouseEvents = !inside
+            guard inside != vm.hovering else { continue }
+            let key = ObjectIdentifier(vm)
+            pending[key]?.cancel()
+            withAnimation(.interactiveSpring(response: 0.38, dampingFraction: 0.8)) { vm.hovering = inside }
+            let work = DispatchWorkItem { [weak vm] in
+                guard let vm, vm.hovering == inside else { return }
+                if inside && !Island.hoverOpen { return }
+                withAnimation(inside ? .spring(response: 0.42, dampingFraction: 0.8) : .spring(response: 0.45, dampingFraction: 1.0)) { vm.open = inside }
+            }
+            pending[key] = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + (inside ? Island.hoverDelay : 0.1), execute: work)
+        }
+    }
+
+    /// Click on a closed island (when hover-open is off).
+    func open(_ vm: IslandVM) {
+        withAnimation(.spring(response: 0.42, dampingFraction: 0.8)) { vm.open = true }
+    }
+}
