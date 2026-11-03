@@ -238,7 +238,7 @@ final class KeepAwakeItem: NSObject, NSMenuDelegate {
             img?.isTemplate = true
         }
         item.button?.image = img
-        item.button?.toolTip = a.status() + "\nRight-click: " + (a.active ? "stop" : Awake.rightClickClaude ? "stay awake while Claude works" : "start \(Awake.defaultChip.label)")
+        item.button?.toolTip = a.status() + "\nRight-click: " + (a.active ? "stop" : Awake.rightClickClaude ? "sync to agent sessions" : "start \(Awake.defaultChip.label)")
     }
 }
 
@@ -273,10 +273,6 @@ struct KeepAwakeMenu: View {
                 chip(Text("Until"), on: awake.chip == "Until", tint: tint) {
                     awake.chip == "Until" ? awake.stop() : startUntil()
                 }
-                chip(Text(Image(systemName: "sparkle")) + Text(" Claude"), on: awake.chip == Awake.claudeChip, tint: tint) {
-                    awake.chip == Awake.claudeChip ? awake.stop() : awake.startClaude()
-                }
-                .help("Stay awake while any Claude session is working")
             }
             HStack(spacing: 6) {
                 Text("Until time").foregroundStyle(.secondary)
@@ -286,6 +282,14 @@ struct KeepAwakeMenu: View {
                 stepButton("plus") { until.addTimeInterval(900) }
             }
             .font(.system(size: 12))
+            HStack {
+                Text("Sync to Agent Sessions").font(.system(size: 12))
+                Spacer()
+                Toggle("", isOn: Binding(get: { awake.chip == Awake.claudeChip },
+                                         set: { $0 ? awake.startClaude() : awake.stop() }))
+                    .toggleStyle(.switch).labelsHidden().controlSize(.mini).tint(tint)
+            }
+            .help("Stay awake while any Claude Code session is working, then stop once they've been idle a while")
         }
         .padding(.horizontal, 14).padding(.vertical, 6)
         .frame(width: menuWidth)
@@ -339,7 +343,7 @@ struct KeepAwakePage: View {
                     ForEach(Awake.chips, id: \.label) { Text($0.label == "∞" ? "Until turned off" : $0.label).tag($0.label) }
                 }
                 Picker("Right-click", selection: $rightClaude) {
-                    Text("Stay awake while Claude works").tag(true)
+                    Text("Sync to agent sessions").tag(true)
                     Text("Start the default duration").tag(false)
                 }
                 Picker("After Claude stops", selection: $grace) {
