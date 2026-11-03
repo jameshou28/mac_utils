@@ -123,6 +123,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         desk.start()  // desktop widgets, see Sources/Desk
         Notepad.shared.setUp()  // global shortcut, see Notepad.swift
         Clipboard.shared.setUp()  // history + ⌃⌥⌘V, see Clipboard.swift
+        if Wifi.showInMenuBar { Wifi.shared.start() }  // optional menu bar icon, see Wifi.swift
         keepAwake = KeepAwakeItem(openSettings: { [weak self] in self?.openSettings() })  // second menu bar icon, see KeepAwake.swift
         statsItems = StatsItems(openSettings: { [weak self] in self?.openSettings() })  // CPU/GPU/Memory/Disk, see StatsUI.swift
         // Settings changes (symbols, colors, % toggle) show up immediately.

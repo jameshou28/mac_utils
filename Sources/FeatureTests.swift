@@ -22,9 +22,18 @@ func featureSelftests() {
     assert(ins.list.map(\.text) == ["b", "c"] && ins.list[0].pinned, "dedupe keeps pin")
     ins = insertClip(clip("d"), into: ins.list, limit: 1)
     assert(ins.list.map(\.text) == ["d", "b"] && ins.dropped.map(\.text) == ["c"], "pinned survive limit \(ins.list.map(\.text))")
+    // Wi-Fi list + model round-trips
+    assert(wifiBars(-50) == 3 && wifiBars(-60) == 2 && wifiBars(-75) == 1 && wifiBars(-90) == 0)
+    let nets = wifiList([WifiNet(ssid: "a", rssi: -80, secure: true, known: false), WifiNet(ssid: "a", rssi: -60, secure: true, known: false),
+                         WifiNet(ssid: "home", rssi: -70, secure: true, known: true), WifiNet(ssid: "cur", rssi: -85, secure: true, known: true),
+                         WifiNet(ssid: "", rssi: -40, secure: false, known: false)], current: "cur")
+    assert(nets.map(\.ssid) == ["cur", "home", "a"] && nets[2].rssi == -60, "wifi order \(nets.map(\.ssid))")
+    let tiles: [QuickTile] = [.builtin(.wifi), .app(path: "/Applications/Safari.app"), .url("https://claude.ai")]
+    assert(try! JSONDecoder().decode([QuickTile].self, from: JSONEncoder().encode(tiles)) == tiles)
     print("feature tests ok")
 }
 
 /// Extra `--snapshot` renders for the newer features.
 func featureShots(_ shot: (AnyView, String) -> Void) {
+    shot(AnyView(WifiView(wifi: .shared, compact: true).padding(12).frame(width: 320, height: 420).background(Color(nsColor: .windowBackgroundColor))), "wifi-panel")
 }
