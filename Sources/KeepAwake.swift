@@ -49,6 +49,21 @@ func claudeLink(statuses: [String], lastWorking: Date, now: Date, grace: TimeInt
 
 func timeLeft(_ t: TimeInterval) -> String { t < 60 ? "\(max(0, Int(t)))s" : duration(t) }
 
+/// One admin prompt: installs /etc/sudoers.d/<file> letting this user run exactly `commands` (full argv) with `sudo -n`.
+/// Already allowed (`sudo -l` checks without running anything) → no prompt.
+func installSudoRule(file: String, commands: [String], why: String) -> Bool {
+    let test = { commands.allSatisfy { runQuiet("/usr/bin/sudo", ["-n", "-l"] + $0.split(separator: " ").map(String.init)) } }
+    if test() { return true }
+    let user = NSUserName()
+    guard user.range(of: "^[A-Za-z0-9._-]+$", options: .regularExpression) != nil else { return false }
+    let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(file)
+    let rule = "\(user) ALL=(root) NOPASSWD: \(commands.joined(separator: ", "))\n"
+    guard (try? rule.write(to: tmp, atomically: true, encoding: .utf8)) != nil else { return false }
+    let sh = "/usr/sbin/visudo -cf '\(tmp.path)' && /usr/bin/install -m 0440 -o root -g wheel '\(tmp.path)' /etc/sudoers.d/\(file)"
+    let script = "do shell script \"\(sh)\" with prompt \"MenubarAI needs permission to \(why).\" with administrator privileges"
+    return runQuiet("/usr/bin/osascript", ["-e", script]) && test()
+}
+
 @discardableResult
 func runQuiet(_ exe: String, _ args: [String]) -> Bool {
     let p = Process()
@@ -164,16 +179,8 @@ final class KeepAwake: ObservableObject {
 
     /// One admin prompt: installs /etc/sudoers.d/menubarai-pmset allowing only `pmset -a disablesleep 0|1`.
     static func installLidHelper() -> Bool {
-        if runQuiet("/usr/bin/sudo", ["-n", "/usr/bin/pmset", "-a", "disablesleep", "0"]) { return true }
-        let user = NSUserName()
-        guard user.range(of: "^[A-Za-z0-9._-]+$", options: .regularExpression) != nil else { return false }
-        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("menubarai-pmset")
-        let rule = "\(user) ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 0, /usr/bin/pmset -a disablesleep 1\n"
-        guard (try? rule.write(to: tmp, atomically: true, encoding: .utf8)) != nil else { return false }
-        let sh = "/usr/sbin/visudo -cf '\(tmp.path)' && /usr/bin/install -m 0440 -o root -g wheel '\(tmp.path)' /etc/sudoers.d/menubarai-pmset"
-        let script = "do shell script \"\(sh)\" with prompt \"MenubarAI needs permission to keep your Mac awake with the lid closed.\" with administrator privileges"
-        return runQuiet("/usr/bin/osascript", ["-e", script])
-            && runQuiet("/usr/bin/sudo", ["-n", "/usr/bin/pmset", "-a", "disablesleep", "0"])
+        installSudoRule(file: "menubarai-pmset", commands: ["/usr/bin/pmset -a disablesleep 0", "/usr/bin/pmset -a disablesleep 1"],
+                        why: "keep your Mac awake with the lid closed")
     }
 }
 
@@ -182,7 +189,7 @@ final class KeepAwake: ObservableObject {
 /// Left click opens a real NSMenu (closes on any outside click, same look as the main dropdown);
 /// right click links to Claude sessions (or starts the default duration), or stops if already on.
 final class KeepAwakeItem: NSObject, NSMenuDelegate {
-    let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    var item: NSStatusItem? { MenuBar.shared[.keepAwake] }
     let menu = NSMenu()
     let openSettings: () -> Void
 
@@ -190,9 +197,12 @@ final class KeepAwakeItem: NSObject, NSMenuDelegate {
         self.openSettings = openSettings
         super.init()
         menu.delegate = self
-        item.button?.target = self
-        item.button?.action = #selector(click)
-        item.button?.sendAction(on: [.leftMouseDown, .rightMouseUp])
+        MenuBar.shared.register(.keepAwake) { [weak self] it in
+            it.button?.target = self
+            it.button?.action = #selector(KeepAwakeItem.click)
+            it.button?.sendAction(on: [.leftMouseDown, .rightMouseUp])
+            self?.updateIcon()
+        }
         KeepAwake.shared.onChange = { [weak self] in self?.updateIcon() }
         if Awake.onLaunch { KeepAwake.shared.start("∞", until: nil) }
         updateIcon()
@@ -205,9 +215,9 @@ final class KeepAwakeItem: NSObject, NSMenuDelegate {
             return Awake.rightClickClaude ? a.startClaude() : a.start(c.label, until: c.secs.map { Date().addingTimeInterval($0) })
         }
         // ponytail: attach the menu only for this click, so right click can do something else
-        item.menu = menu
-        item.button?.performClick(nil)
-        item.menu = nil
+        item?.menu = menu
+        item?.button?.performClick(nil)
+        item?.menu = nil
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -237,8 +247,8 @@ final class KeepAwakeItem: NSObject, NSMenuDelegate {
         } else {
             img?.isTemplate = true
         }
-        item.button?.image = img
-        item.button?.toolTip = a.status() + "\nRight-click: " + (a.active ? "stop" : Awake.rightClickClaude ? "sync to agent sessions" : "start \(Awake.defaultChip.label)")
+        item?.button?.image = img
+        item?.button?.toolTip = a.status() + "\nRight-click: " + (a.active ? "stop" : Awake.rightClickClaude ? "sync to agent sessions" : "start \(Awake.defaultChip.label)")
     }
 }
 

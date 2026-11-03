@@ -2,6 +2,7 @@ import AppKit
 import CoreLocation
 import CoreWLAN
 import SwiftUI
+import SystemConfiguration
 
 // Wi-Fi switcher (CoreWLAN). macOS hides network names unless the app has Location access.
 // One WifiView, shown in Settings › Wi-Fi, an optional menu bar icon, the island and the quick panel.
@@ -9,6 +10,37 @@ import SwiftUI
 struct WifiNet: Identifiable, Equatable {
     var id: String { ssid }
     let ssid: String, rssi: Int, secure: Bool, known: Bool
+}
+
+/// IPv4 address of an interface ("en0"), nil if none.
+func ipv4(_ ifname: String) -> String? {
+    var head: UnsafeMutablePointer<ifaddrs>?
+    guard getifaddrs(&head) == 0 else { return nil }
+    defer { freeifaddrs(head) }
+    var p = head
+    while let a = p?.pointee {
+        defer { p = a.ifa_next }
+        guard String(cString: a.ifa_name) == ifname, let sa = a.ifa_addr, sa.pointee.sa_family == UInt8(AF_INET) else { continue }
+        var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+        if getnameinfo(sa, socklen_t(sa.pointee.sa_len), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0 {
+            return String(decoding: host.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+        }
+    }
+    return nil
+}
+
+/// Default IPv4 router from the system configuration store.
+func defaultRouter() -> String? {
+    guard let store = SCDynamicStoreCreate(nil, "MenubarAI" as CFString, nil, nil) else { return nil }
+    return (SCDynamicStoreCopyValue(store, "State:/Network/Global/IPv4" as CFString) as? [String: Any])?["Router"] as? String
+}
+
+/// Connection details shown under the network list.
+struct WifiDetails: Equatable { var ip: String?, router: String?, noise = 0, txRate = 0.0, channel = "" }
+
+/// Hotspot fallback: join `hotspot` when Wi-Fi is on but disconnected while an agent session is working.
+func shouldJoinHotspot(enabled: Bool, power: Bool, connected: Bool, agentActive: Bool, hotspot: String) -> Bool {
+    enabled && power && !connected && agentActive && !hotspot.trimmingCharacters(in: .whitespaces).isEmpty
 }
 
 /// 0–3 signal bars from RSSI (dBm).
@@ -34,13 +66,13 @@ final class Wifi: NSObject, ObservableObject, CLLocationManagerDelegate, CWEvent
     @Published var needsPassword: String?
     @Published var error: String?
     @Published private(set) var location: CLAuthorizationStatus = .notDetermined
+    @Published private(set) var details = WifiDetails()
 
     private let client = CWWiFiClient.shared()
     private let lm = CLLocationManager()
     private var raw: [String: CWNetwork] = [:]
     private var started = false
     private var panel: FloatPanel?
-    private var item: NSStatusItem?
     private var iface: CWInterface? { client.interface() }
 
     func start() {
@@ -52,8 +84,6 @@ final class Wifi: NSObject, ObservableObject, CLLocationManagerDelegate, CWEvent
         for e in [CWEventType.ssidDidChange, .powerDidChange, .linkDidChange] { try? client.startMonitoringEvent(with: e) }
         refresh()
         scan()
-        NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in self?.applyMenuBar() }
-        applyMenuBar()
     }
 
     func requestLocation() {
@@ -70,10 +100,22 @@ final class Wifi: NSObject, ObservableObject, CLLocationManagerDelegate, CWEvent
         current = i?.ssid()
         rssi = i?.rssiValue() ?? 0
         power = i?.powerOn() ?? false
+        var d = WifiDetails()
+        if let i, rssi != 0 {
+            d.ip = i.interfaceName.flatMap(ipv4)
+            d.router = defaultRouter()
+            d.noise = i.noiseMeasurement()
+            d.txRate = i.transmitRate()
+            if let c = i.wlanChannel() {
+                let band = c.channelBand == .band2GHz ? "2.4 GHz" : c.channelBand == .band5GHz ? "5 GHz" : c.channelBand == .band6GHz ? "6 GHz" : ""
+                d.channel = "\(c.channelNumber)\(band.isEmpty ? "" : " · " + band)"
+            }
+        }
+        if d != details { details = d }
         updateIcon()
     }
 
-    func scan() {
+    func scan(then done: (() -> Void)? = nil) {
         guard let i = iface, i.powerOn(), !scanning else { return }
         scanning = true
         let known = Set((i.configuration()?.networkProfiles.array as? [CWNetworkProfile] ?? []).compactMap(\.ssid))
@@ -87,6 +129,7 @@ final class Wifi: NSObject, ObservableObject, CLLocationManagerDelegate, CWEvent
                     return WifiNet(ssid: s, rssi: n.rssiValue, secure: !n.supportsSecurity(.none), known: known.contains(s))
                 }
                 self.networks = wifiList(nets, current: self.current)
+                done?()
             }
         }
     }
@@ -121,7 +164,41 @@ final class Wifi: NSObject, ObservableObject, CLLocationManagerDelegate, CWEvent
     // CWEventDelegate (called off the main thread)
     func ssidDidChangeForWiFiInterface(withName interfaceName: String) { DispatchQueue.main.async { self.refresh() } }
     func powerStateDidChangeForWiFiInterface(withName interfaceName: String) { DispatchQueue.main.async { self.refresh() } }
-    func linkDidChangeForWiFiInterface(withName interfaceName: String) { DispatchQueue.main.async { self.refresh() } }
+    func linkDidChangeForWiFiInterface(withName interfaceName: String) { DispatchQueue.main.async { self.refresh(); self.checkHotspot() } }
+
+    // MARK: hotspot fallback (Settings › Wi-Fi only)
+
+    static var hotspotOn: Bool { Prefs.d.bool(forKey: "wifi.hotspot.auto") }
+    static var hotspotName: String { Prefs.d.string(forKey: "wifi.hotspot.name") ?? "" }
+    private var hotspotTry: DispatchWorkItem?
+    var knownNetworks: [String] { (iface?.configuration()?.networkProfiles.array as? [CWNetworkProfile] ?? []).compactMap(\.ssid) }
+
+    /// Called when the link changes: wait 5 s for Wi-Fi to come back by itself, then try the hotspot (4 tries, 15 s apart).
+    func checkHotspot(attempt: Int = 0) {
+        hotspotTry?.cancel()
+        guard Wifi.hotspotOn, current == nil, power else { return }
+        let w = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.refresh()
+            let agents = readSessions().contains { $0.status == "busy" || $0.status == "waiting" }
+            guard shouldJoinHotspot(enabled: Wifi.hotspotOn, power: self.power, connected: self.current != nil || self.rssi != 0,
+                                    agentActive: agents, hotspot: Wifi.hotspotName) else { return }
+            let name = Wifi.hotspotName
+            self.scan {
+                if let n = self.networks.first(where: { $0.ssid == name }) {
+                    self.join(n)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
+                        if self.current == name || self.rssi != 0 {
+                            IslandState.shared.show(IslandBanner(icon: "personalhotspot", tint: .green, title: "Switched to \(name)",
+                                                                 subtitle: "Wi-Fi dropped while an agent was working"))
+                        } else if attempt < 3 { self.checkHotspot(attempt: attempt + 1) }
+                    }
+                } else if attempt < 3 { self.checkHotspot(attempt: attempt + 1) }
+            }
+        }
+        hotspotTry = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + (attempt == 0 ? 5 : 15), execute: w)
+    }
 
     // MARK: panel + optional menu bar icon
 
@@ -130,31 +207,22 @@ final class Wifi: NSObject, ObservableObject, CLLocationManagerDelegate, CWEvent
         if panel?.isVisible == true { return panel!.hide() }
         start()
         scan()
-        let p = panel ?? FloatPanel(size: NSSize(width: 320, height: 420), WifiView(wifi: self, compact: true).padding(12))
+        let p = panel ?? FloatPanel(size: NSSize(width: 320, height: 520), WifiView(wifi: self, compact: true).padding(12))
         panel = p
-        guard let anchor else { return p.show() }
-        p.setFrameOrigin(NSPoint(x: anchor.midX - p.frame.width / 2, y: anchor.minY - p.frame.height - 6))
-        p.show(atPointer: false)
+        p.show(below: anchor)
     }
 
-    static var showInMenuBar: Bool { Prefs.d.bool(forKey: "wifi.menubar") }
-
-    private func applyMenuBar() {
-        if Wifi.showInMenuBar, item == nil {
-            item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-            item?.autosaveName = "MenubarAI Wi-Fi"
-            item?.button?.target = self
-            item?.button?.action = #selector(clickItem)
-            updateIcon()
-        } else if !Wifi.showInMenuBar, let i = item {
-            NSStatusBar.system.removeStatusItem(i)
-            item = nil
+    private var item: NSStatusItem? { MenuBar.shared[.wifi] }
+    func registerMenuBar() {
+        MenuBar.shared.register(.wifi) { [weak self] it in
+            guard let self else { return }
+            it.button?.target = self
+            it.button?.action = #selector(self.clickItem)
+            self.start()
+            self.updateIcon()
         }
     }
-    @objc private func clickItem() {
-        guard let b = item?.button, let w = b.window else { return }
-        togglePanel(below: w.convertToScreen(b.convert(b.bounds, to: nil)))
-    }
+    @objc private func clickItem() { togglePanel(below: anchorRect(item)) }
     private func updateIcon() {
         let name = !power ? "wifi.slash" : current == nil ? "wifi.exclamationmark" : "wifi"
         item?.button?.image = NSImage(systemSymbolName: name, accessibilityDescription: "Wi-Fi")
@@ -199,6 +267,7 @@ struct WifiView: View {
                 }
             }
             if let e = wifi.error { Text(e).font(.system(size: 11)).foregroundStyle(.red).lineLimit(2) }
+            if wifi.power, wifi.rssi != 0 { detailsView }
             if wifi.power {
                 ScrollView {
                     VStack(spacing: 2) {
@@ -211,6 +280,30 @@ struct WifiView: View {
             }
         }
         .onAppear { wifi.start() }
+    }
+
+    var detailsView: some View {
+        let d = wifi.details
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+                Text("IP \(d.ip ?? "–")").textSelection(.enabled)
+                if let ip = d.ip {
+                    Button { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(ip, forType: .string) } label: {
+                        Image(systemName: "doc.on.doc")
+                    }.buttonStyle(.plain).foregroundStyle(.secondary).help("Copy IP address")
+                }
+                Spacer()
+                Text("Router \(d.router ?? "–")")
+            }
+            HStack {
+                Text("Signal \(wifi.rssi) dBm · Noise \(d.noise) dBm")
+                Spacer()
+                Text("\(Int(d.txRate)) Mbps\(d.channel.isEmpty ? "" : " · Ch " + d.channel)")
+            }
+        }
+        .font(.system(size: 10)).foregroundStyle(.secondary).monospacedDigit()
+        .padding(8)
+        .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.05)))
     }
 
     var status: String {
@@ -254,16 +347,27 @@ struct WifiView: View {
 
 struct WifiPage: View {
     @ObservedObject var wifi = Wifi.shared
-    @AppStorage("wifi.menubar") private var menubar = false
+    @AppStorage("wifi.hotspot.auto") private var hotspotAuto = false
+    @AppStorage("wifi.hotspot.name") private var hotspotName = ""
 
     var body: some View {
         Form {
             Section { WifiView(wifi: wifi).frame(minHeight: 320) }
             Section {
-                Toggle("Show in the menu bar", isOn: $menubar)
+                BarToggle(item: .wifi)
                 TileToggle(title: "Show in the quick panel", tile: QuickTile.builtin(.wifi))
             } header: { Text("Where it shows") } footer: {
                 Text("Both show this same list. The quick panel tile can also be managed in Settings › Quick Panel.")
+            }
+            Section {
+                Toggle("Switch to my hotspot when Wi-Fi drops during an agent session", isOn: $hotspotAuto)
+                HStack {
+                    TextField("Hotspot name", text: $hotspotName, prompt: Text("e.g. James’s iPhone"))
+                    Menu("Known") { ForEach(wifi.knownNetworks, id: \.self) { n in Button(n) { hotspotName = n } } }.fixedSize()
+                }
+                .disabled(!hotspotAuto)
+            } header: { Text("Automatic hotspot") } footer: {
+                Text("While a Claude Code session is working or waiting, losing Wi-Fi for 5 s makes MenubarAI join this network (tries 4 times). Your iPhone's hotspot has to be in range; joining once by hand first saves its password.")
             }
         }
         .formStyle(.grouped)

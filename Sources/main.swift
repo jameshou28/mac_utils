@@ -97,7 +97,8 @@ func hostApp(_ pid: pid_t) -> NSRunningApplication? {
 // MARK: - App
 
 final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotificationCenterDelegate {
-    let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    var item: NSStatusItem? { MenuBar.shared[.claude] }  // see MenuBar.swift
+    let menu = NSMenu()
     var lastStatus: [String: String] = [:]
     var sessions: [Session] = []
     var usage: [Usage] = []
@@ -109,13 +110,16 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
     var statsItems: StatsItems?
 
     func applicationDidFinishLaunching(_ n: Notification) {
-        let menu = NSMenu()
         menu.delegate = self
-        item.menu = menu
+        MenuBar.shared.register(.claude, length: NSStatusItem.variableLength) { [weak self] it in
+            guard let self else { return }
+            it.menu = self.menu
+            self.updateTitle()
+        }
         let center = UNUserNotificationCenter.current()
         center.delegate = self
-        item.button?.title = "✳"
-        desk.openSettings = { [weak self] page in
+        desk.openSettings = { openSettingsPage($0) }
+        openSettingsPage = { [weak self] page in
             Prefs.d.set(page.rawValue, forKey: "settingsPage")
             self?.openSettings()
         }
@@ -126,9 +130,17 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         Mixer.shared.start()  // per-app volume/output, see Mixer.swift
         Island.shared.setUp(openSettings: { [weak self] in self?.openSettings() })  // notch island, see Sources/Island
         QuickPanel.shared.setUp(openSettings: { [weak self] in self?.openSettings() })  // three-finger click ring, see QuickPanel.swift
-        if Wifi.showInMenuBar { Wifi.shared.start() }  // optional menu bar icon, see Wifi.swift
+        Wifi.shared.registerMenuBar()  // optional menu bar icon, see Wifi.swift
+        BatteryMonitor.shared.registerMenuBar()  // see Battery.swift
+        Bluetooth.shared.registerMenuBar()  // see Bluetooth.swift
+        Bluetooth.shared.onLow = { d, pct in
+            IslandState.shared.show(IslandBanner(icon: d.icon, tint: .red, title: "\(d.name) battery low", subtitle: "\(pct)% left"))
+        }
+        Focus.shared.registerMenuBar()  // see Focus.swift
+        Mixer.shared.registerMenuBar()  // Sound icon → mixer panel, see Mixer.swift
         keepAwake = KeepAwakeItem(openSettings: { [weak self] in self?.openSettings() })  // second menu bar icon, see KeepAwake.swift
         statsItems = StatsItems(openSettings: { [weak self] in self?.openSettings() })  // CPU/GPU/Memory/Disk, see StatsUI.swift
+        MenuBar.shared.start()  // creates every registered item in the user's order
         // Settings changes (symbols, colors, % toggle) show up immediately.
         var shownSources = Prefs.sources.filter(Prefs.shows)
         NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { _ in
@@ -178,6 +190,14 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
     }
 
     func updateTitle() {
+        guard let item else { return }
+        let title = menuTitle()
+        item.button?.attributedTitle = title
+        // ponytail: variableLength pads a text title ~11.5pt per side; fix the width to the text
+        item.length = ceil(title.size().width) + 0
+    }
+
+    func menuTitle() -> NSAttributedString {
         // color/symbol = most urgent state (customizable in Settings): needs you > working > idle
         let state = sessions.contains { $0.status == "waiting" } ? "waiting"
             : sessions.contains { $0.status == "busy" } ? "working" : "idle"
@@ -194,9 +214,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         // glyph is the at-a-glance signal: draw it larger, nudged down to sit centered with the text
         title.addAttributes([.font: NSFont.systemFont(ofSize: 17, weight: .bold), .baselineOffset: -1.5],
                             range: NSRange(location: 0, length: (glyph as NSString).length))
-        item.button?.attributedTitle = title
-        // ponytail: variableLength pads a text title ~11.5pt per side; fix the width to the text + 4pt each side
-        item.length = ceil(title.size().width) + 0
+        return title
     }
 
     // MARK: Menu (rebuilt each time it opens)
@@ -278,6 +296,21 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         if case .needsInput = e, !Prefs.notifyWaiting { return }
         let app = hostApp(s.pid)
         if Prefs.muteWhenFocused, let app, app.isActive { return }
+        let to = notifyTargets(style: Prefs.notifyStyle, islandOn: Island.enabled)
+        if to.notch {
+            let pid = s.pid
+            var b: IslandBanner
+            var secs = 4.5
+            switch e {
+            case .done: b = IslandBanner(icon: "sparkle", tint: .orange, title: "\(s.name) is ready", subtitle: s.account)
+            case .needsInput(let why):
+                b = IslandBanner(icon: "exclamationmark.bubble.fill", tint: .red, title: "\(s.name) needs you", subtitle: why.isEmpty ? s.account : why)
+                secs = 8
+            }
+            b.action = { hostApp(pid)?.activate() }
+            IslandState.shared.show(b, seconds: secs)
+        }
+        guard to.system else { return }
         switch e {
         case .done: post(title: "✳ \(s.name) is ready", pid: s.pid)
         case .needsInput: post(title: "● \(s.name) needs you", pid: s.pid)
@@ -422,12 +455,13 @@ func selftest() {
         assert(wd.temp == 52.7 && wd.code == 2 && wd.isDay && wd.days.count == 2 && wd.days[1].hi == 61.5, "weather \(wd)")
         assert(wd.hours.map(\.temp) == [53.0, 51.2], "hours from the current hour on: \(wd.hours)")  // 17:00 is over an hour ago
         assert(weatherLook(61).text == "Rain" && weatherLook(0, day: false).symbol == "moon.stars.fill")
-        let bjson = #"{"SPBluetoothDataType":[{"device_connected":[{"James’s AirPods":{"device_minorType":"Headphones","device_batteryLevelLeft":"80%","device_batteryLevelRight":"75%","device_batteryLevelCase":"40%"}},{"Magic Keyboard":{"device_minorType":"Keyboard","device_batteryLevelMain":"62%"}}],"device_not_connected":[{"Old Mouse":{"device_minorType":"Mouse"}}]}]}"#
+        let bjson = #"{"SPBluetoothDataType":[{"controller_properties":{"controller_state":"attrib_on"},"device_connected":[{"Magic Keyboard":{"device_address":"AA","device_minorType":"Keyboard","device_batteryLevelMain":"62%"}},{"James’s AirPods":{"device_address":"BB","device_minorType":"Headphones","device_batteryLevelLeft":"80%","device_batteryLevelRight":"75%","device_batteryLevelCase":"40%"}}],"device_not_connected":[{"Old Mouse":{"device_address":"CC","device_minorType":"Mouse"}}]}]}"#
         let bt = parseBluetooth(Data(bjson.utf8))
-        assert(bt.map(\.name) == ["James’s AirPods", "Magic Keyboard"], "bt names \(bt.map(\.name))")
-        assert(bt[0].batteries.map(\.label) == ["L", "R", "Case"] && bt[0].batteries.map(\.pct) == [80, 75, 40] && bt[0].symbol == "airpods")
-        assert(bt[1].batteries.map(\.pct) == [62] && bt[1].symbol == "keyboard")
-        assert(parseBluetooth(Data("{}".utf8)).isEmpty)
+        assert(bt.on && bt.devices.map(\.name) == ["James’s AirPods", "Magic Keyboard", "Old Mouse"], "bt names \(bt.devices.map(\.name))")
+        let pods = bt.devices[0], kb = bt.devices[1]
+        assert(pods.connected && pods.batteries.map(\.label) == ["L", "R", "Case"] && pods.batteries.map(\.pct) == [80, 75, 40] && pods.icon == "airpods")
+        assert(pods.lowest == 40 && kb.batteries.map(\.pct) == [62] && kb.icon == "keyboard.fill" && !bt.devices[2].connected)
+        assert(parseBluetooth(Data("{}".utf8)).devices.isEmpty)
         let desc = NSAppleEventDescriptor.list()
         for (i, v) in ["Bloom", "The Paper Kites", "Woodland", "playing"].enumerated() { desc.insert(NSAppleEventDescriptor(string: v), at: i + 1) }
         desc.insert(NSAppleEventDescriptor(double: 42.5), at: 5)
@@ -524,7 +558,7 @@ func selftest() {
     a.usage = [fetchClaudeUsage(), fetchCodex()?.usage].compactMap { $0 }  // live, through the real CLIs
     a.lastFetch = Date()
     a.menuNeedsUpdate(m)
-    print("title: \(a.item.button?.attributedTitle.string ?? "")")
+    print("title: \(a.menuTitle().string)")
     m.items.forEach { print($0.isSeparatorItem ? "  ———" : $0.view != nil ? "  [view \(Int($0.view!.frame.width))x\(Int($0.view!.frame.height))]" : "  " + $0.title) }
     print("usage: \(a.usage.map { "\($0.source): " + $0.limits.map { "\($0.label) \(Int($0.pct))%" }.joined(separator: ", ") })")
     print("selftest ok")

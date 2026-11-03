@@ -46,7 +46,10 @@ struct IslandView: View {
                 .animation(vm.open ? .spring(response: 0.42, dampingFraction: 0.8, blendDuration: 0)
                                    : .spring(response: 0.45, dampingFraction: 1.0, blendDuration: 0), value: vm.open)
                 .contentShape(Rectangle())
-                .onTapGesture { if !vm.open { Island.shared.open(vm) } }
+                .onTapGesture {
+                    if !vm.open, let b = state.banner { b.action?(); state.dismissBanner() }
+                    else if !vm.open { Island.shared.open(vm) }
+                }
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -57,7 +60,9 @@ struct IslandView: View {
     var layout: some View {
         VStack(alignment: .leading) {
             VStack(alignment: .leading) {
-                if !vm.open, state.activity != nil {
+                if !vm.open, let b = state.banner {
+                    bannerView(b)
+                } else if !vm.open, state.activity != nil {
                     liveActivity
                 } else if vm.open {
                     OpenIsland(vm: vm).header.frame(height: max(24, vm.closed.height))
@@ -74,6 +79,29 @@ struct IslandView: View {
             }
         }
         .frame(width: vm.open ? vm.size.width - 2 * (IslandMetrics.openRadii.top + IslandMetrics.inset) : nil, alignment: .leading)
+    }
+
+    /// NotchNotification's layout on our shape: [icon] [notch] [dot] over the message.
+    func bannerView(_ b: IslandBanner) -> some View {
+        let h = vm.closed.height, sz = islandBannerSize(closed: vm.closed, subtitle: b.subtitle != nil)
+        return VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                Image(systemName: b.icon).font(.system(size: (h - 12) * 0.75, weight: .bold, design: .rounded)).foregroundStyle(b.tint)
+                    .frame(width: h, height: h)
+                Spacer(minLength: vm.closed.width)
+                Circle().fill(b.tint).frame(width: 7, height: 7).frame(width: h, height: h)
+            }
+            .frame(height: h)
+            VStack(spacing: 1) {
+                Text(b.title).font(.system(size: 13, weight: .semibold, design: .rounded)).foregroundStyle(.white).lineLimit(1)
+                if let s = b.subtitle { Text(s).font(.system(size: 11, design: .rounded)).foregroundStyle(.white.opacity(0.6)).lineLimit(1) }
+            }
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .transition(.scale.combined(with: .opacity).combined(with: .offset(y: -sz.height / 2)))
+        }
+        .frame(width: sz.width - 2 * IslandMetrics.closedRadii.bottom, height: sz.height)
+        .id(b.id)
     }
 
     @ViewBuilder var liveActivity: some View {

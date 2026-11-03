@@ -193,74 +193,7 @@ struct WeatherWidget: View {
     }
 }
 
-// MARK: - Bluetooth (system_profiler: public, no private APIs)
-
-struct BTDevice: Identifiable, Equatable {
-    var id: String { name }
-    let name: String, kind: String
-    let batteries: [(label: String, pct: Int)]
-    static func == (a: BTDevice, b: BTDevice) -> Bool {
-        a.name == b.name && a.kind == b.kind && a.batteries.map(\.pct) == b.batteries.map(\.pct)
-    }
-    var symbol: String {
-        let k = (kind + " " + name).lowercased()
-        if k.contains("airpods") || k.contains("headphone") || k.contains("headset") { return k.contains("airpods") ? "airpods" : "headphones" }
-        if k.contains("keyboard") { return "keyboard" }
-        if k.contains("mouse") { return "computermouse" }
-        if k.contains("trackpad") { return "rectangle.and.hand.point.up.left" }
-        if k.contains("phone") { return "iphone" }
-        if k.contains("speaker") { return "hifispeaker" }
-        if k.contains("controller") || k.contains("gamepad") { return "gamecontroller" }
-        return "dot.radiowaves.left.and.right"
-    }
-}
-
-/// `system_profiler SPBluetoothDataType -json` → connected devices with any battery levels it reports.
-func parseBluetooth(_ data: Data) -> [BTDevice] {
-    guard let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-          let root = (j["SPBluetoothDataType"] as? [[String: Any]])?.first,
-          let connected = root["device_connected"] as? [[String: Any]] else { return [] }
-    let keys = [("device_batteryLevelMain", ""), ("device_batteryLevelLeft", "L"), ("device_batteryLevelRight", "R"), ("device_batteryLevelCase", "Case")]
-    return connected.flatMap { $0.map { name, value in
-        let info = value as? [String: Any] ?? [:]
-        let batteries = keys.compactMap { key, label in
-            (info[key] as? String).flatMap { Int($0.replacingOccurrences(of: "%", with: "")) }.map { (label: label, pct: $0) }
-        }
-        return BTDevice(name: name, kind: info["device_minorType"] as? String ?? "", batteries: batteries)
-    } }.sorted { $0.name < $1.name }
-}
-
-final class Bluetooth: ObservableObject {
-    static let shared = Bluetooth()
-    @Published var devices: [BTDevice] = []
-    @Published var loaded = false
-    private var timer: Timer?
-
-    func start() {
-        guard timer == nil else { return }
-        refresh()
-        timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in self?.refresh() }
-    }
-
-    func refresh() {
-        DispatchQueue.global().async {
-            let p = Process()
-            p.executableURL = URL(fileURLWithPath: "/usr/sbin/system_profiler")
-            p.arguments = ["SPBluetoothDataType", "-json"]
-            let out = Pipe()
-            p.standardOutput = out
-            p.standardError = FileHandle.nullDevice
-            guard (try? p.run()) != nil else { return }
-            let data = out.fileHandleForReading.readDataToEndOfFile()
-            p.waitUntilExit()
-            let found = parseBluetooth(data)
-            DispatchQueue.main.async {
-                if found != self.devices { self.devices = found }
-                self.loaded = true
-            }
-        }
-    }
-}
+// MARK: - Bluetooth (model shared with the menu bar item, see Sources/Bluetooth.swift)
 
 struct BluetoothWidget: View {
     let size: WSize
@@ -268,15 +201,16 @@ struct BluetoothWidget: View {
 
     var body: some View {
         let limit = [WSize.small: 3, .medium: 3, .large: 7, .extraLarge: 7][size]!
+        let devices = bt.devices.filter(\.connected)
         VStack(alignment: .leading, spacing: size == .small ? 8 : 10) {
             Text("Bluetooth").font(.system(size: 12, weight: .bold)).foregroundStyle(accent).textCase(.uppercase)
-            if bt.devices.isEmpty {
+            if devices.isEmpty {
                 Spacer(minLength: 0)
                 Text(bt.loaded ? "No devices connected" : "Looking…").font(.system(size: 12)).foregroundStyle(.secondary)
             }
-            ForEach(bt.devices.prefix(limit)) { d in
+            ForEach(devices.prefix(limit)) { d in
                 HStack(spacing: 8) {
-                    Image(systemName: d.symbol).font(.system(size: 15)).frame(width: 22).foregroundStyle(accent)
+                    Image(systemName: d.icon).font(.system(size: 15)).frame(width: 22).foregroundStyle(accent)
                     if size == .small {
                         // too narrow for names: icon + battery bar
                         let low = d.batteries.map(\.pct).min()
@@ -299,7 +233,7 @@ struct BluetoothWidget: View {
                     }
                 }
             }
-            if bt.devices.count > limit { Text("+\(bt.devices.count - limit) more").font(.system(size: 11)).foregroundStyle(.secondary) }
+            if devices.count > limit { Text("+\(devices.count - limit) more").font(.system(size: 11)).foregroundStyle(.secondary) }
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

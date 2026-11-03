@@ -2,20 +2,22 @@
 # Builds MenubarAI.app (ad-hoc signed). ./build.sh install → also copies to ~/Applications and launches it.
 set -euo pipefail
 cd "$(dirname "$0")"
-swift run -c debug MenubarAI --selftest
-swift build -c release
+# Build outside the project: iCloud's file provider can block reads under ~/Desktop (.build/manifest.pif hung swift-build).
+B="$HOME/Library/Caches/menubarai-build"
+swift run --scratch-path "$B" -c debug MenubarAI --selftest
+swift build --scratch-path "$B" -c release
 APP=MenubarAI.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp .build/release/MenubarAI "$APP/Contents/MacOS/"
+cp "$B/release/MenubarAI" "$APP/Contents/MacOS/"
 [ -f AppIcon.icns ] || swift icon.swift
 cp AppIcon.icns "$APP/Contents/Resources/"
 # Now Playing helper for the widget (vendor/mediaremote-adapter, BSD-3-Clause); built once, then bundled
-if [ ! -d .build/mra/MediaRemoteAdapter.framework ]; then
-  cmake -S vendor/mediaremote-adapter -B .build/mra -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build .build/mra >/dev/null
+if [ ! -d "$B/mra"/MediaRemoteAdapter.framework ]; then
+  cmake -S vendor/mediaremote-adapter -B "$B/mra" -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build "$B/mra" >/dev/null
 fi
 mkdir -p "$APP/Contents/Frameworks"
-cp -R .build/mra/MediaRemoteAdapter.framework "$APP/Contents/Frameworks/"
+cp -R "$B/mra"/MediaRemoteAdapter.framework "$APP/Contents/Frameworks/"
 cp vendor/mediaremote-adapter/bin/mediaremote-adapter.pl "$APP/Contents/Resources/"
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -34,6 +36,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>NSAppleEventsUsageDescription</key><string>MenubarAI shows what's playing in Spotify or Music and controls playback.</string>
   <key>NSLocationUsageDescription</key><string>MenubarAI shows the weather where you are.</string>
   <key>NSLocationWhenInUseUsageDescription</key><string>MenubarAI shows the weather where you are.</string>
+  <key>NSBluetoothAlwaysUsageDescription</key><string>MenubarAI connects and disconnects your Bluetooth devices from the menu bar.</string>
   <key>LSUIElement</key><true/>
 </dict></plist>
 PLIST

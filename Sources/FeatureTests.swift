@@ -80,6 +80,56 @@ func featureSelftests() {
     // settings search
     assert(SettingsPage.mixer.matches("audio", group: "Volume Mixer") && SettingsPage.island.matches("notch", group: nil))
     assert(!SettingsPage.clipboard.matches("notch", group: "Clipboard") && SettingsPage.cpu.matches("", group: nil))
+    // menu bar registry
+    assert(parseBarItems("wifi,claude,bogus,wifi,cpu") == [.wifi, .claude, .cpu], "dedupe + unknown dropped")
+    assert(migratedBarItems(wifi: true, statsShown: [.cpu, .disk]) == [.wifi, .cpu, .disk, .keepAwake, .claude])
+    assert(migratedBarItems(wifi: false, statsShown: []) == [.keepAwake, .claude])
+    assert(barPositions(widthsRightToLeft: [30, 60, 24], base: 300) == [300, 330, 390] && barPositionBase([]) == 300 && barPositionBase([320, 310]) == 310)
+    assert(BarItem.allCases.allSatisfy { BarItem(rawValue: $0.rawValue) == $0 && !$0.title.isEmpty })
+    // battery
+    var raw: [String: Any] = ["CurrentCapacity": 92, "IsCharging": false, "ExternalConnected": false, "AvgTimeToEmpty": 417, "AvgTimeToFull": 65535,
+                              "CycleCount": 317, "Temperature": 3060, "DesignCapacity": 6249, "NominalChargeCapacity": 5293,
+                              "AppleRawCurrentCapacity": 4662, "InstantAmperage": NSNumber(value: UInt64(4_294_966_666)), "Voltage": 12608]
+    var bi = batteryInfo(raw)
+    assert(bi.present && bi.pct == 92 && bi.minutesLeft == 417 && bi.health == 85 && bi.tempC == 30.6 && bi.cycles == 317, "\(bi)")
+    assert(abs(bi.watts - 7.94) < 0.05, "−630 mA × 12.6 V, wrapped amperage: \(bi.watts)")
+    assert(batteryStatus(bi) == "6:57 remaining" && batterySymbol(bi) == "battery.100percent")
+    raw["IsCharging"] = true; raw["ExternalConnected"] = true; raw["AvgTimeToFull"] = 65
+    bi = batteryInfo(raw)
+    assert(batteryStatus(bi) == "Charging · 1:05 until full" && batterySymbol(bi) == "battery.100percent.bolt")
+    raw["AvgTimeToFull"] = 65535
+    assert(batteryStatus(batteryInfo(raw)) == "Charging · calculating…")
+    assert(!batteryInfo([:]).present)
+    assert(parsePowerMode("System-wide power settings:\n powermode            1\n womp 1") == .low && parsePowerMode("x") == nil)
+    var hist = appendHistory([[0, 50]], t: 100, pct: 49)
+    assert(hist == [[0, 49]], "same 5-min bucket replaces the value")
+    hist = appendHistory(hist, t: 400, pct: 48)
+    assert(hist.count == 2 && appendHistory(hist, t: 90000, pct: 10) == [[90000, 10]], "drops >24 h")
+    // focus
+    let modes = parseFocusModes(Data(#"{"data":[{"modeConfigurations":{"a":{"mode":{"modeIdentifier":"com.apple.focus.work","name":"Work","symbolImageName":"person.lanyardcard.fill"}},"b":{"mode":{"modeIdentifier":"com.apple.donotdisturb.mode.default","name":"Do Not Disturb","symbolImageName":"moon.fill"}}}}]}"#.utf8))
+    assert(modes.map(\.name) == ["Do Not Disturb", "Work"] && NSImage(systemSymbolName: modes[1].symbol, accessibilityDescription: nil) != nil && modes[1].shortcut == "MenubarAI Focus · Work", "\(modes)")
+    assert(parseActiveFocus(Data(#"{"data":[{"storeAssertionRecords":[{"assertionDetails":{"assertionDetailsModeIdentifier":"com.apple.focus.work"}}]}]}"#.utf8)) == "com.apple.focus.work")
+    assert(parseActiveFocus(Data(#"{"data":[{"storeInvalidationRecords":[]}]}"#.utf8)) == nil)
+    let sc = try! PropertyListSerialization.propertyList(from: focusShortcut(modes[1]), format: nil) as! [String: Any]
+    let act = (sc["WFWorkflowActions"] as! [[String: Any]])[0], ap = act["WFWorkflowActionParameters"] as! [String: Any]
+    assert(act["WFWorkflowActionIdentifier"] as? String == "is.workflow.actions.dnd.set" && ap["Enabled"] as? Int == 1
+           && (ap["FocusModes"] as? [String: String])?["Identifier"] == "com.apple.focus.work")
+    let off = try! PropertyListSerialization.propertyList(from: focusShortcut(nil), format: nil) as! [String: Any]
+    assert(((off["WFWorkflowActions"] as! [[String: Any]])[0]["WFWorkflowActionParameters"] as! [String: Any])["Enabled"] as? Int == 0)
+    // sound, wifi extras, hotspot
+    assert(volumeSymbol(0.8, muted: false) == "speaker.wave.3.fill" && volumeSymbol(0.2, muted: false) == "speaker.wave.1.fill"
+           && volumeSymbol(0.8, muted: true) == "speaker.slash.fill" && volumeSymbol(nil, muted: false) == "speaker.wave.2.fill")
+    assert(ipv4("lo0") == "127.0.0.1" && ipv4("nope0") == nil)
+    assert(shouldJoinHotspot(enabled: true, power: true, connected: false, agentActive: true, hotspot: "iPhone"))
+    assert(!shouldJoinHotspot(enabled: true, power: true, connected: false, agentActive: false, hotspot: "iPhone"), "no agent")
+    assert(!shouldJoinHotspot(enabled: false, power: true, connected: false, agentActive: true, hotspot: "iPhone"), "off")
+    assert(!shouldJoinHotspot(enabled: true, power: true, connected: true, agentActive: true, hotspot: "iPhone"), "still online")
+    assert(!shouldJoinHotspot(enabled: true, power: true, connected: false, agentActive: true, hotspot: "  "), "no name")
+    // notch banners
+    assert(notifyTargets(style: "notch", islandOn: true) == (true, false) && notifyTargets(style: "both", islandOn: true) == (true, true))
+    assert(notifyTargets(style: "system", islandOn: true) == (false, true) && notifyTargets(style: "notch", islandOn: false) == (false, true))
+    let bs = islandBannerSize(closed: CGSize(width: 208, height: 38), subtitle: true)
+    assert(bs.width == 380 && bs.height == 88 && islandBannerSize(closed: CGSize(width: 400, height: 38), subtitle: false).width == 400 + 2 * 62)
     print("feature tests ok")
 }
 
@@ -108,5 +158,19 @@ func featureShots(_ shot: (AnyView, String) -> Void) {
     }
     Mixer.shared.start()
     shot(AnyView(MixerView(mixer: .shared, compact: true).padding(14).frame(width: 380).background(Color(nsColor: .windowBackgroundColor))), "mixer-panel")
+    shot(AnyView(MenuBarItemsPage().frame(width: 640, height: 700)), "menubar-page")
+    BatteryMonitor.shared.start(); Bluetooth.shared.start(); Focus.shared.start()
+    RunLoop.main.run(until: Date().addingTimeInterval(1.5))
+    let menuBg = Color(nsColor: .windowBackgroundColor)
+    shot(AnyView(BatteryMenu(battery: .shared, stats: .shared).background(menuBg)), "battery-menu")
+    shot(AnyView(BluetoothMenu(bt: .shared).background(menuBg)), "bluetooth-menu")
+    shot(AnyView(FocusMenu(focus: .shared).background(menuBg)), "focus-menu")
+    shot(AnyView(BatteryPage().frame(width: 640, height: 700)), "battery-page")
+    if let screen = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.main {
+        IslandState.shared.show(IslandBanner(icon: "sparkle", tint: .orange, title: "menuBar_ai is ready", subtitle: "Personal"), seconds: 60)
+        let vm = IslandVM(screen: screen)
+        shot(AnyView(IslandView(vm: vm).frame(width: vm.size.width + 80, height: 120).background(Color(white: 0.55))), "island-banner")
+        IslandState.shared.dismissBanner()
+    }
     shot(AnyView(WifiView(wifi: .shared, compact: true).padding(12).frame(width: 320, height: 420).background(Color(nsColor: .windowBackgroundColor))), "wifi-panel")
 }

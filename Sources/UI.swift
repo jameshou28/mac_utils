@@ -31,6 +31,7 @@ enum Prefs {
         .map { ($0, $0.replacingOccurrences(of: "|", with: " · ")) }
     static var notifyDone: Bool { d.object(forKey: "notifyDone") as? Bool ?? true }
     static var notifyWaiting: Bool { d.object(forKey: "notifyWaiting") as? Bool ?? true }
+    static var notifyStyle: String { d.string(forKey: "notifyStyle") ?? "notch" }
     static var muteWhenFocused: Bool { d.object(forKey: "muteWhenFocused") as? Bool ?? true }
 }
 
@@ -262,13 +263,13 @@ func hexBinding(_ hex: Binding<String>, fallback: NSColor) -> Binding<Color> {
 // MARK: Pages
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case home = "Home", notifications = "Notifications", dropdown = "Dropdown", menuBar = "Menu bar", keepAwake = "Keep Awake", notepad = "Notepad", clipboard = "Clipboard", wifi = "Wi-Fi", mixer = "Volume Mixer", island = "Island", quickPanel = "Quick Panel"
+    case home = "Home", menuBarItems = "Menu Bar", notifications = "Notifications", dropdown = "Dropdown", menuBar = "Claude Icon", keepAwake = "Keep Awake", notepad = "Notepad", clipboard = "Clipboard", wifi = "Wi-Fi", battery = "Battery", bluetooth = "Bluetooth", focus = "Focus", mixer = "Volume Mixer", island = "Island", quickPanel = "Quick Panel"
     case cpu = "CPU", gpu = "GPU", memory = "Memory", disk = "Disk"
     case widgets = "Widgets", widgetAppearance = "Appearance"
     var id: String { rawValue }
     /// Sidebar groups; nil title = top, ungrouped.
     static let groups: [(title: String?, pages: [SettingsPage])] = [
-        (nil, [.home, .notifications]),
+        (nil, [.home, .menuBarItems, .notifications]),
         ("MenubarAI", [.dropdown, .menuBar]),
         ("Keep Awake", [.keepAwake]),
         ("Notepad", [.notepad]),
@@ -277,6 +278,9 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         ("Volume Mixer", [.mixer]),
         ("Clipboard", [.clipboard]),
         ("Wi-Fi", [.wifi]),
+        ("Bluetooth", [.bluetooth]),
+        ("Battery", [.battery]),
+        ("Focus", [.focus]),
         ("System Stats", [.cpu, .gpu, .memory, .disk]),
         ("Widgets", [.widgets, .widgetAppearance]),
     ]
@@ -289,11 +293,15 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .widgets: return "square.grid.2x2"
         case .widgetAppearance: return "paintpalette"
         case .dropdown: return "list.bullet.rectangle"
-        case .menuBar: return "menubar.rectangle"
+        case .menuBar: return "sparkle"
+        case .menuBarItems: return "menubar.rectangle"
         case .keepAwake: return "cup.and.saucer"
         case .notepad: return "note.text"
         case .clipboard: return "doc.on.clipboard"
         case .wifi: return "wifi"
+        case .battery: return "battery.75percent"
+        case .bluetooth: return "dot.radiowaves.left.and.right"
+        case .focus: return "moon.fill"
         case .mixer: return "slider.vertical.3"
         case .island: return "capsule.tophalf.filled"
         case .quickPanel: return "circle.circle"
@@ -354,11 +362,15 @@ extension SettingsPage {
         case .home: return "login launch accounts sign in claude codex"
         case .notifications: return "alerts ready needs you sound"
         case .dropdown: return "layout compact full colors thresholds usage"
-        case .menuBar: return "symbol percent limit color"
+        case .menuBar: return "symbol percent limit color claude icon"
+        case .menuBarItems: return "order reorder add remove items icons status apple control center"
         case .keepAwake: return "caffeinate sleep lid display agent sessions claude amphetamine"
         case .notepad: return "notes scratchpad markdown obsidian shortcut"
         case .clipboard: return "paste history copy shortcut"
         case .wifi: return "network wireless ssid internet"
+        case .battery: return "power energy low power mode charge health cycles"
+        case .focus: return "do not disturb dnd sleep work modes shortcuts"
+        case .bluetooth: return "airpods mouse keyboard trackpad headphones devices battery connect"
         case .mixer: return "volume audio sound output speaker microphone mic per-app"
         case .island: return "notch dynamic boring now playing music calendar modules"
         case .quickPanel: return "radial ring three finger click trackpad tiles apps"
@@ -386,10 +398,14 @@ struct SettingsPageView: View {
         case .widgetAppearance: DeskAppearancePage()
         case .dropdown: DropdownPage()
         case .menuBar: MenuBarPage()
+        case .menuBarItems: MenuBarItemsPage()
         case .keepAwake: KeepAwakePage()
         case .notepad: NotepadPage()
         case .clipboard: ClipboardPage()
         case .wifi: WifiPage()
+        case .battery: BatteryPage()
+        case .bluetooth: BluetoothPage()
+        case .focus: FocusPage()
         case .mixer: MixerPage()
         case .island: IslandPage()
         case .quickPanel: QuickPanelPage()
@@ -616,7 +632,6 @@ struct MenuBarPage: View {
             } header: { Text("Session indicator") }
         }
         .formStyle(.grouped)
-        .navigationTitle("Menu bar")
     }
 }
 
@@ -624,6 +639,7 @@ struct NotificationsPage: View {
     @AppStorage("notifyDone") private var notifyDone = true
     @AppStorage("notifyWaiting") private var notifyWaiting = true
     @AppStorage("muteWhenFocused") private var mute = true
+    @AppStorage("notifyStyle") private var style = "notch"
     @State private var notificationsBlocked = false
 
     var body: some View {
@@ -632,6 +648,15 @@ struct NotificationsPage: View {
                 Toggle("Notify when a prompt finishes", isOn: $notifyDone)
                 Toggle("Notify when a session needs you", isOn: $notifyWaiting)
                 Toggle("Mute when its terminal is focused", isOn: $mute)
+                Picker("Show as", selection: $style) {
+                    Text("Notch banner").tag("notch")
+                    Text("macOS notification").tag("system")
+                    Text("Both").tag("both")
+                }
+                Button("Preview banner") {
+                    IslandState.shared.show(IslandBanner(icon: "sparkle", tint: .orange, title: "my-project is ready", subtitle: "Claude Code · Personal"))
+                }
+                .disabled(style == "system")
             } header: { Text("Claude Code sessions") } footer: {
                 if notificationsBlocked {
                     Text("macOS notifications are off for MenubarAI, so plain alerts are used. Turn them on in System Settings › Notifications.")

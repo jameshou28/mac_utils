@@ -41,10 +41,32 @@ func islandOpenWidth(_ modules: [IslandModule], closedWidth: CGFloat, screenWidt
 /// Closed width with a live activity: room for a (h−12)² item on each side of the notch.
 func islandLiveWidth(closedWidth: CGFloat, height: CGFloat) -> CGFloat { closedWidth + 2 * (height - 12) + 20 }
 
+/// A notification dropped out of the notch (NotchNotification-style): icon left of the notch, a dot right of it,
+/// the message underneath. Click runs `action` (e.g. focus the Claude session's terminal).
+struct IslandBanner: Equatable {
+    let id = UUID()
+    var icon: String, tint: Color, title: String, subtitle: String? = nil
+    var action: (() -> Void)? = nil
+    static func == (a: IslandBanner, b: IslandBanner) -> Bool { a.id == b.id }
+}
+
+/// Banner size: room for an icon square on each side of the notch, at least 380 wide; one line of text under it.
+func islandBannerSize(closed: CGSize, subtitle: Bool) -> CGSize {
+    CGSize(width: max(380, closed.width + 2 * (closed.height + 24)), height: closed.height + (subtitle ? 50 : 34))
+}
+
+/// Where a Claude notification goes: `notifyStyle` notch | system | both. No island → system.
+func notifyTargets(style: String, islandOn: Bool) -> (notch: Bool, system: Bool) {
+    let notch = islandOn && style != "system"
+    return (notch, !notch || style == "both")
+}
+
 /// Shared live-activity state (one for all screens).
 final class IslandState: ObservableObject {
     static let shared = IslandState()
     @Published private(set) var activity: IslandActivity?
+    @Published private(set) var banner: IslandBanner?
+    private var bannerTimer: DispatchWorkItem?
     @Published var shelf: [URL] = (Prefs.d.stringArray(forKey: "island.shelf") ?? []).map { URL(fileURLWithPath: $0) }
         .filter { FileManager.default.fileExists(atPath: $0.path) } {
         didSet { Prefs.d.set(shelf.map(\.path), forKey: "island.shelf") }
@@ -58,6 +80,26 @@ final class IslandState: ObservableObject {
         ClaudeStore.shared.start()
         timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.update() }
         update()
+    }
+
+    /// Shows a banner for `seconds` (longer while the pointer is over it). Replaces the current one.
+    func show(_ b: IslandBanner, seconds: Double = 4.5) {
+        withAnimation(.interactiveSpring(duration: 0.5, extraBounce: 0.25)) { banner = b }
+        scheduleDismiss(b.id, after: seconds)
+    }
+    func dismissBanner() {
+        bannerTimer?.cancel()
+        withAnimation(.spring(response: 0.4, dampingFraction: 1)) { banner = nil }
+    }
+    private func scheduleDismiss(_ id: UUID, after s: Double) {
+        bannerTimer?.cancel()
+        let w = DispatchWorkItem { [weak self] in
+            guard let self, self.banner?.id == id else { return }
+            if Island.shared.hovering { return self.scheduleDismiss(id, after: 1.5) }
+            self.dismissBanner()
+        }
+        bannerTimer = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: w)
     }
 
     func update() {
@@ -90,11 +132,14 @@ final class IslandVM: ObservableObject {
         hasNotch = screen.safeAreaInsets.top > 0
     }
 
-    var radii: (top: CGFloat, bottom: CGFloat) { open ? IslandMetrics.openRadii : IslandMetrics.closedRadii }
+    var radii: (top: CGFloat, bottom: CGFloat) {
+        open ? IslandMetrics.openRadii : state.banner != nil ? (IslandMetrics.closedRadii.top, 20) : IslandMetrics.closedRadii
+    }
 
     /// The drawn shape's size, flares included.
     var size: CGSize {
         if open { return CGSize(width: islandOpenWidth(modules, closedWidth: closed.width, screenWidth: screenFrame.width), height: IslandMetrics.openHeight) }
+        if let b = state.banner { return islandBannerSize(closed: closed, subtitle: b.subtitle != nil) }
         // closed content (boringNotch): an empty closedW − 20 spacer, or the live activity, plus 14 pt padding each side
         let w = state.activity == nil ? closed.width - 20 + 2 * IslandMetrics.closedRadii.bottom
                                       : islandLiveWidth(closedWidth: closed.width, height: closed.height)
@@ -173,6 +218,7 @@ final class Island {
             islands.append((p, vm))
             // the activity changes the closed width: re-check hover against the new shape
             IslandState.shared.$activity.sink { [weak self] _ in DispatchQueue.main.async { self?.track(NSEvent.mouseLocation) } }.store(in: &bag)
+            IslandState.shared.$banner.sink { [weak self] _ in DispatchQueue.main.async { self?.track(NSEvent.mouseLocation) } }.store(in: &bag)
         }
         let events: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged]
         if let g = NSEvent.addGlobalMonitorForEvents(matching: events, handler: { [weak self] _ in self?.track(NSEvent.mouseLocation) }) { monitors.append(g) }
@@ -190,13 +236,15 @@ final class Island {
             withAnimation(.interactiveSpring(response: 0.38, dampingFraction: 0.8)) { vm.hovering = inside }
             let work = DispatchWorkItem { [weak vm] in
                 guard let vm, vm.hovering == inside else { return }
-                if inside && !Island.hoverOpen { return }
+                if inside && (!Island.hoverOpen || IslandState.shared.banner != nil) { return }  // hovering a banner keeps it, doesn't open
                 vm.open = inside  // the view's own .animation(value: open) springs it, like boringNotch
             }
             pending[key] = work
             DispatchQueue.main.asyncAfter(deadline: .now() + (inside ? Island.hoverDelay : 0.1), execute: work)
         }
     }
+
+    var hovering: Bool { islands.contains { $0.vm.hovering } }
 
     /// Click on a closed island (when hover-open is off).
     func open(_ vm: IslandVM) {

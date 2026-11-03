@@ -68,6 +68,13 @@ func setDeviceVolume(_ d: AudioObjectID, _ v: Float, input: Bool = false) {
     for ch: UInt32 in [1, 2] { caSet(d, caAddr(kAudioDevicePropertyVolumeScalar, scope, ch), Float32(v)) }
 }
 
+/// Menu bar speaker for a volume 0–1 (nil = device has no volume control).
+func volumeSymbol(_ v: Float?, muted: Bool) -> String {
+    guard let v else { return "speaker.wave.2.fill" }
+    if muted || v < 0.001 { return "speaker.slash.fill" }
+    return v < 0.34 ? "speaker.wave.1.fill" : v < 0.67 ? "speaker.wave.2.fill" : "speaker.wave.3.fill"
+}
+
 /// Headphones = Bluetooth, or the built-in output switched to its headphone jack.
 func isHeadphones(_ d: AudioDevice) -> Bool {
     if d.transport == kAudioDeviceTransportTypeBluetooth || d.transport == kAudioDeviceTransportTypeBluetoothLE { return true }
@@ -305,13 +312,39 @@ final class Mixer: ObservableObject {
     var activeEngines: Int { engines.count }
     func stopAll() { engines.values.forEach { $0.stop() }; engines.removeAll() }
 
-    // MARK: panel
+    // MARK: panel + Sound menu bar icon
     private var panel: FloatPanel?
-    func togglePanel() {
+    func togglePanel(below anchor: NSRect? = nil) {
         if panel?.isVisible == true { return panel!.hide() }
         let p = panel ?? FloatPanel(size: NSSize(width: 380, height: 460), ScrollView { MixerView(mixer: self, compact: true).padding(14) })
         panel = p
-        p.show()
+        p.show(below: anchor)
+    }
+
+    private var soundTimer: Timer?
+    func registerMenuBar() {
+        MenuBar.shared.register(.sound, remove: { [weak self] in self?.soundTimer?.invalidate(); self?.soundTimer = nil }) { [weak self] it in
+            guard let self else { return }
+            it.button?.target = self
+            it.button?.action = #selector(self.clickSound)
+            // ponytail: poll the default output's volume (1 s) instead of re-adding listeners on every device switch
+            self.soundTimer?.invalidate()
+            let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.updateSoundIcon() }
+            RunLoop.main.add(t, forMode: .common)
+            self.soundTimer = t
+            self.lastSymbol = ""  // fresh item has no image yet
+            self.updateSoundIcon()
+        }
+    }
+    @objc private func clickSound() { togglePanel(below: anchorRect(MenuBar.shared[.sound])) }
+    private var lastSymbol = ""
+    private func updateSoundIcon() {
+        let d = defaultDevice(kAudioHardwarePropertyDefaultOutputDevice)
+        let muted = (caGet(d, caAddr(kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput), UInt32(0)) ?? 0) != 0
+        let sym = volumeSymbol(deviceVolume(d), muted: muted)
+        guard sym != lastSymbol, let btn = MenuBar.shared[.sound]?.button else { return }
+        lastSymbol = sym
+        btn.image = NSImage(systemSymbolName: sym, accessibilityDescription: "Sound")
     }
 }
 
@@ -429,6 +462,7 @@ struct MixerPage: View {
                 Text("Per-app volume and output use macOS audio taps. The first change asks for System Audio Recording permission. Apps at 100% on the default device are left untouched.")
             }
             Section("Options") {
+                BarToggle(item: .sound, title: "Show a Sound icon in the menu bar (opens this mixer)")
                 Toggle("Hide inactive apps", isOn: $hideInactive)
                 Toggle(isOn: $headphoneDrop) {
                     Text("Lower volume when headphones disconnect")

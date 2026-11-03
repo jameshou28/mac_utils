@@ -44,6 +44,12 @@ final class FloatPanel: NSPanel, NSWindowDelegate {
         }
         makeKeyAndOrderFront(nil)
     }
+    /// Opens just under a menu bar item (screen rect), else top-centre.
+    func show(below anchor: NSRect?) {
+        guard let anchor else { return show() }
+        setFrameOrigin(NSPoint(x: anchor.midX - frame.width / 2, y: anchor.minY - frame.height - 6))
+        show(atPointer: false)
+    }
     func hide() { orderOut(nil); onHide() }
     func toggle() { isVisible && isKeyWindow ? hide() : show() }
     func windowDidResignKey(_ n: Notification) { if isVisible { hide() } }

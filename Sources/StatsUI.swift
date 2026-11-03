@@ -132,7 +132,6 @@ func statsImage(_ m: Metric, _ s: Snapshot, _ history: [Sample],
 // MARK: - Status items
 
 final class StatsItems: NSObject, NSMenuDelegate {
-    private var items: [Metric: NSStatusItem] = [:]
     private var menus: [NSMenu: Metric] = [:]
     let openSettings: () -> Void
 
@@ -140,37 +139,21 @@ final class StatsItems: NSObject, NSMenuDelegate {
         self.openSettings = openSettings
         super.init()
         Stats.shared.onUpdate = { [weak self] in self?.redraw() }
-        NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
-            self?.sync()
-        }
-        sync()
-    }
-
-    /// Adds/removes items to match the Show toggles, then redraws.
-    func sync() {
-        // new items appear left of existing ones, so add right-to-left to get CPU GPU MEM SSD
-        for m in Metric.allCases.reversed() {
-            if m.shows, items[m] == nil {
-                let it = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-                it.autosaveName = "menubarai.stats.\(m.rawValue)"
-                it.isVisible = true  // a removed item with an autosaveName can come back hidden
-                let menu = NSMenu()
-                menu.delegate = self
+        for m in Metric.allCases {
+            let menu = NSMenu()
+            menu.delegate = self
+            menus[menu] = m
+            MenuBar.shared.register(BarItem(rawValue: m.rawValue)!, length: NSStatusItem.variableLength) { [weak self] it in
                 it.menu = menu
-                menus[menu] = m
-                items[m] = it
-            } else if !m.shows, let it = items[m] {
-                if let menu = it.menu { menus[menu] = nil }
-                NSStatusBar.system.removeStatusItem(it)
-                items[m] = nil
+                self?.redraw()
             }
         }
-        redraw()
     }
 
     func redraw() {
         let st = Stats.shared
-        for (m, it) in items {
+        for m in Metric.allCases {
+            guard let it = MenuBar.shared[BarItem(rawValue: m.rawValue)!] else { continue }
             it.button?.image = statsImage(m, st.snap, st.history)
             it.button?.toolTip = "\(m.title): \(valueText(m, m.choices[0].key, st.snap))"
         }
@@ -407,7 +390,6 @@ struct StatsPage: View {
     @AppStorage("stats.range") private var range = 300.0
     @AppStorage("stats.procCount") private var procCount = 8
     @AppStorage("stats.interval") private var interval = 2.0
-    @AppStorage private var show: Bool
     @AppStorage private var style: String
     @AppStorage private var label: String
     @AppStorage private var choice: String
@@ -417,7 +399,6 @@ struct StatsPage: View {
 
     init(metric: Metric) {
         self.metric = metric
-        _show = AppStorage(wrappedValue: true, metric.key("show"))
         _style = AppStorage(wrappedValue: "value", metric.key("style"))
         _label = AppStorage(wrappedValue: "icon", metric.key("label"))
         _choice = AppStorage(wrappedValue: metric.choices[0].key, metric.key("value"))
@@ -468,7 +449,7 @@ struct StatsPage: View {
                 if metric == .disk { Text("Disk speed per process is only available for your own processes.") }
             }
             Section {
-                Toggle("Show in menu bar", isOn: $show)
+                BarToggle(item: BarItem(rawValue: metric.rawValue)!)
                 Group {
                     LabeledContent("Preview") {
                         HStack(spacing: 0) {
@@ -496,10 +477,9 @@ struct StatsPage: View {
                         }
                     }
                 }
-                .disabled(!show)
                 Button("Reset \(metric.title) menu bar settings") { Metric.prefKeys.forEach { Prefs.d.removeObject(forKey: metric.key($0)) } }
             } header: { Text("Menu bar") } footer: {
-                Text("Highlight colors the value and graph when \(metric == .disk ? "disk use" : "usage") reaches that %. ⌘-drag menu bar items to reorder them.")
+                Text("Highlight colors the value and graph when \(metric == .disk ? "disk use" : "usage") reaches that %. Reorder in Settings › Menu Bar.")
             }
             Section {
                 Picker("Update every", selection: $interval) { ForEach(statsIntervals, id: \.0) { Text($0.1).tag($0.0) } }
