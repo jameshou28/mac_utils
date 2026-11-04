@@ -208,7 +208,8 @@ final class Island {
             p.hasShadow = false
             p.isMovable = false
             p.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 3)
-            p.collectionBehavior = [.fullScreenAuxiliary, .stationary, .canJoinAllSpaces, .ignoresCycle]
+            // transient: Mission Control hides it, so it never covers the desktop names along the top
+            p.collectionBehavior = [.fullScreenAuxiliary, .transient, .canJoinAllSpaces, .ignoresCycle]
             p.appearance = NSAppearance(named: .darkAqua)
             p.ignoresMouseEvents = true
             p.acceptsMouseMovedEvents = true
