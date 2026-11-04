@@ -32,7 +32,7 @@ func ipv4(_ ifname: String) -> String? {
 
 /// Default IPv4 router from the system configuration store.
 func defaultRouter() -> String? {
-    guard let store = SCDynamicStoreCreate(nil, "MenubarAI" as CFString, nil, nil) else { return nil }
+    guard let store = SCDynamicStoreCreate(nil, "MacUtils" as CFString, nil, nil) else { return nil }
     return (SCDynamicStoreCopyValue(store, "State:/Network/Global/IPv4" as CFString) as? [String: Any])?["Router"] as? String
 }
 
@@ -521,7 +521,7 @@ struct WifiPage: View {
                 }
                 .disabled(!hotspotAuto)
             } header: { Text("Automatic hotspot") } footer: {
-                Text("While a Claude Code session is working or waiting, losing Wi-Fi for 5 s makes MenubarAI join this network (tries 4 times). Your iPhone's hotspot has to be in range; joining once by hand first saves its password.")
+                Text("While a Claude Code session is working or waiting, losing Wi-Fi for 5 s makes Mac Utils join this network (tries 4 times). Your iPhone's hotspot has to be in range; joining once by hand first saves its password.")
             }
         }
         .formStyle(.grouped)

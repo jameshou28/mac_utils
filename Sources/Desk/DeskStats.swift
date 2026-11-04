@@ -75,7 +75,7 @@ final class DeskStats: ObservableObject {
             last = now
         }
         if let m = memory() { mem = m }
-        if let d = MenubarAI.disk() { disk = d }
-        battery = MenubarAI.battery()
+        if let d = MacUtils.disk() { disk = d }
+        battery = MacUtils.battery()
     }
 }

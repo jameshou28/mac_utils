@@ -1,4 +1,4 @@
-# MenubarAI
+# Mac Utils
 
 Menu bar app that shows your Claude and Codex usage limits and pings you when a Claude Code session is done or needs you.
 
@@ -18,7 +18,7 @@ Click it for usage per account (Claude, Codex) and a list of live sessions. Clic
 
 A separate ☕ icon in the menu bar (same app), like Amphetamine/Vorssaint. **Left-click** opens a menu: an on/off switch, timed chips (15m–8h, ∞, Until + a ± time stepper; click an active chip to stop). **Right-click** starts your default duration, or stops it if on. Settings › Keep Awake has the default duration, active icon + color, allow display sleep, start when the app opens, move the pointer slightly while idle (needs Accessibility), and keep going with the lid closed.
 
-- Uses an IOKit power assertion (`pmset -g assertions` shows "MenubarAI Keep Awake").
+- Uses an IOKit power assertion (`pmset -g assertions` shows "Mac Utils Keep Awake").
 - Lid closed = `pmset -a disablesleep 1` while active. The first time you turn it on, one admin prompt installs `/etc/sudoers.d/menubarai-pmset`, which allows only `pmset -a disablesleep 0|1`. It is undone on stop, on quit, and on the next launch after a crash.
 
 ## System Stats (CPU, GPU, Memory, Disk)
@@ -38,11 +38,11 @@ A floating markdown notepad, opened from any app with a global shortcut (default
 - Tabs: **+** new, double-click a name to rename the file, × closes the tab (the file stays), **⋯** reopens any note or opens it in Obsidian/Finder.
 - Bottom bar: **Aa** text size + monospaced, **eye** shows the raw markdown, copy all, move to Trash.
 - **Pin**: pinned, it stays open when you click away; unpinned, clicking elsewhere or Esc hides it. Resizable with a minimum size and no maximum; it remembers its size and spot.
-- It takes the keyboard without pulling MenubarAI to the front (non-activating panel), so the app you were in stays active.
+- It takes the keyboard without pulling Mac Utils to the front (non-activating panel), so the app you were in stays active.
 
 ## Desktop widgets
 
-The Desklets widgets (formerly the separate Widgets app, github.com/jameshou28/widgets) now run inside MenubarAI: Clock, Calendar, System Stats, Weather, Bluetooth, Notes, Now Playing, Timer and Claude, as Liquid Glass widgets on the desktop of every monitor. Code in `Sources/Desk/`.
+The Desklets widgets (formerly the separate Widgets app, github.com/jameshou28/widgets) now run inside Mac Utils: Clock, Calendar, System Stats, Weather, Bluetooth, Notes, Now Playing, Timer and Claude, as Liquid Glass widgets on the desktop of every monitor. Code in `Sources/Desk/`.
 
 - **Arrange:** while the Settings window is open, drag widgets; they snap to a 180 pt grid and push others aside.
 - **Right-click** a widget: size (S/M/L/XL), clock options, accent color, Widget Settings…, Remove.
@@ -73,13 +73,13 @@ Settings › Volume Mixer covers output, system sounds and microphone devices, p
 - Per-app control uses Core Audio process taps. The app's audio is muted at the system and replayed with our gain through a private aggregate device on the chosen output.
 - Apps at 100% on the default device aren't touched.
 - The first change asks for System Audio Recording.
-- `MenubarAI --test-tap` checks the pipeline with an afplay loop.
+- `MacUtils --test-tap` checks the pipeline with an afplay loop.
 
 ## Clipboard history
 
 ⌃⌥⌘V (Settings › Clipboard) keeps text, images and files.
 
-- History is saved in `~/Library/Application Support/MenubarAI/clipboard.json`.
+- History is saved in `~/Library/Application Support/Mac Utils/clipboard.json`.
 - The panel searches and previews items. ↩ pastes into the app you were in (needs Accessibility), ⌘1–9 picks quickly, and ⌘P pins.
 - Concealed copies from password managers are skipped.
 
@@ -99,11 +99,11 @@ A window with a sidebar:
 
 ## How it knows
 
-- **Session state**: Claude Code writes `~/.claude/sessions/<pid>.json` with `status: busy | idle | waiting`. MenubarAI polls it every 1.5s.
+- **Session state**: Claude Code writes `~/.claude/sessions/<pid>.json` with `status: busy | idle | waiting`. Mac Utils polls it every 1.5s.
   - busy → idle = **"✳ <session> is ready"** notification
   - any → waiting = **"● <session> needs you"** notification
   - Those are the only notifications; usage is shown, never alerted.
-- **Sign-in**: the app runs each tool's own login (`claude auth login --claudeai`, `codex login --device-auth`) hidden in the background and shows the link in Settings. For Claude, you approve in the browser and paste the code back if the page shows one. For Codex, you enter the one-time code shown. Credentials stay in each CLI's own store. MenubarAI never reads the keychain, never calls private web APIs, and never edits Claude Code's settings.
+- **Sign-in**: the app runs each tool's own login (`claude auth login --claudeai`, `codex login --device-auth`) hidden in the background and shows the link in Settings. For Claude, you approve in the browser and paste the code back if the page shows one. For Codex, you enter the one-time code shown. Credentials stay in each CLI's own store. Mac Utils never reads the keychain, never calls private web APIs, and never edits Claude Code's settings.
   - Starting a Codex sign-in signs out the current Codex login right away (that's how `codex login` works), so the app asks before re-signing in.
 - **Claude usage**: `claude -p /usage`, a local Claude Code command that makes no model call, run every 3 minutes with `--no-session-persistence --setting-sources "" --strict-mcp-config`, so it saves no transcript and runs no hooks or MCP servers.
 - **Codex usage**: the official Codex app server (`codex app-server`, `account/read` then `account/rateLimits/read`).
@@ -112,10 +112,10 @@ A window with a sidebar:
 ## Build
 
 ```
-./build.sh                 # selftest + build MenubarAI.app
+./build.sh                 # selftest + build Mac Utils.app
 ./build.sh install         # also copy to ~/Applications and launch
-MenubarAI.app/Contents/MacOS/MenubarAI --snapshot <dir>   # render Settings + both layouts to PNGs
-MenubarAI.app/Contents/MacOS/MenubarAI --test-login claude # run the sign-in with the browser blocked, then cancel
+"Mac Utils.app/Contents/MacOS/MacUtils" --snapshot <dir>   # render Settings + both layouts to PNGs
+"Mac Utils.app/Contents/MacOS/MacUtils" --test-login claude # run the sign-in with the browser blocked, then cancel
 ```
 
 The app icon (used on notifications) is `AppIcon.icns`, drawn by `icon.swift`. Delete the `.icns` and rebuild to regenerate it.

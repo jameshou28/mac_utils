@@ -1,15 +1,15 @@
 #!/bin/bash
-# Builds MenubarAI.app (ad-hoc signed). ./build.sh install → also copies to ~/Applications and launches it.
+# Builds "Mac Utils.app" (signed). ./build.sh install → also copies to ~/Applications and launches it.
 set -euo pipefail
 cd "$(dirname "$0")"
 # Build outside the project: iCloud's file provider can block reads under ~/Desktop (.build/manifest.pif hung swift-build).
 B="$HOME/Library/Caches/menubarai-build"
-swift run --scratch-path "$B" -c debug MenubarAI --selftest
+swift run --scratch-path "$B" -c debug MacUtils --selftest
 swift build --scratch-path "$B" -c release
-APP=MenubarAI.app
-rm -rf "$APP"
+APP="Mac Utils.app"
+rm -rf "Mac Utils.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$B/release/MenubarAI" "$APP/Contents/MacOS/"
+cp "$B/release/MacUtils" "$APP/Contents/MacOS/"
 [ -f AppIcon.icns ] || swift icon.swift
 cp AppIcon.icns "$APP/Contents/Resources/"
 # Now Playing helper for the widget (vendor/mediaremote-adapter, BSD-3-Clause); built once, then bundled
@@ -23,20 +23,21 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleName</key><string>MenubarAI</string>
-  <key>CFBundleIdentifier</key><string>com.jameshou.menubarai</string>
-  <key>CFBundleExecutable</key><string>MenubarAI</string>
+  <key>CFBundleName</key><string>Mac Utils</string>
+  <key>CFBundleDisplayName</key><string>Mac Utils</string>
+  <key>CFBundleIdentifier</key><string>com.jameshou.macutils</string>
+  <key>CFBundleExecutable</key><string>MacUtils</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>1.0</string>
   <key>CFBundleVersion</key><string>1</string>
   <key>LSMinimumSystemVersion</key><string>26.0</string>
-  <key>NSCalendarsFullAccessUsageDescription</key><string>MenubarAI shows your upcoming events in the Calendar widget.</string>
-  <key>NSAudioCaptureUsageDescription</key><string>MenubarAI taps an app's audio to change its volume or send it to another output in the volume mixer.</string>
-  <key>NSAppleEventsUsageDescription</key><string>MenubarAI shows what's playing in Spotify or Music and controls playback.</string>
-  <key>NSLocationUsageDescription</key><string>MenubarAI shows the weather where you are.</string>
-  <key>NSLocationWhenInUseUsageDescription</key><string>MenubarAI shows the weather where you are.</string>
-  <key>NSBluetoothAlwaysUsageDescription</key><string>MenubarAI connects and disconnects your Bluetooth devices from the menu bar.</string>
+  <key>NSCalendarsFullAccessUsageDescription</key><string>Mac Utils shows your upcoming events in the Calendar widget.</string>
+  <key>NSAudioCaptureUsageDescription</key><string>Mac Utils taps an app's audio to change its volume or send it to another output in the volume mixer.</string>
+  <key>NSAppleEventsUsageDescription</key><string>Mac Utils shows what's playing in Spotify or Music and controls playback.</string>
+  <key>NSLocationUsageDescription</key><string>Mac Utils shows the weather where you are.</string>
+  <key>NSLocationWhenInUseUsageDescription</key><string>Mac Utils shows the weather where you are.</string>
+  <key>NSBluetoothAlwaysUsageDescription</key><string>Mac Utils connects and disconnects your Bluetooth devices from the menu bar.</string>
   <key>LSUIElement</key><true/>
 </dict></plist>
 PLIST
@@ -48,11 +49,12 @@ codesign --force --sign "${SIGN_ID:--}" "$APP/Contents/Frameworks/MediaRemoteAda
 for i in 1 2 3 4 5; do codesign --force --sign "${SIGN_ID:--}" "$APP" && break; [ $i = 5 ] && exit 1; sleep 1; xattr -cr "$APP"; done
 echo "built $PWD/$APP"
 if [ "${1:-}" = install ]; then
-  pkill -x MenubarAI || true
+  pkill -x MacUtils || true
+  pkill -x MenubarAI || true  # the app's old name; quit it so the two don't both run
   mkdir -p ~/Applications
-  rm -rf ~/Applications/$APP && cp -R "$APP" ~/Applications/
+  rm -rf ~/Applications/"Mac Utils.app" && cp -R "Mac Utils.app" ~/Applications/
   # re-register so Finder/Notification Center pick up icon changes
-  /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f ~/Applications/$APP
-  open ~/Applications/$APP
-  echo "installed + launched ~/Applications/$APP"
+  /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f ~/Applications/"Mac Utils.app"
+  open ~/Applications/"Mac Utils.app"
+  echo "installed + launched ~/Applications/Mac Utils.app"
 fi

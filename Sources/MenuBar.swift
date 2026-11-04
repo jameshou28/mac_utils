@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-// Every MenubarAI menu bar item, in one user-ordered list (`menubar.items`, comma-separated, left → right).
+// Every Mac Utils menu bar item, in one user-ordered list (`menubar.items`, comma-separated, left → right).
 // MenuBar owns the NSStatusItems; each feature registers how to set its item up and looks it up to redraw.
 // Settings › Menu Bar reorders/adds/removes; a ⌘-drag in the real menu bar is written back to the list.
 
@@ -253,7 +253,7 @@ struct MenuBarItemsPage: View {
                 Section("Add") { ForEach(hidden) { b in row(b, shown: false, canRemove: false) } }
             }
             Section {
-                Text("Turn off Apple's Battery and Sound items so only MenubarAI's show (Wi-Fi, Bluetooth and Focus stay Apple's): System Settings › Control Center › “Don't Show in Menu Bar”.")
+                Text("Turn off Apple's Battery and Sound items so only Mac Utils' show (Wi-Fi, Bluetooth and Focus stay Apple's): System Settings › Control Center › “Don't Show in Menu Bar”.")
                     .font(.callout).foregroundStyle(.secondary)
                 Button("Open Control Center Settings…") {
                     NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.ControlCenter-Settings.extension")!)

@@ -5,20 +5,20 @@
             "request": "launch",
             "args": [],
             "cwd": "${workspaceFolder:menuBar_ai}",
-            "name": "Debug MenubarAI",
-            "target": "MenubarAI",
+            "name": "Debug MacUtils",
+            "target": "MacUtils",
             "configuration": "debug",
-            "preLaunchTask": "swift: Build Debug MenubarAI"
+            "preLaunchTask": "swift: Build Debug MacUtils"
         },
         {
             "type": "swift",
             "request": "launch",
             "args": [],
             "cwd": "${workspaceFolder:menuBar_ai}",
-            "name": "Release MenubarAI",
-            "target": "MenubarAI",
+            "name": "Release MacUtils",
+            "target": "MacUtils",
             "configuration": "release",
-            "preLaunchTask": "swift: Build Release MenubarAI"
+            "preLaunchTask": "swift: Build Release MacUtils"
         }
     ]
 }

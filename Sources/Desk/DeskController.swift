@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 // Desktop widgets: one borderless glass window per widget per screen, on a 180 pt grid.
-// They can be dragged while MenubarAI's Settings window is open (that's "Edit Widgets").
+// They can be dragged while Mac Utils' Settings window is open (that's "Edit Widgets").
 
 let defaults = UserDefaults.standard
 /// Just above the desktop icons (where Apple's desktop widgets sit, so right-click reaches them), below every app window.
@@ -94,7 +94,7 @@ final class Desk: NSObject, NSMenuDelegate {
     var windows: [String: NSWindow] = [:]
     var shown: Set<Kind>?  // visible widgets as of the last layout, to catch ones just turned back on
     var editing = false
-    /// Opens MenubarAI's Settings on a page (set by App).
+    /// Opens Mac Utils' Settings on a page (set by App).
     var openSettings: (SettingsPage) -> Void = { _ in }
     var closeSettings: () -> Void = {}
 
