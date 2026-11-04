@@ -30,7 +30,7 @@ final class FloatPanel: NSPanel, NSWindowDelegate {
         blur.blendingMode = .behindWindow
         blur.state = .active
         let sizer = Sizer()
-        let host = NSHostingView(rootView: view.onGeometryChange(for: CGSize.self) { $0.size } action: { s in sizer.resize(s) })
+        let host = NSHostingView(rootView: view.tint(accent).onGeometryChange(for: CGSize.self) { $0.size } action: { s in sizer.resize(s) })
         host.safeAreaRegions = []  // the hidden title bar would otherwise leave an empty strip on top
         host.translatesAutoresizingMaskIntoConstraints = false
         self.fit = fit

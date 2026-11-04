@@ -315,7 +315,7 @@ final class MDTextView: NSTextView {
 }
 
 /// How the editor draws: font size, monospace, raw source (all symbols shown).
-struct MDStyle: Equatable { var size: CGFloat = 14, mono = false, raw = false, accent: NSColor = .controlAccentColor }
+struct MDStyle: Equatable { var size: CGFloat = 14, mono = false, raw = false, accent: NSColor = accentNS }
 
 /// NSTextView wrapped for SwiftUI: live markdown styling, transparent, scroller only while there's more to scroll.
 struct MarkdownEditor: NSViewRepresentable {
@@ -550,7 +550,7 @@ struct NotepadView: View {
                 Spacer()
                 Button { pinned.toggle() } label: {
                     Image(systemName: pinned ? "pin.fill" : "pin").rotationEffect(.degrees(pinned ? 0 : 45))
-                        .foregroundStyle(pinned ? Color.accentColor : .secondary)
+                        .foregroundStyle(pinned ? accent : .secondary)
                 }
                 .help(pinned ? "Pinned: stays open when you click away" : "Pin: keep it open when you click away")
                 Button { Notepad.shared.hide() } label: {
@@ -654,7 +654,7 @@ struct NotepadView: View {
             }
         }
         .padding(.horizontal, 10).padding(.vertical, 5)
-        .background(RoundedRectangle(cornerRadius: 8).fill(on ? Color.accentColor.opacity(0.25) : .clear))
+        .background(RoundedRectangle(cornerRadius: 8).fill(on ? accent.opacity(0.25) : .clear))
         .foregroundStyle(on ? .primary : .secondary)
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { draft = title(name); renaming = name; renameFocused = true }
@@ -672,7 +672,7 @@ struct NotepadView: View {
         Button(action: action) {
             Image(systemName: symbol).font(.system(size: 15)).frame(width: 24, height: 24).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).foregroundStyle(on ? Color.accentColor : .secondary).help(help)
+        .buttonStyle(.plain).foregroundStyle(on ? accent : .secondary).help(help)
     }
 }
 

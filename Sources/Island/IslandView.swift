@@ -29,6 +29,7 @@ struct IslandShape: Shape {
 struct IslandView: View {
     @ObservedObject var vm: IslandVM
     @ObservedObject var state = IslandState.shared
+    @AppStorage("accent") private var accentHex = accentPresets[0].hex  // redraw when the accent changes
 
     /// Same construction and animations as boringNotch's ContentView: the content's own size drives the shape
     /// (no forced width), padded, on black, clipped to the notch shape, one spring on the whole layout keyed on open.
@@ -420,7 +421,7 @@ struct IslandClaude: View {
                 GeometryReader { g in
                     ZStack(alignment: .leading) {
                         Capsule().fill(.white.opacity(0.12))
-                        Capsule().fill(.orange).frame(width: g.size.width * min(1, five.pct / 100))
+                        Capsule().fill(accent).frame(width: g.size.width * min(1, five.pct / 100))
                     }
                 }
                 .frame(height: 4)
@@ -572,7 +573,7 @@ struct IslandBattery: View {
             if b.present {
                 HStack(spacing: 6) {
                     Image(systemName: b.charging ? "battery.100percent.bolt" : b.pct > 60 ? "battery.75percent" : b.pct > 25 ? "battery.50percent" : "battery.25percent")
-                        .font(.system(size: 18)).foregroundStyle(b.pct <= 20 && !b.charging ? .red : .green)
+                        .font(.system(size: 18)).foregroundStyle(b.pct <= 20 && !b.charging ? .red : accent)
                     Text("\(b.pct)%").font(.system(size: 20, weight: .light, design: .rounded)).monospacedDigit()
                 }
                 if !small { Text(b.charging ? "Charging" : "On battery").font(.system(size: 11)).foregroundStyle(.gray) }

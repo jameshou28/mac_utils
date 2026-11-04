@@ -206,7 +206,7 @@ struct ModeChip: View {
             Group { if busy { ProgressView().controlSize(.mini) } else { Text(title) } }
                 .font(.system(size: 12, weight: .semibold))
                 .frame(maxWidth: .infinity, minHeight: 24)
-                .background(Capsule().fill(on ? Color.accentColor : Color.primary.opacity(hover ? 0.18 : 0.1)))
+                .background(Capsule().fill(on ? accent : Color.primary.opacity(hover ? 0.18 : 0.1)))
                 .foregroundStyle(on ? Color.white : Color.primary)
                 .contentShape(Capsule())
         }
@@ -221,8 +221,8 @@ struct BatteryChart: View {
         Chart {
             ForEach(history, id: \.[0]) { s in
                 AreaMark(x: .value("Time", Date(timeIntervalSince1970: s[0])), y: .value("%", s[1]))
-                    .foregroundStyle(.linearGradient(colors: [.green.opacity(0.5), .green.opacity(0.05)], startPoint: .top, endPoint: .bottom))
-                LineMark(x: .value("Time", Date(timeIntervalSince1970: s[0])), y: .value("%", s[1])).foregroundStyle(.green)
+                    .foregroundStyle(.linearGradient(colors: [accent.opacity(0.5), accent.opacity(0.05)], startPoint: .top, endPoint: .bottom))
+                LineMark(x: .value("Time", Date(timeIntervalSince1970: s[0])), y: .value("%", s[1])).foregroundStyle(accent)
             }
         }
         .chartYScale(domain: 0...100)

@@ -19,7 +19,7 @@ enum Awake {
     static let intervals: [(secs: Double, label: String)] = [(30, "30 sec"), (60, "1 min"), (120, "2 min"), (300, "5 min"), (600, "10 min")]
     static var d: UserDefaults { Prefs.d }
     static var icon: String { d.string(forKey: "awake.icon") ?? icons[0] }
-    static var colorHex: String { d.string(forKey: "awake.color") ?? "#30D158" }
+    static var colorHex: String { d.string(forKey: "awake.color") ?? accentNS.hex }  // own color, else the app accent
     static var allowDisplaySleep: Bool { d.bool(forKey: "awake.allowDisplaySleep") }
     static var onLaunch: Bool { d.bool(forKey: "awake.onLaunch") }
     static var jiggle: Bool { d.bool(forKey: "awake.jiggle") }
@@ -259,7 +259,7 @@ var awakeTint: Color { Color(nsColor: NSColor(hex: Awake.colorHex) ?? .controlAc
 
 struct KeepAwakeMenu: View {
     @ObservedObject var awake: KeepAwake
-    @AppStorage("awake.color") private var color = "#30D158"
+    @AppStorage("awake.color") private var color = accentNS.hex
     /// Time for the Until… chip; starts at the next half hour, 1h+ out.
     @State private var until = Date(timeIntervalSinceReferenceDate: ((Date().timeIntervalSinceReferenceDate + 3600) / 1800).rounded(.up) * 1800)
 
@@ -336,7 +336,7 @@ struct KeepAwakeMenu: View {
 struct KeepAwakePage: View {
     @AppStorage("awake.default") private var defaultChip = "1h"
     @AppStorage("awake.icon") private var icon = Awake.icons[0]
-    @AppStorage("awake.color") private var color = "#30D158"
+    @AppStorage("awake.color") private var color = accentNS.hex
     @AppStorage("awake.allowDisplaySleep") private var allowDisplaySleep = false
     @AppStorage("awake.onLaunch") private var onLaunch = false
     @AppStorage("awake.jiggle") private var jiggle = false
