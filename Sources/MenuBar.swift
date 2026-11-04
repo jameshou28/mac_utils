@@ -6,16 +6,14 @@ import SwiftUI
 // Settings › Menu Bar reorders/adds/removes; a ⌘-drag in the real menu bar is written back to the list.
 
 enum BarItem: String, CaseIterable, Identifiable {
-    case claude, keepAwake, cpu, gpu, memory, disk, wifi, bluetooth, battery, sound
+    case claude, keepAwake, cpu, gpu, memory, disk, network, battery, sound
     var id: String { rawValue }
     var title: String {
         switch self {
         case .claude: return "Claude & Codex"
         case .keepAwake: return "Keep Awake"
-        case .cpu, .gpu, .memory, .disk: return metric!.title
-        case .wifi: return "Wi-Fi"
+        case .cpu, .gpu, .memory, .disk, .network: return metric!.title
         case .battery: return "Battery"
-        case .bluetooth: return "Bluetooth"
         case .sound: return "Sound"
         }
     }
@@ -23,10 +21,8 @@ enum BarItem: String, CaseIterable, Identifiable {
         switch self {
         case .claude: return "sparkle"
         case .keepAwake: return "cup.and.saucer"
-        case .cpu, .gpu, .memory, .disk: return metric!.icon
-        case .wifi: return "wifi"
+        case .cpu, .gpu, .memory, .disk, .network: return metric!.icon
         case .battery: return "battery.75percent"
-        case .bluetooth: return "dot.radiowaves.left.and.right"
         case .sound: return "speaker.wave.2.fill"
         }
     }
@@ -35,15 +31,13 @@ enum BarItem: String, CaseIterable, Identifiable {
         switch self {
         case .claude: return .menuBar
         case .keepAwake: return .keepAwake
-        case .cpu, .gpu, .memory, .disk: return metric!.page
-        case .wifi: return .wifi
+        case .cpu, .gpu, .memory, .disk, .network: return metric!.page
         case .battery: return .battery
-        case .bluetooth: return .bluetooth
         case .sound: return .mixer
         }
     }
     /// Which of Apple's own items this replaces (for the "hide Apple's" hint).
-    var replacesApple: Bool { [.wifi, .bluetooth, .battery, .sound].contains(self) }
+    var replacesApple: Bool { [.battery, .sound].contains(self) }
     var autosave: String { "menubarai.bar." + rawValue }
 }
 
@@ -54,8 +48,8 @@ func parseBarItems(_ s: String) -> [BarItem] {
 }
 
 /// First run: what was showing before this list existed (Wi-Fi was opt-in, stats opt-out).
-func migratedBarItems(wifi: Bool, statsShown: [Metric]) -> [BarItem] {
-    (wifi ? [.wifi] : []) + statsShown.compactMap { BarItem(rawValue: $0.rawValue) } + [.keepAwake, .claude]
+func migratedBarItems(statsShown: [Metric]) -> [BarItem] {
+    statsShown.compactMap { BarItem(rawValue: $0.rawValue) } + [.keepAwake, .claude]
 }
 
 /// Preferred positions (points from the right edge) for items listed right → left with these widths:
@@ -75,7 +69,7 @@ final class MenuBar {
     static var order: [BarItem] {
         get {
             if let s = Prefs.d.string(forKey: key) { return parseBarItems(s) }
-            return migratedBarItems(wifi: Prefs.d.bool(forKey: "wifi.menubar"), statsShown: Metric.allCases.filter(\.shows))
+            return migratedBarItems(statsShown: Metric.allCases.filter { $0 != .network && $0.shows })
         }
         set { Prefs.d.set(newValue.map(\.rawValue).joined(separator: ","), forKey: key) }
     }
@@ -259,7 +253,7 @@ struct MenuBarItemsPage: View {
                 Section("Add") { ForEach(hidden) { b in row(b, shown: false, canRemove: false) } }
             }
             Section {
-                Text("Turn off Apple's Wi-Fi, Bluetooth, Battery and Sound items so only MenubarAI's show (keep Apple's Focus): System Settings › Control Center › “Don't Show in Menu Bar”.")
+                Text("Turn off Apple's Battery and Sound items so only MenubarAI's show (Wi-Fi, Bluetooth and Focus stay Apple's): System Settings › Control Center › “Don't Show in Menu Bar”.")
                     .font(.callout).foregroundStyle(.secondary)
                 Button("Open Control Center Settings…") {
                     NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.ControlCenter-Settings.extension")!)

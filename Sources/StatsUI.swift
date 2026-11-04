@@ -25,6 +25,10 @@ func graphSeries(_ m: Metric, _ h: [Sample]) -> [Double] {
     case .cpu: return h.map { ($0.cpuUser + $0.cpuSys) / 100 }
     case .gpu: return h.map { $0.gpu / 100 }
     case .memory: return h.map { $0.mem / 100 }
+    case .network:
+        let v = h.map { $0.netIn + $0.netOut }
+        let peak = max(v.max() ?? 0, 131_072.0)  // ≥128 KB/s so background chatter stays flat
+        return v.map { $0 / peak }
     case .disk:
         let v = h.map { $0.read + $0.write }
         let peak = max(v.max() ?? 0, 1_048_576.0)  // ≥1 MB/s so idle noise stays flat
@@ -209,6 +213,8 @@ func headline(_ m: Metric, _ s: Snapshot) -> (value: String, detail: String) {
     case .disk:
         guard let r = s.root else { return ("–", "No volume") }
         return ("\(Int(s.diskPct.rounded()))%", "\(diskBytes(r.free)) free of \(diskBytes(r.total))")
+    case .network:
+        return ("↓ \(shortBytes(s.netIn))/s", "↑ \(shortBytes(s.netOut))/s" + (s.netIface.isEmpty ? " · offline" : " · \(s.netIface)") + (s.netIP.map { " · \($0)" } ?? ""))
     }
 }
 
@@ -232,6 +238,10 @@ func details(_ m: Metric, _ s: Snapshot) -> [(String, String)] {
     case .disk:
         return [("Read", rate(s.diskRead)), ("Write", rate(s.diskWrite)),
                 ("Read since boot", diskBytes(Int64(s.diskReadTotal))), ("Written since boot", diskBytes(Int64(s.diskWriteTotal)))]
+    case .network:
+        return [("Download", rate(s.netIn)), ("Upload", rate(s.netOut)),
+                ("Total down", diskBytes(Int64(s.netInTotal))), ("Total up", diskBytes(Int64(s.netOutTotal))),
+                ("Interface", s.netIface.isEmpty ? "Offline" : s.netIface), ("IP address", s.netIP ?? "–"), ("Router", s.netRouter ?? "–")]
     }
 }
 
@@ -241,6 +251,7 @@ func procValue(_ m: Metric, _ p: Proc) -> String {
     case .gpu: return String(format: "%.1f%%", p.gpu)
     case .memory: return bytes(p.mem)
     case .disk: return "↓\(shortBytes(p.read))  ↑\(shortBytes(p.write))"
+    case .network: return "↓\(shortBytes(p.netIn))  ↑\(shortBytes(p.netOut))"
     }
 }
 
@@ -282,6 +293,7 @@ struct StatsChart: View {
         case .gpu: return ["GPU"]
         case .memory: return ["Used"]
         case .disk: return ["Read", "Write"]
+        case .network: return ["Download", "Upload"]
         }
     }
 
@@ -297,6 +309,7 @@ struct StatsChart: View {
             case .gpu: return [ChartPoint(t: s.t, v: s.gpu, series: "GPU")]
             case .memory: return [ChartPoint(t: s.t, v: s.mem, series: "Used")]
             case .disk: return [ChartPoint(t: s.t, v: s.read, series: "Read"), ChartPoint(t: s.t, v: s.write, series: "Write")]
+            case .network: return [ChartPoint(t: s.t, v: s.netIn, series: "Download"), ChartPoint(t: s.t, v: s.netOut, series: "Upload")]
             }
         }
     }
@@ -304,7 +317,7 @@ struct StatsChart: View {
     var body: some View {
         let c = metric.swiftColor, now = Date()
         Chart(points) { p in
-            if metric == .disk {
+            if metric.isRate {
                 LineMark(x: .value("Time", p.t), y: .value("Bytes/s", p.v))
                     .foregroundStyle(by: .value("Series", p.series))
                     .interpolationMethod(.monotone)
@@ -314,14 +327,14 @@ struct StatsChart: View {
                     .interpolationMethod(.monotone)
             }
         }
-        .chartForegroundStyleScale(domain: series, range: series.count == 2 ? [c.opacity(metric == .disk ? 1 : 0.5), metric == .disk ? Color.secondary : c] : [c.opacity(0.75)])
+        .chartForegroundStyleScale(domain: series, range: series.count == 2 ? [c.opacity(metric.isRate ? 1 : 0.5), metric.isRate ? Color.secondary : c] : [c.opacity(0.75)])
         .chartXScale(domain: now.addingTimeInterval(-range)...now)
-        .modifier(PercentDomain(on: metric != .disk))
+        .modifier(PercentDomain(on: !metric.isRate))
         .chartYAxis {
             AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { v in
                 AxisGridLine()
                 AxisValueLabel {
-                    if let d = v.as(Double.self) { Text(metric == .disk ? shortBytes(d) + "/s" : "\(Int(d))%") }
+                    if let d = v.as(Double.self) { Text(metric.isRate ? shortBytes(d) + "/s" : "\(Int(d))%") }
                 }
             }
         }
@@ -447,6 +460,7 @@ struct StatsPage: View {
                 }
             } footer: {
                 if metric == .disk { Text("Disk speed per process is only available for your own processes.") }
+                if metric == .network { Text("Counts Wi-Fi, Ethernet and cellular (not VPN tunnels, which would count traffic twice). Per-app speeds come from nettop and start a few seconds after this opens.") }
             }
             Section {
                 BarToggle(item: BarItem(rawValue: metric.rawValue)!)

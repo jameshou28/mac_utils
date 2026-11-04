@@ -130,9 +130,9 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         Mixer.shared.start()  // per-app volume/output, see Mixer.swift
         Island.shared.setUp(openSettings: { [weak self] in self?.openSettings() })  // notch island, see Sources/Island
         QuickPanel.shared.setUp(openSettings: { [weak self] in self?.openSettings() })  // three-finger click ring, see QuickPanel.swift
-        Wifi.shared.registerMenuBar()  // optional menu bar icon, see Wifi.swift
+        if Wifi.hotspotOn { Wifi.shared.start() }  // hotspot fallback watches link changes, see Wifi.swift
         BatteryMonitor.shared.registerMenuBar()  // see Battery.swift
-        Bluetooth.shared.registerMenuBar()  // see Bluetooth.swift
+        if Bluetooth.lowAlert > 0 { Bluetooth.shared.start() }  // low-battery notch alerts, see Bluetooth.swift
         Bluetooth.shared.onLow = { d, pct in
             IslandState.shared.show(IslandBanner(icon: d.icon, tint: .red, title: "\(d.name) battery low", subtitle: "\(pct)% left"))
         }

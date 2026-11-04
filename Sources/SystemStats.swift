@@ -1,17 +1,18 @@
 import AppKit
 import Darwin
 import IOKit
+import SystemConfiguration
 
-// System stats: CPU, GPU, memory, disk. Sampled on a background queue every `stats.interval` seconds.
+// System stats: CPU, GPU, memory, disk, network. Sampled on a background queue every `stats.interval` seconds.
 // Everything here works without root: Mach host stats, sysctl, and IOKit registry properties
 // (IOAccelerator for the GPU, IOBlockStorageDriver for disk I/O). UI is in StatsUI.swift.
 
 enum Metric: String, CaseIterable, Identifiable {
-    case cpu, gpu, memory, disk
+    case cpu, gpu, memory, disk, network
     var id: String { rawValue }
-    var title: String { ["cpu": "CPU", "gpu": "GPU", "memory": "Memory", "disk": "Disk"][rawValue]! }
-    var short: String { ["cpu": "CPU", "gpu": "GPU", "memory": "MEM", "disk": "SSD"][rawValue]! }
-    var icon: String { ["cpu": "cpu", "gpu": "cube.transparent", "memory": "memorychip", "disk": "internaldrive"][rawValue]! }
+    var title: String { ["cpu": "CPU", "gpu": "GPU", "memory": "Memory", "disk": "Disk", "network": "Network"][rawValue]! }
+    var short: String { ["cpu": "CPU", "gpu": "GPU", "memory": "MEM", "disk": "SSD", "network": "NET"][rawValue]! }
+    var icon: String { ["cpu": "cpu", "gpu": "cube.transparent", "memory": "memorychip", "disk": "internaldrive", "network": "network"][rawValue]! }
     /// What the menu bar value shows. First = default.
     var choices: [(key: String, label: String)] {
         switch self {
@@ -19,8 +20,11 @@ enum Metric: String, CaseIterable, Identifiable {
         case .gpu: return [("util", "Utilization %"), ("memory", "Memory in use")]
         case .memory: return [("pct", "Used %"), ("used", "Used"), ("free", "Free"), ("swap", "Swap used")]
         case .disk: return [("pct", "Used %"), ("free", "Free space"), ("io", "Read / write speed")]
+        case .network: return [("io", "Download / upload"), ("down", "Download"), ("up", "Upload")]
         }
     }
+    /// Shown as bytes/s rather than a percentage (charts, graphs, top processes).
+    var isRate: Bool { self == .disk || self == .network }
 
     // prefs: stats.<metric>.<key>
     func key(_ k: String) -> String { "stats.\(rawValue).\(k)" }
@@ -52,6 +56,9 @@ struct Snapshot {
     var volumes: [Volume] = []
     var diskRead = 0.0, diskWrite = 0.0  // bytes/s
     var diskReadTotal: UInt64 = 0, diskWriteTotal: UInt64 = 0
+    var netIn = 0.0, netOut = 0.0  // bytes/s, all physical interfaces
+    var netInTotal: UInt64 = 0, netOutTotal: UInt64 = 0
+    var netIface = "", netIP: String?, netRouter: String?
 
     var cpu: Double { cpuUser + cpuSys }
     var memUsed: UInt64 { memApp + memWired + memCompressed }
@@ -67,15 +74,16 @@ struct Snapshot {
         case .gpu: return gpuUtil
         case .memory: return memPct
         case .disk: return diskPct
+        case .network: return 0  // ponytail: no natural 100%; bars/highlight stay empty for network
         }
     }
 }
 
-struct Sample { let t: Date, cpuUser: Double, cpuSys: Double, gpu: Double, mem: Double, read: Double, write: Double }
+struct Sample { let t: Date, cpuUser: Double, cpuSys: Double, gpu: Double, mem: Double, read: Double, write: Double, netIn: Double, netOut: Double }
 
 struct Proc: Identifiable {
     let pid: pid_t, name: String
-    var cpu = 0.0, mem: UInt64 = 0, gpu = 0.0, read = 0.0, write = 0.0
+    var cpu = 0.0, mem: UInt64 = 0, gpu = 0.0, read = 0.0, write = 0.0, netIn = 0.0, netOut = 0.0
     var id: pid_t { pid }
     func sortKey(_ m: Metric) -> Double {
         switch m {
@@ -83,6 +91,7 @@ struct Proc: Identifiable {
         case .gpu: return gpu
         case .memory: return Double(mem)
         case .disk: return read + write
+        case .network: return netIn + netOut
         }
     }
 }
@@ -115,6 +124,9 @@ func valueText(_ m: Metric, _ choice: String, _ s: Snapshot) -> String {
     case (.memory, "swap"): return shortBytes(Double(s.swapUsed))
     case (.disk, "free"): return shortBytes(Double(s.root?.free ?? 0))
     case (.disk, "io"): return "R \(shortBytes(s.diskRead))\nW \(shortBytes(s.diskWrite))"
+    case (.network, "down"): return "↓\(shortBytes(s.netIn))"
+    case (.network, "up"): return "↑\(shortBytes(s.netOut))"
+    case (.network, _): return "↓ \(shortBytes(s.netIn))\n↑ \(shortBytes(s.netOut))"
     default: return "\(Int(s.percent(m).rounded()))%"
     }
 }
@@ -189,11 +201,124 @@ func volumes() -> [Volume] {
     }
 }
 
+/// Physical interfaces only: Wi-Fi/Ethernet (en*) and cellular (pdp_ip*). VPN tunnels (utun*) would count traffic twice.
+func countsAsNetwork(_ ifname: String) -> Bool { ifname.hasPrefix("en") || ifname.hasPrefix("pdp_ip") }
+
+/// Bytes received/sent since boot on physical interfaces (64-bit counters from NET_RT_IFLIST2, no root).
+func interfaceBytes() -> (rx: UInt64, tx: UInt64) {
+    var mib: [Int32] = [CTL_NET, PF_ROUTE, 0, 0, NET_RT_IFLIST2, 0]
+    var len = 0
+    guard sysctl(&mib, 6, nil, &len, nil, 0) == 0, len > 0 else { return (0, 0) }
+    var buf = [UInt8](repeating: 0, count: len)
+    guard sysctl(&mib, 6, &buf, &len, nil, 0) == 0 else { return (0, 0) }
+    var rx: UInt64 = 0, tx: UInt64 = 0, i = 0
+    buf.withUnsafeBytes { p in
+        while i + MemoryLayout<if_msghdr>.size <= len {
+            let h = p.loadUnaligned(fromByteOffset: i, as: if_msghdr.self)
+            if Int32(h.ifm_type) == RTM_IFINFO2 {
+                let m = p.loadUnaligned(fromByteOffset: i, as: if_msghdr2.self)
+                var name = [CChar](repeating: 0, count: Int(IF_NAMESIZE))
+                if if_indextoname(UInt32(m.ifm_index), &name) != nil, countsAsNetwork(String(cString: name)) {
+                    rx += m.ifm_data.ifi_ibytes
+                    tx += m.ifm_data.ifi_obytes
+                }
+            }
+            guard h.ifm_msglen > 0 else { break }
+            i += Int(h.ifm_msglen)
+        }
+    }
+    return (rx, tx)
+}
+
+/// Primary interface + router from the system configuration store.
+func primaryNetwork() -> (iface: String, router: String?) {
+    guard let st = SCDynamicStoreCreate(nil, "MenubarAI" as CFString, nil, nil),
+          let d = SCDynamicStoreCopyValue(st, "State:/Network/Global/IPv4" as CFString) as? [String: Any] else { return ("", nil) }
+    return (d["PrimaryInterface"] as? String ?? "", d["Router"] as? String)
+}
+
+/// One `nettop -x` CSV row ("time,name.pid,bytes_in,bytes_out,") → pid and cumulative bytes.
+func parseNettopRow(_ line: Substring) -> (pid: pid_t, rx: UInt64, tx: UInt64)? {
+    let f = line.split(separator: ",", omittingEmptySubsequences: false)
+    guard f.count >= 4, let dot = f[1].lastIndex(of: "."), let pid = pid_t(f[1][f[1].index(after: dot)...]),
+          let rx = UInt64(f[2]), let tx = UInt64(f[3]) else { return nil }
+    return (pid, rx, tx)
+}
+
+/// Per-process network speed. The only public source is `nettop`, which takes ~5 s to start, so it runs
+/// streaming (a block every 2 s) only while a Network view is open, and rates come from block-to-block deltas.
+final class NetTop {
+    private let lock = NSLock()
+    private var proc: Process?
+    private var rates: [pid_t: (Double, Double)] = [:]
+    private var prev: [pid_t: (UInt64, UInt64)] = [:], prevT: Date?
+    private var block: [pid_t: (UInt64, UInt64)] = [:], partial = ""
+
+    func setRunning(_ on: Bool) {
+        lock.lock(); defer { lock.unlock() }
+        if on, proc == nil {
+            let p = Process(), pipe = Pipe()
+            // under a pseudo-terminal (`script`) nettop flushes every line; into a plain pipe it buffers for many seconds
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/script")
+            p.arguments = ["-q", "/dev/null", "/usr/bin/nettop", "-P", "-x", "-J", "bytes_in,bytes_out", "-s", "2", "-L", "0"]
+            p.standardInput = FileHandle.nullDevice
+            p.standardOutput = pipe
+            p.standardError = FileHandle.nullDevice
+            pipe.fileHandleForReading.readabilityHandler = { [weak self] h in self?.feed(h.availableData) }
+            guard (try? p.run()) != nil else { return }
+            proc = p
+        } else if !on, let p = proc {
+            p.standardOutput.flatMap { ($0 as? Pipe)?.fileHandleForReading.readabilityHandler = nil }
+            p.terminate()
+            proc = nil
+            rates = [:]; prev = [:]; prevT = nil; block = [:]; partial = ""
+        }
+    }
+
+    private func feed(_ d: Data) {
+        guard !d.isEmpty else { return }
+        lock.lock(); defer { lock.unlock() }
+        let text = partial + String(decoding: d, as: UTF8.self).replacingOccurrences(of: "\r", with: "")
+        var lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+        partial = String(lines.removeLast())
+        for l in lines {
+            if l.hasPrefix("time,") { endBlock() } else if let r = parseNettopRow(l) {
+                let o = block[r.pid] ?? (0, 0)
+                block[r.pid] = (o.0 + r.rx, o.1 + r.tx)  // one pid can appear once per name; sum to be safe
+            }
+        }
+    }
+
+    private func endBlock() {
+        let now = Date()
+        if !block.isEmpty {
+            if let prevT, now > prevT { rates = netRates(prev: prev, cur: block, dt: now.timeIntervalSince(prevT)) }
+            prev = block
+            prevT = now
+        }
+        block = [:]
+    }
+
+    func rate(_ pid: pid_t) -> (Double, Double)? { lock.lock(); defer { lock.unlock() }; return rates[pid] }
+}
+
+/// Bytes/s per pid between two cumulative snapshots (pids that are new or whose counters went backwards are skipped).
+func netRates(prev: [pid_t: (UInt64, UInt64)], cur: [pid_t: (UInt64, UInt64)], dt: Double) -> [pid_t: (Double, Double)] {
+    var out: [pid_t: (Double, Double)] = [:]
+    for (pid, c) in cur {
+        guard let p = prev[pid], c.0 >= p.0, c.1 >= p.1 else { continue }
+        out[pid] = (Double(c.0 - p.0) / dt, Double(c.1 - p.1) / dt)
+    }
+    return out
+}
+
 // MARK: - Sampler (confined to Stats.q)
 
 final class Sampler {
     private var ticks: [[UInt32]] = []
     private var disk: (r: UInt64, w: UInt64, t: Date)?
+    private var net: (rx: UInt64, tx: UInt64, t: Date)?
+    let netTop = NetTop()
     private var gpuPrev: (times: [pid_t: UInt64], t: Date)?
     private var ioPrev: (bytes: [pid_t: (UInt64, UInt64)], t: Date)?
     private var lastVolumes = Date.distantPast, vols: [Volume] = []
@@ -257,7 +382,23 @@ final class Sampler {
         s.diskReadTotal = r
         s.diskWriteTotal = w
 
-        let sample = Sample(t: now, cpuUser: s.cpuUser, cpuSys: s.cpuSys, gpu: s.gpuUtil, mem: s.memPct, read: s.diskRead, write: s.diskWrite)
+        // Network: interface counters every tick
+        let nb = interfaceBytes()
+        if let net, now > net.t, nb.rx >= net.rx, nb.tx >= net.tx {
+            let dt = now.timeIntervalSince(net.t)
+            s.netIn = Double(nb.rx - net.rx) / dt
+            s.netOut = Double(nb.tx - net.tx) / dt
+        }
+        net = (nb.rx, nb.tx, now)
+        s.netInTotal = nb.rx
+        s.netOutTotal = nb.tx
+        let pn = primaryNetwork()
+        s.netIface = pn.iface
+        s.netRouter = pn.router
+        s.netIP = pn.iface.isEmpty ? nil : ipv4(pn.iface)
+
+        let sample = Sample(t: now, cpuUser: s.cpuUser, cpuSys: s.cpuSys, gpu: s.gpuUtil, mem: s.memPct, read: s.diskRead, write: s.diskWrite,
+                            netIn: s.netIn, netOut: s.netOut)
         return (s, sample, wantProcs ? processes(gpu: gpuNow, now: now) : nil)
     }
 
@@ -291,6 +432,7 @@ final class Sampler {
                     p.write = Double(ri.ri_diskio_byteswritten &- prev.1) / iodt
                 }
             }
+            if let n = netTop.rate(pid) { p.netIn = n.0; p.netOut = n.1 }
             if gdt > 0, let g = gpu[pid], let prev = gpuPrev?.times[pid], g >= prev {
                 p.gpu = min(100, Double(g - prev) / (gdt * 1e9) * 100)
             }
@@ -301,7 +443,8 @@ final class Sampler {
         // ps -c gives a 16-char process name; prefer the app's display name when there is one
         for i in list.indices {
             if let app = NSRunningApplication(processIdentifier: list[i].pid), let n = app.localizedName {
-                list[i] = Proc(pid: list[i].pid, name: n, cpu: list[i].cpu, mem: list[i].mem, gpu: list[i].gpu, read: list[i].read, write: list[i].write)
+                list[i] = Proc(pid: list[i].pid, name: n, cpu: list[i].cpu, mem: list[i].mem, gpu: list[i].gpu, read: list[i].read, write: list[i].write,
+                               netIn: list[i].netIn, netOut: list[i].netOut)
             }
         }
         return list
@@ -344,6 +487,8 @@ final class Stats: ObservableObject {
 
     func watch(_ on: Bool) {
         watchers = max(0, watchers + (on ? 1 : -1))
+        // ponytail: nettop runs whenever any stats view is open, not just Network; it's ~0 CPU
+        sampler.netTop.setRunning(watchers > 0)
         if on && watchers == 1 { tick() }
     }
 

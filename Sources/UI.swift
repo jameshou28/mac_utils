@@ -266,7 +266,7 @@ func hexBinding(_ hex: Binding<String>, fallback: NSColor) -> Binding<Color> {
 
 enum SettingsPage: String, CaseIterable, Identifiable {
     case home = "Home", menuBarItems = "Menu Bar", notifications = "Notifications", dropdown = "Dropdown", menuBar = "Claude Icon", keepAwake = "Keep Awake", notepad = "Notepad", clipboard = "Clipboard", wifi = "Wi-Fi", battery = "Battery", bluetooth = "Bluetooth", mixer = "Volume Mixer", island = "Island", quickPanel = "Quick Panel"
-    case cpu = "CPU", gpu = "GPU", memory = "Memory", disk = "Disk"
+    case cpu = "CPU", gpu = "GPU", memory = "Memory", disk = "Disk", network = "Network"
     case widgets = "Widgets", widgetAppearance = "Appearance"
     var id: String { rawValue }
     /// Sidebar groups; nil title = top, ungrouped.
@@ -282,7 +282,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         ("Wi-Fi", [.wifi]),
         ("Bluetooth", [.bluetooth]),
         ("Battery", [.battery]),
-        ("System Stats", [.cpu, .gpu, .memory, .disk]),
+        ("System Stats", [.cpu, .gpu, .memory, .disk, .network]),
         ("Widgets", [.widgets, .widgetAppearance]),
     ]
     /// System stats pages ("CPU" → .cpu); nil for the others.
@@ -377,6 +377,7 @@ extension SettingsPage {
         case .quickPanel: return "radial ring three finger click trackpad tiles apps"
         case .widgets: return "desktop desklets clock weather"
         case .widgetAppearance: return "accent glass color"
+        case .network: return "stats network internet bandwidth download upload speed ip router nettop"
         default: return "stats system usage graph processes"
         }
     }

@@ -81,9 +81,28 @@ func featureSelftests() {
     assert(SettingsPage.mixer.matches("audio", group: "Volume Mixer") && SettingsPage.island.matches("notch", group: nil))
     assert(!SettingsPage.clipboard.matches("notch", group: "Clipboard") && SettingsPage.cpu.matches("", group: nil))
     // menu bar registry
-    assert(parseBarItems("wifi,claude,bogus,wifi,cpu") == [.wifi, .claude, .cpu], "dedupe + unknown dropped")
-    assert(migratedBarItems(wifi: true, statsShown: [.cpu, .disk]) == [.wifi, .cpu, .disk, .keepAwake, .claude])
-    assert(migratedBarItems(wifi: false, statsShown: []) == [.keepAwake, .claude])
+    assert(parseBarItems("wifi,claude,bogus,claude,cpu,network") == [.claude, .cpu, .network], "dedupe + unknown (old wifi) dropped")
+    assert(migratedBarItems(statsShown: [.cpu, .disk]) == [.cpu, .disk, .keepAwake, .claude])
+    assert(migratedBarItems(statsShown: []) == [.keepAwake, .claude])
+    // network
+    assert(countsAsNetwork("en0") && countsAsNetwork("pdp_ip0") && !countsAsNetwork("utun3") && !countsAsNetwork("lo0") && !countsAsNetwork("awdl0"))
+    assert(parseNettopRow("19:00:38.5,apsd.370,538561,1506693,")! == (370, 538561, 1506693))
+    assert(parseNettopRow("19:00:38.5,Google Chrome H.123,10,20,")!.pid == 123 && parseNettopRow("time,,bytes_in,bytes_out,") == nil)
+    let nr = netRates(prev: [1: (100, 50), 2: (500, 0)], cur: [1: (300, 150), 2: (400, 0), 3: (9, 9)], dt: 2)
+    assert(nr.count == 1 && nr[1]! == (100, 50), "new pid and reset counters skipped: \(nr)")
+    if ProcessInfo.processInfo.environment["MENUBARAI_NETTOP"] != nil {  // slow (~7 s): nettop streaming end to end
+        let nt = NetTop()
+        nt.setRunning(true)
+        RunLoop.main.run(until: Date().addingTimeInterval(7))
+        let live = (1...99999).compactMap { nt.rate(pid_t($0)) }
+        nt.setRunning(false)
+        print("nettop: \(live.count) pids with rates, busiest ↓\(shortBytes(live.map(\.0).max() ?? 0))/s")
+        assert(!live.isEmpty, "nettop produced no per-process rates")
+    }
+    let ib = interfaceBytes()
+    assert(ib.rx > 0 && ib.tx > 0, "live interface counters \(ib)")
+    var ns = Snapshot(); ns.netIn = 1_572_864; ns.netOut = 2048
+    assert(valueText(.network, "io", ns) == "↓ 1.5M\n↑ 2K" && valueText(.network, "down", ns) == "↓1.5M" && Metric.network.isRate)
     assert(barPositions(widthsRightToLeft: [30, 60, 24], base: 300) == [300, 330, 390] && barPositionBase([]) == 300 && barPositionBase([320, 310]) == 310)
     assert(BarItem.allCases.allSatisfy { BarItem(rawValue: $0.rawValue) == $0 && !$0.title.isEmpty })
     // battery

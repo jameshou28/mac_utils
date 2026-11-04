@@ -112,7 +112,6 @@ final class Wifi: NSObject, ObservableObject, CLLocationManagerDelegate, CWEvent
             }
         }
         if d != details { details = d }
-        updateIcon()
     }
 
     func scan(then done: (() -> Void)? = nil) {
@@ -243,29 +242,10 @@ final class Wifi: NSObject, ObservableObject, CLLocationManagerDelegate, CWEvent
         DispatchQueue.main.asyncAfter(deadline: .now() + (attempt == 0 ? 5 : 15), execute: w)
     }
 
-    // MARK: menu (Apple's layout) + optional menu bar icon
+    // MARK: menu (Apple's layout), opened from the quick panel tile; the menu bar icon is Apple's own
 
     private lazy var menu = WifiMenu(wifi: self)
-    /// Opens the Wi-Fi menu under the icon, or at the pointer (quick panel tile, or the icon is hidden).
-    func togglePanel() {
-        if let b = item?.button, b.window != nil { return b.performClick(nil) }
-        menu.menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
-    }
-
-    private var item: NSStatusItem? { MenuBar.shared[.wifi] }
-    func registerMenuBar() {
-        MenuBar.shared.register(.wifi) { [weak self] it in
-            guard let self else { return }
-            it.menu = self.menu.menu
-            self.start()
-            self.updateIcon()
-        }
-    }
-    private func updateIcon() {
-        let name = !power ? "wifi.slash" : current == nil ? "wifi.exclamationmark" : "wifi"
-        item?.button?.image = NSImage(systemSymbolName: name, accessibilityDescription: "Wi-Fi")
-        item?.button?.toolTip = current ?? (power ? "Not connected" : "Wi-Fi off")
-    }
+    func togglePanel() { menu.menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil) }
 }
 
 // MARK: - Menu
@@ -529,10 +509,9 @@ struct WifiPage: View {
         Form {
             Section { WifiView(wifi: wifi).frame(minHeight: 320) }
             Section {
-                BarToggle(item: .wifi)
                 TileToggle(title: "Show in the quick panel", tile: QuickTile.builtin(.wifi))
             } header: { Text("Where it shows") } footer: {
-                Text("Both show this same list. The quick panel tile can also be managed in Settings › Quick Panel.")
+                Text("The menu bar uses Apple's Wi-Fi icon. The quick panel tile opens the same network list.")
             }
             Section {
                 Toggle("Switch to my hotspot when Wi-Fi drops during an agent session", isOn: $hotspotAuto)
