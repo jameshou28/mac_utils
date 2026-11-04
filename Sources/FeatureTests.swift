@@ -174,6 +174,13 @@ func featureSelftests() {
         print("nettop: \(live.count) pids with rates, busiest ↓\(shortBytes(live.map(\.0).max() ?? 0))/s")
         assert(!live.isEmpty, "nettop produced no per-process rates")
     }
+    // disabled metrics aren't sampled
+    let sp = Sampler()
+    _ = sp.sample(procs: false, metrics: [])
+    let off = sp.sample(procs: false, metrics: []).0
+    assert(off.cores.isEmpty && off.memApp == 0 && off.volumes.isEmpty && off.gpuName.isEmpty && off.netIface.isEmpty, "nothing measured when all off")
+    let only = sp.sample(procs: false, metrics: [.memory]).0
+    assert(only.memApp > 0 && only.cores.isEmpty && only.volumes.isEmpty, "only memory")
     let ntOut = "time,,bytes_in,bytes_out,\n22:59:28.4,apsd.370,504816,911089,\n22:59:28.4,Google Chrome H.1731,1854933484,10088305,\n" +
         "time,,bytes_in,bytes_out,\n22:59:29.4,apsd.370,504816,911089,\n22:59:29.4,Google Chrome H.1731,1854935272,10088305,\n"
     let ntr = nettopRates(ntOut)
