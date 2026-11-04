@@ -388,6 +388,14 @@ func trackFrom(_ st: [String: Any]) -> (track: Track, at: Date)? {
                   position: st["elapsedTime"] as? Double ?? 0, duration: st["duration"] as? Double ?? 0, artURL: ""), at)
 }
 
+/// macOS only knows one now-playing item per app, so when a second Chrome tab starts and is then paused, the system still
+/// reports that paused tab even though the first one is audibly playing. While the reported track is paused (or gone) and
+/// the app of a track it took over from is still making sound, show that earlier track (newest first) as playing.
+func nowPlayingFallback(reported: Track?, earlier: [Track], audible: Set<String>) -> Int? {
+    if reported?.playing == true { return nil }
+    return earlier.firstIndex { audible.contains($0.app) && ($0.app != reported?.app || $0.title != reported?.title) }
+}
+
 final class NowPlaying: ObservableObject {
     static let shared = NowPlaying()
     @Published var track: Track?
@@ -395,6 +403,11 @@ final class NowPlaying: ObservableObject {
     @Published var fetchedAt = Date()
     private var artKey = ""
     private var lastArtData: String?  // the stream's artwork as last decoded
+    // what the system reports, vs what's shown (see nowPlayingFallback)
+    private var reported: Track?, reportedAt = Date(), reportedArt: NSImage?
+    private var earlier: [(track: Track, at: Date, art: NSImage?)] = []
+    private var fallbackTimer: Timer?
+    var audible: () -> Set<String> = { Set(audioApps().filter(\.active).map(\.bundleID)) }
     private var timer: Timer?
     private var stream: Process?
     private var state: [String: Any] = [:]
@@ -446,16 +459,45 @@ final class NowPlaying: ObservableObject {
             buffer.removeSubrange(buffer.startIndex...nl)
             guard applyNowPlaying(&state, line: Data(line)) else { continue }
             let t = trackFrom(state)
-            if t?.track != track { track = t?.track }
-            fetchedAt = t?.at ?? Date()
+            let prev = (track: reported, at: reportedAt, art: reportedArt)
             // Key on the artwork itself, not the title: a track change often arrives in two diffs (title first, artwork
             // a moment later), and keying on the title kept the previous source's cover when switching tabs/players.
             let b64 = t == nil ? nil : state["artworkData"] as? String
             if b64 != lastArtData {
                 lastArtData = b64
-                art = b64.flatMap { Data(base64Encoded: $0) }.flatMap(NSImage.init(data:))
+                reportedArt = b64.flatMap { Data(base64Encoded: $0) }.flatMap(NSImage.init(data:))
             }
+            func same(_ a: Track?, _ b: Track?) -> Bool { a?.app == b?.app && a?.title == b?.title }
+            if let r = prev.track, r.playing, !same(r, t?.track) {  // a playing track was taken over: remember it
+                earlier.removeAll { same($0.track, r) }
+                earlier.insert((r, prev.at, prev.art), at: 0)
+                earlier = Array(earlier.prefix(5))
+            }
+            earlier.removeAll { same($0.track, t?.track) }  // it's the reported one again
+            reported = t?.track
+            reportedAt = t?.at ?? Date()
+            resolve()
         }
+    }
+
+    /// Shows the reported track, or an earlier one that's still audibly playing (re-checked every 2 s while that's possible).
+    func resolve() {
+        let audible = earlier.isEmpty || reported?.playing == true ? [] : self.audible()
+        if reported?.playing != true { earlier.removeAll { !audible.contains($0.track.app) } }  // went quiet: paused too
+        var shown = (track: reported, at: reportedAt, art: reportedArt)
+        if let i = nowPlayingFallback(reported: reported, earlier: earlier.map(\.track), audible: audible) {
+            let e = earlier[i]
+            // ponytail: its position is extrapolated from when it was taken over; play/pause still go to the app's reported item
+            shown = (Track(app: e.track.app, title: e.track.title, artist: e.track.artist, album: e.track.album, playing: true,
+                           position: e.track.position, duration: e.track.duration, artURL: e.track.artURL), e.at, e.art)
+        }
+        if shown.track != track { track = shown.track }
+        fetchedAt = shown.at
+        if art !== shown.art { art = shown.art }
+        let watch = !earlier.isEmpty && reported?.playing != true
+        if watch, fallbackTimer == nil {
+            fallbackTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.resolve() }
+        } else if !watch { fallbackTimer?.invalidate(); fallbackTimer = nil }
     }
 
     func isRunning(_ bundle: String) -> Bool { !NSRunningApplication.runningApplications(withBundleIdentifier: bundle).isEmpty }
