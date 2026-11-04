@@ -191,7 +191,7 @@ struct OpenIsland: View {
             Spacer()
             Rectangle().fill(.black).frame(width: vm.hasNotch ? vm.closed.width : 0)
             Spacer()
-            headerButton("square.grid.2x2") { Prefs.d.set(SettingsPage.island.rawValue, forKey: "settingsPage"); vm.openSettings() }
+            headerButton("gearshape") { Prefs.d.set(SettingsPage.island.rawValue, forKey: "settingsPage"); vm.openSettings() }
                 .help("Island settings")
         }
     }
