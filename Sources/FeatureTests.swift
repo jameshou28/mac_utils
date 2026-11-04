@@ -147,6 +147,10 @@ func featureSelftests() {
     // settings search
     assert(SettingsPage.mixer.matches("audio", group: "Volume Mixer") && SettingsPage.island.matches("notch", group: nil))
     assert(!SettingsPage.clipboard.matches("notch", group: "Clipboard") && SettingsPage.cpu.matches("", group: nil))
+    // app appearance preference
+    assert(AppearanceMode.stored(nil) == .system && AppearanceMode.stored("") == .system && AppearanceMode.stored("bogus") == .system)
+    assert(AppearanceMode.stored("light") == .light && AppearanceMode.stored("dark") == .dark)
+    assert(AppearanceMode.system.name == nil && AppearanceMode.light.name == .aqua && AppearanceMode.dark.name == .darkAqua)
     // settings window centering
     assert(centeredOrigin(NSSize(width: 900, height: 660), in: NSRect(x: 0, y: 0, width: 1512, height: 944)) == NSPoint(x: 306, y: 142))
     assert(centeredOrigin(NSSize(width: 900, height: 660), in: NSRect(x: -2560, y: 0, width: 2560, height: 1400)) == NSPoint(x: -1730, y: 370), "other screen")

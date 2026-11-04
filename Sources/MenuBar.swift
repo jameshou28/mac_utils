@@ -149,6 +149,7 @@ final class MenuBar {
             it.isVisible = true  // a removed item with an autosaveName can come back hidden
             items[b] = it
             regs[b]!.configure(it)
+            if let menu = it.menu { AppAppearance.apply(to: menu) }
         }
         rebuiltAt = Date()
         // first-run widths are guesses; if macOS shuffled anything, go again with the measured widths (once)
@@ -166,6 +167,11 @@ final class MenuBar {
     }
     /// Menus attached to an item only while it's clicked (Keep Awake) register here.
     var ownMenus: [NSMenu] = []
+
+    func applyAppearance() {
+        items.values.compactMap(\.menu).forEach { AppAppearance.apply(to: $0) }
+        ownMenus.forEach { AppAppearance.apply(to: $0) }
+    }
 
     static func contains(_ b: BarItem) -> Bool { order.contains(b) }
     static func set(_ b: BarItem, _ on: Bool) {
@@ -195,6 +201,7 @@ final class ViewMenu: NSObject, NSMenuDelegate {
         self.page = page
         self.content = content
         super.init()
+        AppAppearance.apply(to: menu)
         menu.delegate = self
     }
 

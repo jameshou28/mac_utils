@@ -110,6 +110,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
     var statsItems: StatsItems?
 
     func applicationDidFinishLaunching(_ n: Notification) {
+        AppAppearance.start()
+        AppAppearance.apply(to: menu)
         menu.delegate = self
         MenuBar.shared.register(.claude, length: NSStatusItem.variableLength) { [weak self] it in
             guard let self else { return }
@@ -291,6 +293,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
             NotificationCenter.default.addObserver(forName: .accountsChanged, object: nil, queue: .main) { [weak self] _ in self?.fetchUsage() }
             let w = NSWindow(contentViewController: NSHostingController(rootView: SettingsView()))
             w.title = "Mac Utils Settings"
+            w.appearance = AppAppearance.current
             w.styleMask = [.titled, .closable, .miniaturizable, .fullSizeContentView]
             w.toolbarStyle = .unified
             w.isReleasedWhenClosed = false
