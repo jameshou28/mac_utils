@@ -639,6 +639,7 @@ struct NotificationsPage: View {
     @AppStorage("muteWhenFocused") private var mute = true
     @AppStorage("notifyStyle") private var style = "notch"
     @AppStorage("notify.bannerSecs") private var bannerSecs = 5.0
+    @AppStorage("notify.bannerCustom") private var bannerCustom = false  // custom seconds, even if they match a preset
     @State private var notificationsBlocked = false
 
     var body: some View {
@@ -652,11 +653,26 @@ struct NotificationsPage: View {
                     Text("macOS notification").tag("system")
                     Text("Both").tag("both")
                 }
-                Picker("Banner stays for", selection: $bannerSecs) {
+                Picker("Banner stays for", selection: Binding(
+                    get: { bannerCustom ? -1 : bannerSecs },
+                    set: { v in bannerCustom = v < 0; if v >= 0 { bannerSecs = v } else if bannerSecs == 0 { bannerSecs = 10 } })) {
                     ForEach([3.0, 5, 8, 15, 30], id: \.self) { Text("\(Int($0)) seconds").tag($0) }
                     Text("Until clicked").tag(0.0)
+                    Divider()
+                    Text("Custom…").tag(-1.0)
                 }
                 .disabled(style == "system")
+                if bannerCustom {
+                    LabeledContent("Custom duration") {
+                        HStack(spacing: 6) {
+                            TextField("", value: Binding(get: { Int(bannerSecs) }, set: { bannerSecs = Double(min(600, max(1, $0))) }), format: .number)
+                                .frame(width: 50).multilineTextAlignment(.trailing)
+                            Stepper("", value: Binding(get: { Int(bannerSecs) }, set: { bannerSecs = Double($0) }), in: 1...600).labelsHidden()
+                            Text("seconds").foregroundStyle(.secondary)
+                        }
+                    }
+                    .disabled(style == "system")
+                }
                 Button("Preview banner") {
                     IslandState.shared.show(IslandBanner(icon: "sparkle", tint: .orange, title: "my-project is ready", subtitle: "Claude Code · Personal"))
                 }
