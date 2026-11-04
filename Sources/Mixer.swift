@@ -80,7 +80,7 @@ struct SoundPanel: View {
             HoverRow(action: settings) { Text("Sound Settings…").font(.system(size: 13)) }
         }
         .padding(6).padding(.top, 6)
-        .frame(width: 380)
+        .frame(width: menuWidth)  // same width as Apple's menus
         .fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -333,7 +333,7 @@ final class Mixer: ObservableObject {
     private var panel: FloatPanel?
     func togglePanel(below anchor: NSRect? = nil) {
         if panel?.isVisible == true { return panel!.hide() }
-        let p = panel ?? FloatPanel(size: NSSize(width: 380, height: 300), fit: true, SoundPanel(mixer: self) { [weak self] in
+        let p = panel ?? FloatPanel(size: NSSize(width: menuWidth, height: 300), fit: true, SoundPanel(mixer: self) { [weak self] in
             self?.panel?.hide()
             openSettingsPage(.mixer)
         })
@@ -434,7 +434,7 @@ struct MixerView: View {
             Picker("", selection: Binding(get: { sel }, set: set)) {
                 ForEach(list) { d in Text(d.name).tag(d.id) }
             }
-            .labelsHidden().modifier(PickerWidth(compact: compact, max: 170))
+            .labelsHidden().modifier(PickerWidth(compact: compact, max: 150))
         }
     }
 
@@ -453,13 +453,13 @@ struct MixerView: View {
                     Menu {
                         Button("Mute") { setGain(a, 0) }
                         Button("Reset to 100%, default device") { setGain(a, 1); mixer.setRoute(a.bundleID, nil) }
+                        if compact { Divider(); routePicker(a, label: "Output") }  // the narrow panel has no room for it inline
                     } label: { Image(systemName: "ellipsis") }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                    Picker("", selection: Binding(get: { Mixer.route(a.bundleID) ?? "" }, set: { mixer.setRoute(a.bundleID, $0.isEmpty ? nil : $0) })) {
-                        Text("Default").tag("")
-                        ForEach(mixer.outputs) { Text($0.name).tag($0.uid) }
-                    }
-                    .labelsHidden().modifier(PickerWidth(compact: compact, max: 120))
+                    if !compact { routePicker(a, label: "").labelsHidden().modifier(PickerWidth(compact: false, max: 0)) }
+                }
+                if compact, let uid = Mixer.route(a.bundleID), let d = mixer.outputs.first(where: { $0.uid == uid }) {
+                    Text("→ \(d.name)").font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
                 }
                 HStack(spacing: 8) {
                     MixSlider(value: Binding(get: { g }, set: { setGain(a, $0) }))
@@ -470,6 +470,13 @@ struct MixerView: View {
                     .buttonStyle(.plain).foregroundStyle(.secondary)
                 }
             }
+        }
+    }
+
+    func routePicker(_ a: AppAudio, label: String) -> some View {
+        Picker(label, selection: Binding(get: { Mixer.route(a.bundleID) ?? "" }, set: { mixer.setRoute(a.bundleID, $0.isEmpty ? nil : $0) })) {
+            Text("Default").tag("")
+            ForEach(mixer.outputs) { Text($0.name).tag($0.uid) }
         }
     }
 
