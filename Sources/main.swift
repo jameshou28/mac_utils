@@ -239,13 +239,23 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
             case "waiting": ("●", "needs you — \(s.waitingFor ?? "input")")
             default: ("✳", "ready")
             }
-            let acct = accounts.count > 1 && s.account != "Personal" ? " [\(s.account)]" : ""
-            // long session names would stretch the whole menu; keep the ends, full path stays in the tooltip
-            let name = s.name.count > 24 ? s.name.prefix(14) + "…" + s.name.suffix(9) : s.name
-            let mi = NSMenuItem(title: "\(glyph)  \(name)\(acct) — \(text)", action: #selector(focus(_:)), keyEquivalent: "")
-            mi.target = self
-            mi.tag = Int(s.pid)
-            mi.toolTip = s.cwd
+            let acct = accounts.count > 1 && s.account != "Personal" ? s.account : nil
+            let pid = s.pid
+            // drawn at the menu's fixed width (long names truncate in the middle) so it's as wide as the other menus
+            let row = HoverRow(action: { [weak self] in self?.menu.cancelTracking(); hostApp(pid)?.activate() }) {
+                HStack(spacing: 8) {
+                    Text(glyph).font(.system(size: 13)).frame(width: 14)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(s.name).font(.system(size: 13)).lineLimit(1).truncationMode(.middle)
+                        Text([acct, text].compactMap { $0 }.joined(separator: " · ")).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
+            }
+            .help(s.cwd)
+            let host = NSHostingView(rootView: row.padding(.horizontal, 6).frame(width: menuWidth).tint(accent))
+            host.frame.size = host.fittingSize
+            let mi = NSMenuItem()
+            mi.view = host
             menu.addItem(mi)
         }
         menu.addItem(.separator())
@@ -286,7 +296,6 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
     }
 
 
-    @objc func focus(_ sender: NSMenuItem) { hostApp(pid_t(sender.tag))?.activate() }
 
     // MARK: Notifications
 
@@ -576,6 +585,8 @@ func selftest() {
     a.lastFetch = Date()
     a.menuNeedsUpdate(m)
     print("title: \(a.menuTitle().string)")
+    print("menu width: \(Int(m.size.width))")
+    assert(m.size.width <= menuWidth + 1, "Claude menu as wide as the others (\(m.size.width))")
     m.items.forEach { print($0.isSeparatorItem ? "  ———" : $0.view != nil ? "  [view \(Int($0.view!.frame.width))x\(Int($0.view!.frame.height))]" : "  " + $0.title) }
     print("usage: \(a.usage.map { "\($0.source): " + $0.limits.map { "\($0.label) \(Int($0.pct))%" }.joined(separator: ", ") })")
     print("selftest ok")
