@@ -175,7 +175,7 @@ final class StatsItems: NSObject, NSMenuDelegate {
         mi.view = host
         menu.addItem(mi)
         menu.addItem(.separator())
-        let s = NSMenuItem(title: "\(m.title) Settings…", action: #selector(settings(_:)), keyEquivalent: ",")
+        let s = NSMenuItem(title: "\(m.title) Settings…", action: #selector(settings(_:)), keyEquivalent: "")
         s.target = self
         s.representedObject = m.rawValue
         menu.addItem(s)
