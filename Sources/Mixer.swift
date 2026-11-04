@@ -378,6 +378,15 @@ struct MixSlider: View {
     }
 }
 
+/// In the menu bar panel pickers are bordered popups capped at `max`; in a Settings form they draw compactly
+/// at the leading edge of whatever box they get, so there they hug their content (flush right after the Spacer).
+struct PickerWidth: ViewModifier {
+    let compact: Bool, max: CGFloat
+    func body(content: Content) -> some View {
+        if compact { content.frame(maxWidth: max) } else { content.fixedSize() }
+    }
+}
+
 struct MixerView: View {
     @ObservedObject var mixer: Mixer
     var compact = false
@@ -425,7 +434,7 @@ struct MixerView: View {
             Picker("", selection: Binding(get: { sel }, set: set)) {
                 ForEach(list) { d in Text(d.name).tag(d.id) }
             }
-            .labelsHidden().frame(maxWidth: compact ? 170 : 240)
+            .labelsHidden().modifier(PickerWidth(compact: compact, max: 170))
         }
     }
 
@@ -450,7 +459,7 @@ struct MixerView: View {
                         Text("Default").tag("")
                         ForEach(mixer.outputs) { Text($0.name).tag($0.uid) }
                     }
-                    .labelsHidden().frame(maxWidth: compact ? 120 : 200)
+                    .labelsHidden().modifier(PickerWidth(compact: compact, max: 120))
                 }
                 HStack(spacing: 8) {
                     MixSlider(value: Binding(get: { g }, set: { setGain(a, $0) }))
