@@ -335,7 +335,7 @@ struct CalendarWidget: View {
                 VStack(alignment: .leading, spacing: 7) {
                     ForEach(list, id: \.self) { e in
                         HStack(spacing: 7) {
-                            Capsule().fill(accent).frame(width: 3)
+                            Capsule().fill(Color(cgColor: e.calendar.cgColor)).frame(width: 3)  // each calendar's own color
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(e.title ?? "").font(.system(size: 13, weight: .semibold)).foregroundStyle(.primary).lineLimit(1)
                                 Text(day == nil ? when(e) : (e.isAllDay ? "All day" : e.startDate.formatted(date: .omitted, time: .shortened)))

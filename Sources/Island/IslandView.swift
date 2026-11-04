@@ -399,7 +399,6 @@ struct IslandCalendar: View {
             .scrollIndicators(.visible)
             .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: list.count > 2 ? 0.75 : 1),
                                          .init(color: .black.opacity(list.count > 2 ? 0.25 : 1), location: 1)], startPoint: .top, endPoint: .bottom))
-            if list.count > 2 { Text("\(list.count) events · scroll for more").font(.system(size: 9)).foregroundStyle(.gray) }
         }
     }
 }
