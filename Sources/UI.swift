@@ -73,8 +73,14 @@ enum AppAppearance {
 
     static func apply() {
         let appearance = current
-        for window in NSApp.windows where !(window is IslandPanel) && !(window is RingPanel) { window.appearance = appearance }
+        NSApp.windows.filter(manages).forEach { $0.appearance = appearance }
         MenuBar.shared.applyAppearance()
+    }
+
+    /// Status-item windows stay in the menu bar's appearance; the island and Quick Panel are always dark.
+    static func manages(_ window: NSWindow) -> Bool {
+        if window is IslandPanel || window is RingPanel { return false }
+        return window is NSPanel || window is KeyWindow || window.title == "Mac Utils Settings"
     }
 
     static func apply(to menu: NSMenu) {

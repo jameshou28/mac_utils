@@ -152,6 +152,11 @@ func featureSelftests() {
     assert(AppearanceMode.stored(nil) == .system && AppearanceMode.stored("") == .system && AppearanceMode.stored("bogus") == .system)
     assert(AppearanceMode.stored("light") == .light && AppearanceMode.stored("dark") == .dark)
     assert(AppearanceMode.system.name == nil && AppearanceMode.light.name == .aqua && AppearanceMode.dark.name == .darkAqua)
+    let ordinary = NSWindow(), settings = NSWindow(), widget = KeyWindow(), island = IslandPanel(), ringPanel = RingPanel()
+    settings.title = "Mac Utils Settings"
+    assert(!AppAppearance.manages(ordinary) && AppAppearance.manages(settings) && AppAppearance.manages(widget))
+    assert(!AppAppearance.manages(island) && !AppAppearance.manages(ringPanel), "dark-only surfaces stay independent")
+    [ordinary, settings, widget, island, ringPanel].forEach { $0.close() }
     // settings window centering
     assert(centeredOrigin(NSSize(width: 900, height: 660), in: NSRect(x: 0, y: 0, width: 1512, height: 944)) == NSPoint(x: 306, y: 142))
     assert(centeredOrigin(NSSize(width: 900, height: 660), in: NSRect(x: -2560, y: 0, width: 2560, height: 1400)) == NSPoint(x: -1730, y: 370), "other screen")
