@@ -236,7 +236,6 @@ final class Mixer: ObservableObject {
     private var started = false
     private var lastOut: AudioDevice?
     private var poll: Timer?
-    private var watchers = 0
 
     var outputs: [AudioDevice] { devices.filter(\.outputs) }
     var inputs: [AudioDevice] { devices.filter(\.inputs) }
@@ -258,13 +257,18 @@ final class Mixer: ObservableObject {
     }
 
     /// While a mixer view is on screen, also poll volumes and which apps are playing.
+    /// Whether some mixer view is on screen (Sound panel, Settings › Volume Mixer, the open island's volume module).
+    /// Checked on every poll: a hidden panel never gets onDisappear, so a counter leaked and polled forever.
+    var viewers: [() -> Bool] = []
+    private var visible: Bool { panel?.isVisible == true || viewers.contains { $0() } }
+
     func watch(_ on: Bool) {
         start()
-        watchers += on ? 1 : -1
-        if watchers > 0, poll == nil {
-            poll = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in self?.refresh() }
-        } else if watchers <= 0 {
-            poll?.invalidate(); poll = nil; watchers = 0
+        guard on, poll == nil else { return }
+        refresh()
+        poll = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            if self.visible { self.refresh() } else { self.poll?.invalidate(); self.poll = nil }
         }
     }
 

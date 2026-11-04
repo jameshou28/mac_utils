@@ -124,6 +124,9 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
             guard self?.settingsWindow?.isVisible == true else { return nil }
             return SettingsPage(rawValue: Prefs.d.string(forKey: "settingsPage") ?? "")?.metric
         }
+        Mixer.shared.viewers.append { [weak self] in
+            self?.settingsWindow?.isVisible == true && Prefs.d.string(forKey: "settingsPage") == SettingsPage.mixer.rawValue
+        }
         openSettingsPage = { [weak self] page in
             Prefs.d.set(page.rawValue, forKey: "settingsPage")
             self?.openSettings()

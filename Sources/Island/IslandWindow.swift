@@ -176,6 +176,7 @@ final class Island {
 
     func setUp(openSettings: @escaping () -> Void) {
         self.openSettings = openSettings
+        Mixer.shared.viewers.append { [weak self] in self?.islands.contains { $0.vm.open && $0.vm.modules.contains(.mixer) } ?? false }
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in self?.rebuild() }
         func layoutKey() -> String { IslandModule.enabled.map { $0.rawValue + ($0.small ? "s" : "") }.joined(separator: ",") }
         var last = (Island.enabled, Island.allScreens, layoutKey())

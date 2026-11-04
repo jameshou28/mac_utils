@@ -150,7 +150,7 @@ struct ClosedArt: View {
 struct MusicBars: View {
     let playing: Bool
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 20, paused: !playing)) { ctx in
+        TimelineView(.animation(minimumInterval: 1 / 10, paused: !playing)) { ctx in  // 10 fps: looks the same, half the redraws
             let t = ctx.date.timeIntervalSinceReferenceDate
             HStack(alignment: .center, spacing: 2) {
                 ForEach(0..<4, id: \.self) { i in
