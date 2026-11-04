@@ -72,21 +72,7 @@ final class Bluetooth: ObservableObject {
     var onLow: (BTDevice, Int) -> Void = { _, _ in }
     private var timer: Timer?, loading = false
     private var warned: Set<String> = []
-    private lazy var menu = ViewMenu(page: .bluetooth) { AnyView(BluetoothMenu(bt: .shared)) }
-
-    static var showLowest: Bool { Prefs.d.bool(forKey: "bt.lowest") }
     static var lowAlert: Int { Prefs.d.object(forKey: "bt.lowAlert") as? Int ?? 20 }  // 0 = off
-
-    func registerMenuBar() {
-        MenuBar.shared.register(.bluetooth, length: NSStatusItem.variableLength) { [weak self] it in
-            guard let self else { return }
-            it.menu = self.menu.menu
-            self.menu.onOpen = { self.refresh() }
-            self.start()
-            self.updateIcon()
-        }
-        NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in self?.updateIcon() }
-    }
 
     func start() {
         guard timer == nil else { return refresh() }
@@ -108,7 +94,6 @@ final class Bluetooth: ObservableObject {
                 if r.devices != self.devices { self.devices = r.devices }
                 if r.phones != self.phones { self.phones = r.phones }
                 self.checkLow()
-                self.updateIcon()
             }
         }
     }
@@ -143,19 +128,6 @@ final class Bluetooth: ObservableObject {
         }
     }
 
-    private func updateIcon() {
-        guard let btn = MenuBar.shared[.bluetooth]?.button else { return }
-        let connected = devices.filter(\.connected)
-        btn.image = NSImage(systemSymbolName: power ? "dot.radiowaves.left.and.right" : "dot.radiowaves.left.and.right.slash"
-                            , accessibilityDescription: "Bluetooth")
-        // ponytail: there's no "bluetooth" SF Symbol; the radio waves are the closest public one
-        let low = connected.compactMap(\.lowest).min()
-        btn.imagePosition = .imageLeft
-        btn.title = Bluetooth.showLowest && low != nil ? " \(low!)%" : ""
-        btn.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
-        btn.toolTip = !power ? "Bluetooth off" : connected.isEmpty ? "Bluetooth on · nothing connected"
-            : connected.map { d in d.name + (d.lowest.map { " \($0)%" } ?? "") }.joined(separator: "\n")
-    }
 }
 
 // MARK: - Views
@@ -220,21 +192,18 @@ struct BluetoothMenu: View {
 
 struct BluetoothPage: View {
     @ObservedObject var bt = Bluetooth.shared
-    @AppStorage("bt.lowest") private var lowest = false
     @AppStorage("bt.lowAlert") private var lowAlert = 20
 
     var body: some View {
         Form {
             Section { BluetoothMenu(bt: bt, width: nil) }
             Section {
-                BarToggle(item: .bluetooth)
-                Toggle("Show the lowest device battery next to the icon", isOn: $lowest)
                 Picker("Low battery alert in the notch", selection: $lowAlert) {
                     Text("Off").tag(0)
                     ForEach([10, 15, 20, 30], id: \.self) { Text("At \($0)%").tag($0) }
                 }
-            } header: { Text("Menu bar") } footer: {
-                Text("Batteries show for AirPods and Magic Mouse/Keyboard/Trackpad while connected. Click a device to connect or disconnect it.")
+            } header: { Text("Alerts") } footer: {
+                Text("The menu bar uses Apple's Bluetooth icon. Batteries show for AirPods and Magic Mouse/Keyboard/Trackpad while connected. Click a device to connect or disconnect it.")
             }
         }
         .formStyle(.grouped)
