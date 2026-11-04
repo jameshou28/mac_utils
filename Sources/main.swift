@@ -249,15 +249,14 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
             menu.addItem(mi)
         }
         menu.addItem(.separator())
-        let settings = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
+        let settings = NSMenuItem(title: "Claude & Codex Settings…", action: #selector(openClaudeSettings), keyEquivalent: "")
         settings.target = self
         menu.addItem(settings)
-        menu.addItem(NSMenuItem(title: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
     }
 
     /// Non-clickable menu row drawn with SwiftUI (full color, not greyed out like disabled items).
     func view<V: View>(_ content: V) -> NSMenuItem {
-        // menuWidth is the minimum; the row stretches when other items (e.g. "Settings… ⌘,") make the menu wider.
+        // menuWidth is the minimum; the row stretches when other items make the menu wider.
         let host = NSHostingView(rootView: content.padding(.horizontal, 14).padding(.vertical, 5)
             .frame(minWidth: menuWidth, maxWidth: .infinity, alignment: .leading))
         host.frame.size = host.fittingSize
@@ -266,6 +265,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         mi.view = host
         return mi
     }
+
+    @objc func openClaudeSettings() { openSettingsPage(.dropdown) }
 
     @objc func openSettings() {
         if settingsWindow == nil {

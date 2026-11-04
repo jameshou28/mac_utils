@@ -229,7 +229,7 @@ final class KeepAwakeItem: NSObject, NSMenuDelegate {
         mi.view = host
         menu.addItem(mi)
         menu.addItem(.separator())
-        let s = NSMenuItem(title: "Keep Awake Settings…", action: #selector(settings), keyEquivalent: ",")
+        let s = NSMenuItem(title: "Keep Awake Settings…", action: #selector(settings), keyEquivalent: "")
         s.target = self
         menu.addItem(s)
     }

@@ -205,7 +205,7 @@ final class ViewMenu: NSObject, NSMenuDelegate {
         mi.view = host
         menu.addItem(mi)
         menu.addItem(.separator())
-        let s = NSMenuItem(title: "\(page.rawValue) Settings…", action: #selector(settings), keyEquivalent: ",")
+        let s = NSMenuItem(title: "\(page.rawValue) Settings…", action: #selector(settings), keyEquivalent: "")
         s.target = self
         menu.addItem(s)
     }
