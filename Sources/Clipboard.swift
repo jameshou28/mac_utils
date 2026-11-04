@@ -266,7 +266,7 @@ struct ClipboardView: View {
             if i < 9 { Text("⌘\(i + 1)").font(.system(size: 10)).foregroundStyle(.tertiary) }
         }
         .padding(.horizontal, 8).padding(.vertical, 5)
-        .background(RoundedRectangle(cornerRadius: 6).fill(selected ? Color.accentColor.opacity(0.35) : .clear))
+        .background(RoundedRectangle(cornerRadius: 6).fill(selected ? accent.opacity(0.35) : .clear))
         .contentShape(Rectangle())
     }
 

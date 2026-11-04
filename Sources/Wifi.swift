@@ -362,7 +362,7 @@ final class WifiMenu: NSObject, NSMenuDelegate {
     @objc func settings() { openSettingsPage(.wifi) }
 
     private func view<V: View>(_ v: V) -> NSMenuItem {
-        let host = NSHostingView(rootView: v.padding(.horizontal, 6).frame(width: menuWidth, alignment: .leading))
+        let host = NSHostingView(rootView: v.padding(.horizontal, 6).frame(width: menuWidth, alignment: .leading).tint(accent))
         host.frame.size = host.fittingSize
         let mi = NSMenuItem()
         mi.view = host
@@ -397,7 +397,7 @@ struct WifiMenuRow: View {
                 }
                 .font(.system(size: 12, weight: .semibold))
                 .frame(width: 26, height: 26)
-                .background(Circle().fill(on ? Color.accentColor : Color.primary.opacity(0.12)))
+                .background(Circle().fill(on ? accent : Color.primary.opacity(0.12)))
                 .foregroundStyle(on ? Color.white : .primary)
                 Text(ssid).font(.system(size: 13)).lineLimit(1)
                 Spacer(minLength: 6)
@@ -428,7 +428,7 @@ struct WifiView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Image(systemName: wifi.power ? "wifi" : "wifi.slash").font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(wifi.power ? Color.accentColor : .secondary)
+                    .foregroundStyle(wifi.power ? accent : .secondary)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Wi-Fi").font(.system(size: 13, weight: .bold))
                     Text(status).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
@@ -499,7 +499,7 @@ struct WifiView: View {
                     Text(n.ssid).font(.system(size: 13, weight: n.ssid == wifi.current ? .semibold : .regular)).lineLimit(1)
                     Spacer()
                     if wifi.joining == n.ssid { ProgressView().controlSize(.mini) }
-                    if n.ssid == wifi.current { Image(systemName: "checkmark").foregroundStyle(Color.accentColor) }
+                    if n.ssid == wifi.current { Image(systemName: "checkmark").foregroundStyle(accent) }
                     if n.secure { Image(systemName: "lock.fill").font(.system(size: 10)).foregroundStyle(.secondary) }
                 }
                 .padding(.vertical, 2)

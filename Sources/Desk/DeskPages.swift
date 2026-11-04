@@ -62,26 +62,11 @@ struct WidgetRow: View {
 }
 
 struct DeskAppearancePage: View {
-    @AppStorage("accent") private var accentHex = accentPresets[0].hex
     @AppStorage("glass") private var glass = "clear"
 
     var body: some View {
         Form {
-            Section {
-                LazyVGrid(columns: Array(repeating: GridItem(.fixed(34), spacing: 10), count: 11), spacing: 10) {
-                    ForEach(accentPresets, id: \.hex) { p in
-                        Circle().fill(Color(nsColor: NSColor(hex: p.hex)!))
-                            .frame(width: 26, height: 26)
-                            .overlay(Circle().strokeBorder(Color.primary.opacity(accentHex == p.hex ? 0.9 : 0), lineWidth: 2).padding(-4))
-                            .help(p.name)
-                            .onTapGesture { accentHex = p.hex; desk.layout() }
-                    }
-                }
-                .padding(.vertical, 6)
-                ColorPicker("Custom color", selection: Binding(get: { accent }, set: { accentHex = NSColor($0).hex; desk.layout() }), supportsOpacity: false)
-            } header: { Text("Accent color") } footer: {
-                Text("Used by every widget: highlights, rings, bars and today's date.")
-            }
+            AccentSection()
             Section {
                 Picker("Glass", selection: Binding(get: { glass }, set: { glass = $0; desk.layout() })) {
                     Text("Clear").tag("clear")
@@ -97,3 +82,25 @@ struct DeskAppearancePage: View {
     }
 }
 
+
+/// The one app-wide accent: widgets, island, stats graphs, menus, sliders and switches, Keep Awake (unless it has its own).
+struct AccentSection: View {
+    @AppStorage("accent") private var accentHex = accentPresets[0].hex
+    var body: some View {
+        Section {
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(34), spacing: 10), count: 11), spacing: 10) {
+                ForEach(accentPresets, id: \.hex) { p in
+                    Circle().fill(Color(nsColor: NSColor(hex: p.hex)!))
+                        .frame(width: 26, height: 26)
+                        .overlay(Circle().strokeBorder(Color.primary.opacity(accentHex == p.hex ? 0.9 : 0), lineWidth: 2).padding(-4))
+                        .help(p.name)
+                        .onTapGesture { accentHex = p.hex; desk.layout() }
+                }
+            }
+            .padding(.vertical, 6)
+            ColorPicker("Custom color", selection: Binding(get: { accent }, set: { accentHex = NSColor($0).hex; desk.layout() }), supportsOpacity: false)
+        } header: { Text("Accent color") } footer: {
+            Text("Used everywhere: widgets, the island, stats graphs, menus, sliders and switches. A stats metric or Keep Awake only differs if you give it its own color on its page.")
+        }
+    }
+}
