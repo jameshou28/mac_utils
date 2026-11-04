@@ -394,6 +394,7 @@ final class NowPlaying: ObservableObject {
     @Published var art: NSImage?
     @Published var fetchedAt = Date()
     private var artKey = ""
+    private var lastArtData: String?  // the stream's artwork as last decoded
     private var timer: Timer?
     private var stream: Process?
     private var state: [String: Any] = [:]
@@ -438,7 +439,7 @@ final class NowPlaying: ObservableObject {
         do { try p.run(); stream = p } catch { NSLog("now playing adapter: %@", "\(error)") }
     }
 
-    private func consume(_ chunk: Data) {
+    func consume(_ chunk: Data) {
         buffer.append(chunk)
         while let nl = buffer.firstIndex(of: 0x0A) {
             let line = buffer[buffer.startIndex..<nl]
@@ -447,10 +448,13 @@ final class NowPlaying: ObservableObject {
             let t = trackFrom(state)
             if t?.track != track { track = t?.track }
             fetchedAt = t?.at ?? Date()
-            if let b64 = state["artworkData"] as? String, let t {
-                let key = t.track.title + t.track.album
-                if key != artKey { artKey = key; art = Data(base64Encoded: b64).flatMap(NSImage.init(data:)) }
-            } else if t == nil || state["artworkData"] == nil { art = nil; artKey = "" }
+            // Key on the artwork itself, not the title: a track change often arrives in two diffs (title first, artwork
+            // a moment later), and keying on the title kept the previous source's cover when switching tabs/players.
+            let b64 = t == nil ? nil : state["artworkData"] as? String
+            if b64 != lastArtData {
+                lastArtData = b64
+                art = b64.flatMap { Data(base64Encoded: $0) }.flatMap(NSImage.init(data:))
+            }
         }
     }
 
