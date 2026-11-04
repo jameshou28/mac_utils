@@ -1,3 +1,4 @@
+import Carbon.HIToolbox
 import CoreAudio
 import SwiftUI
 
@@ -23,6 +24,38 @@ func featureSelftests() {
     assert(ins.list.map(\.text) == ["b", "c"] && ins.list[0].pinned, "dedupe keeps pin")
     ins = insertClip(clip("d"), into: ins.list, limit: 1)
     assert(ins.list.map(\.text) == ["d", "b"] && ins.dropped.map(\.text) == ["c"], "pinned survive limit \(ins.list.map(\.text))")
+    // clipboard keys: single keys in the list, typing while searching, ⌘ versions everywhere
+    assert(clipKey(kVK_ANSI_P, chars: "p", cmd: false, searching: false) == .pin && clipKey(kVK_ANSI_P, chars: "p", cmd: false, searching: true) == .pass)
+    assert(clipKey(kVK_Delete, chars: "", cmd: false, searching: false) == .delete && clipKey(kVK_Delete, chars: "", cmd: false, searching: true) == .pass)
+    assert(clipKey(kVK_ANSI_3, chars: "3", cmd: false, searching: false) == .quick(3) && clipKey(kVK_ANSI_3, chars: "3", cmd: true, searching: true) == .quick(3))
+    assert(clipKey(kVK_ANSI_Slash, chars: "/", cmd: false, searching: false) == .search && clipKey(kVK_ANSI_F, chars: "f", cmd: true, searching: false) == .search)
+    assert(clipKey(kVK_Escape, chars: "", cmd: false, searching: true) == .leaveSearch && clipKey(kVK_Escape, chars: "", cmd: false, searching: false) == .pass)
+    assert(clipKey(kVK_ANSI_X, chars: "x", cmd: false, searching: false) == .ignore && clipKey(kVK_Return, chars: "", cmd: false, searching: true) == .pick)
+    assert(clipKey(kVK_ANSI_C, chars: "c", cmd: true, searching: false) == .pass, "other ⌘ shortcuts pass through")
+    // clipboard capture + paste formats, on a private pasteboard (the real clipboard isn't touched)
+    let tpb = NSPasteboard(name: NSPasteboard.Name("macutils.selftest"))
+    let store = Clipboard.shared
+    let tfile = FileManager.default.temporaryDirectory.appendingPathComponent("clip-selftest.txt")
+    try? "x".write(to: tfile, atomically: true, encoding: .utf8)
+    tpb.clearContents(); tpb.writeObjects([tfile as NSURL]); tpb.setData(NSImage(named: NSImage.folderName)!.tiffRepresentation!, forType: .tiff)
+    let fc = store.capture(tpb)!
+    assert(fc.kind == .files && fc.paths == [tfile.path], "Finder-style copy (file + icon) is a file clip: \(fc.kind)")
+    store.write(fc, to: tpb)
+    assert((tpb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL])?.map(\.path) == [tfile.path], "file URL pasted")
+    assert(tpb.string(forType: .string) == tfile.path, "path as text")
+    let img = NSImage(size: NSSize(width: 4, height: 4), flipped: false) { r in NSColor.red.setFill(); r.fill(); return true }
+    tpb.clearContents(); tpb.setData(img.tiffRepresentation!, forType: .tiff)
+    let ic = store.capture(tpb)!
+    assert(ic.kind == .image && store.imageURL(ic).map { FileManager.default.fileExists(atPath: $0.path) } == true, "TIFF copy becomes a stored image")
+    store.write(ic, to: tpb)
+    assert(tpb.data(forType: .png) != nil && tpb.data(forType: .tiff) != nil, "image pasted as PNG and TIFF")
+    tpb.clearContents(); tpb.setString("hello", forType: .string)
+    assert(store.capture(tpb)?.kind == .text)
+    tpb.clearContents(); tpb.setString("secret", forType: .string); tpb.setString("", forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
+    assert(store.capture(tpb) == nil, "concealed copies are skipped")
+    if let u = store.imageURL(ic), !store.clips.contains(where: { $0.image == ic.image }) { try? FileManager.default.removeItem(at: u) }
+    try? FileManager.default.removeItem(at: tfile)
+    tpb.releaseGlobally()
     // Wi-Fi list + model round-trips
     assert(wifiBars(-50) == 3 && wifiBars(-60) == 2 && wifiBars(-75) == 1 && wifiBars(-90) == 0)
     let nets = wifiList([WifiNet(ssid: "a", rssi: -80, secure: true, known: false), WifiNet(ssid: "a", rssi: -60, secure: true, known: false),
