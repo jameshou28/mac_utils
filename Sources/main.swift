@@ -286,10 +286,15 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
             w.styleMask = [.titled, .closable, .miniaturizable, .fullSizeContentView]
             w.toolbarStyle = .unified
             w.isReleasedWhenClosed = false
-            w.center()
             settingsWindow = w
             // widgets can be dragged only while Settings is open
             NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { _ in desk.setEditing(false) }
+        }
+        if let w = settingsWindow, !w.isVisible {
+            // size from the SwiftUI content first: centering before that left it hanging off the screen under the menu bar item
+            if let v = w.contentViewController?.view { w.setContentSize(v.fittingSize) }
+            let screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main
+            if let vf = screen?.visibleFrame { w.setFrameOrigin(centeredOrigin(w.frame.size, in: vf)) }
         }
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.makeKeyAndOrderFront(nil)
@@ -353,6 +358,11 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         }
         done()
     }
+}
+
+/// Origin that centers a window of `size` in `area` (a screen's visible frame), kept fully on screen.
+func centeredOrigin(_ size: NSSize, in area: NSRect) -> NSPoint {
+    NSPoint(x: max(area.minX, area.midX - size.width / 2).rounded(), y: min(max(area.minY, area.midY - size.height / 2), area.maxY - size.height).rounded())
 }
 
 // MARK: - Rename migration

@@ -147,6 +147,11 @@ func featureSelftests() {
     // settings search
     assert(SettingsPage.mixer.matches("audio", group: "Volume Mixer") && SettingsPage.island.matches("notch", group: nil))
     assert(!SettingsPage.clipboard.matches("notch", group: "Clipboard") && SettingsPage.cpu.matches("", group: nil))
+    // settings window centering
+    assert(centeredOrigin(NSSize(width: 900, height: 660), in: NSRect(x: 0, y: 0, width: 1512, height: 944)) == NSPoint(x: 306, y: 142))
+    assert(centeredOrigin(NSSize(width: 900, height: 660), in: NSRect(x: -2560, y: 0, width: 2560, height: 1400)) == NSPoint(x: -1730, y: 370), "other screen")
+    let tall = centeredOrigin(NSSize(width: 900, height: 1000), in: NSRect(x: 0, y: 0, width: 1512, height: 944))
+    assert(tall.y + 1000 <= 944, "title bar never above the screen")
     // rename migration: old values only fill keys the new app doesn't have
     let ren = renamedDefaults(old: ["accent": "#EE8DB7", "menubar.items": "cpu,claude"], new: ["accent": "#6BCC87"])
     assert(ren.count == 1 && ren["menubar.items"] as? String == "cpu,claude", "\(ren)")
