@@ -56,6 +56,40 @@ func featureSelftests() {
     if let u = store.imageURL(ic), !store.clips.contains(where: { $0.image == ic.image }) { try? FileManager.default.removeItem(at: u) }
     try? FileManager.default.removeItem(at: tfile)
     tpb.releaseGlobally()
+    // now playing artwork follows the source: switching from one tab/video to another shows the new cover
+    func png(_ side: Int) -> String {
+        let img = NSImage(size: NSSize(width: side, height: side), flipped: false) { r in NSColor.red.setFill(); r.fill(); return true }
+        return NSBitmapImageRep(data: img.tiffRepresentation!)!.representation(using: .png, properties: [:])!.base64EncodedString()
+    }
+    func line(_ o: [String: Any]) -> Data { try! JSONSerialization.data(withJSONObject: o) + Data([0x0A]) }
+    let np = NowPlaying()
+    np.audible = { [] }  // nothing audible unless a case says so
+    np.consume(line(["type": "data", "payload": ["title": "Google 1", "bundleIdentifier": "com.google.Chrome", "playing": true, "artworkData": png(2)]]))
+    assert(np.art?.size.width == 2, "first cover")
+    np.consume(line(["type": "data", "diff": true, "payload": ["title": "Google 2"]]))  // title arrives before its artwork
+    np.consume(line(["type": "data", "diff": true, "payload": ["artworkData": png(3)]]))
+    assert(np.track?.title == "Google 2" && np.art?.size.width == 3, "new source's cover replaces the old one: \(String(describing: np.art?.size))")
+    np.consume(line(["type": "data", "diff": true, "payload": ["title": "Google 3", "artworkData": NSNull()]]))
+    assert(np.art == nil, "source without artwork clears the cover")
+    np.consume(line(["type": "data", "payload": [String: Any]()]))
+    assert(np.track == nil && np.art == nil)
+    // G1 playing → G2 starts (takes over) → G2 paused while G1 is still audible → G1 shows as playing, with its cover
+    let chrome = "com.google.Chrome"
+    var loud: Set<String> = [chrome]
+    let np2 = NowPlaying()
+    np2.audible = { loud }
+    np2.consume(line(["type": "data", "payload": ["title": "G1", "bundleIdentifier": chrome, "playing": true, "artworkData": png(2)]]))
+    np2.consume(line(["type": "data", "diff": true, "payload": ["title": "G2", "artworkData": png(3)]]))
+    assert(np2.track?.title == "G2" && np2.track?.playing == true && np2.art?.size.width == 3)
+    np2.consume(line(["type": "data", "diff": true, "payload": ["playing": false]]))
+    assert(np2.track?.title == "G1" && np2.track?.playing == true && np2.art?.size.width == 2, "falls back to the still-playing G1: \(String(describing: np2.track))")
+    loud = []; np2.resolve()  // G1 paused too: Chrome went quiet
+    assert(np2.track?.title == "G2" && np2.track?.playing == false && np2.art?.size.width == 3, "back to what macOS reports")
+    loud = [chrome]; np2.resolve()
+    assert(np2.track?.title == "G2", "a quiet earlier track is forgotten, it doesn't come back")
+    assert(nowPlayingFallback(reported: Track(app: chrome, title: "G2", artist: "", album: "", playing: true, position: 0, duration: 0, artURL: ""),
+                              earlier: [Track(app: chrome, title: "G1", artist: "", album: "", playing: true, position: 0, duration: 0, artURL: "")],
+                              audible: [chrome]) == nil, "a playing reported track always wins")
     // Wi-Fi list + model round-trips
     assert(wifiBars(-50) == 3 && wifiBars(-60) == 2 && wifiBars(-75) == 1 && wifiBars(-90) == 0)
     let nets = wifiList([WifiNet(ssid: "a", rssi: -80, secure: true, known: false), WifiNet(ssid: "a", rssi: -60, secure: true, known: false),
