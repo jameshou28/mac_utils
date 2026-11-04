@@ -179,7 +179,7 @@ struct BluetoothMenu: View {
                 Image(systemName: d.icon).font(.system(size: 12))
                     .frame(width: 26, height: 26)
                     .background(Circle().fill(d.connected ? Color.white : Color.primary.opacity(0.12)))
-                    .foregroundStyle(d.connected ? Color.accentColor : .primary)
+                    .foregroundStyle(d.connected ? accent : .primary)
                 Text(d.name).font(.system(size: 13)).lineLimit(1)
                 Spacer(minLength: 6)
                 if bt.busy.contains(d.address) { ProgressView().controlSize(.mini) }

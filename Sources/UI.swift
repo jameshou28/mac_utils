@@ -238,7 +238,7 @@ struct StyleCard: View {
         VStack(spacing: 10) {
             HStack(spacing: 6) {
                 Image(systemName: on ? "largecircle.fill.circle" : "circle")
-                    .foregroundStyle(on ? Color.accentColor : .secondary)
+                    .foregroundStyle(on ? accent : .secondary)
                 Text(title).font(.headline)
             }
             DropdownPreview(style: value, palette: palette)
@@ -247,8 +247,8 @@ struct StyleCard: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(RoundedRectangle(cornerRadius: 12).fill(on ? Color.accentColor.opacity(0.08) : .clear))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(on ? Color.accentColor : Color.primary.opacity(0.15), lineWidth: on ? 2 : 1))
+        .background(RoundedRectangle(cornerRadius: 12).fill(on ? accent.opacity(0.08) : .clear))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(on ? accent : Color.primary.opacity(0.15), lineWidth: on ? 2 : 1))
         .contentShape(Rectangle())
         .onTapGesture { selection = value }
     }
@@ -310,6 +310,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
 
 struct SettingsView: View {
     @AppStorage("settingsPage") private var page = SettingsPage.home  // remembered; Keep Awake menu jumps here
+    @AppStorage("accent") private var accentHex = accentPresets[0].hex
     @State private var query = ""
 
     var body: some View {
@@ -335,6 +336,7 @@ struct SettingsView: View {
             SettingsDetail(page: page).toolbar(removing: .title)
         }
         .frame(width: 900, height: 660)
+        .tint(Color(nsColor: NSColor(hex: accentHex) ?? accentNS))  // switches, sliders, selection follow the app accent
     }
 }
 
@@ -419,6 +421,7 @@ struct HomePage: View {
 
     var body: some View {
         Form {
+            AccentSection()
             Section("General") {
                 Toggle("Launch at login", isOn: $launchAtLogin)
                     .onChange(of: launchAtLogin) { on in

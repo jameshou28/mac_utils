@@ -415,7 +415,7 @@ struct StatsPage: View {
         _style = AppStorage(wrappedValue: "value", metric.key("style"))
         _label = AppStorage(wrappedValue: "icon", metric.key("label"))
         _choice = AppStorage(wrappedValue: metric.choices[0].key, metric.key("value"))
-        _hex = AppStorage(wrappedValue: metric.defaultHex, metric.key("color"))
+        _hex = AppStorage(wrappedValue: accentNS.hex, metric.key("color"))
         _alert = AppStorage(wrappedValue: 90, metric.key("alert"))
         _alertHex = AppStorage(wrappedValue: "#FF3B30", metric.key("alertColor"))
     }
@@ -477,7 +477,7 @@ struct StatsPage: View {
                     Picker("Value", selection: $choice) { ForEach(metric.choices, id: \.key) { Text($0.label).tag($0.key) } }
                         .disabled(!style.contains("value"))
                     LabeledContent("Graph color") {
-                        ColorPicker("", selection: hexBinding($hex, fallback: NSColor(hex: metric.defaultHex)!), supportsOpacity: false).labelsHidden()
+                        ColorPicker("", selection: hexBinding($hex, fallback: accentNS), supportsOpacity: false).labelsHidden()
                     }
                     HStack {
                         Toggle("Highlight above", isOn: Binding(get: { alert > 0 }, set: { alert = $0 ? 90 : 0 }))
