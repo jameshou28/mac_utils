@@ -106,8 +106,8 @@ final class BatteryMonitor: ObservableObject {
         MenuBar.shared.register(.battery, length: NSStatusItem.variableLength) { [weak self] it in
             guard let self else { return }
             it.menu = self.menu.menu
-            self.menu.onOpen = { Stats.shared.watch(true); self.refresh(); self.readMode() }
-            self.menu.onClose = { Stats.shared.watch(false) }
+            self.menu.onOpen = { Stats.shared.watch(.cpu, true); self.refresh(); self.readMode() }
+            self.menu.onClose = { Stats.shared.watch(.cpu, false) }
             self.start()
             self.updateIcon()
         }

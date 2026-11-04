@@ -119,6 +119,11 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         let center = UNUserNotificationCenter.current()
         center.delegate = self
         desk.openSettings = { openSettingsPage($0) }
+        // stats views that are on screen decide what gets sampled (see Stats.visiblePage)
+        Stats.shared.visiblePage = { [weak self] in
+            guard self?.settingsWindow?.isVisible == true else { return nil }
+            return SettingsPage(rawValue: Prefs.d.string(forKey: "settingsPage") ?? "")?.metric
+        }
         openSettingsPage = { [weak self] page in
             Prefs.d.set(page.rawValue, forKey: "settingsPage")
             self?.openSettings()
@@ -642,7 +647,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--snapshot"), i + 1 < CommandLi
     }
     let live = [fetchClaudeUsage(), fetchCodex()?.usage].compactMap { $0 }, ses = readSessions()
     Prefs.d.set(1.0, forKey: "stats.interval")
-    Stats.shared.watch(true)
+    Stats.shared.watch(.cpu, true)
     RunLoop.main.run(until: Date().addingTimeInterval(only == nil ? 8 : 0.5))  // a few seconds of history for the graphs
     Prefs.d.removeObject(forKey: "stats.interval")
     for dark in [true, false] {

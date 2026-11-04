@@ -163,8 +163,8 @@ final class StatsItems: NSObject, NSMenuDelegate {
         }
     }
 
-    func menuWillOpen(_ menu: NSMenu) { Stats.shared.watch(true) }
-    func menuDidClose(_ menu: NSMenu) { Stats.shared.watch(false) }
+    func menuWillOpen(_ menu: NSMenu) { if let m = menus[menu] { Stats.shared.watch(m, true) } }
+    func menuDidClose(_ menu: NSMenu) { if let m = menus[menu] { Stats.shared.watch(m, false) } }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         guard let m = menus[menu] else { return }
@@ -501,8 +501,7 @@ struct StatsPage: View {
         }
         .formStyle(.grouped)
         .navigationTitle(metric.title)
-        .onAppear { stats.watch(true) }
-        .onDisappear { stats.watch(false) }
+        .onAppear { stats.tick() }  // the page is noticed via Stats.visiblePage, so a missed onDisappear can't leak
     }
 }
 
