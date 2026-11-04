@@ -169,6 +169,7 @@ final class MenuBar {
 
     static func contains(_ b: BarItem) -> Bool { order.contains(b) }
     static func set(_ b: BarItem, _ on: Bool) {
+        if on, let m = b.metric, !m.enabled { Prefs.d.set(true, forKey: m.key("enabled")) }  // re-adding a turned-off metric tracks it again
         var o = order.filter { $0 != b }
         if on { o.insert(b, at: 0) }  // new items go leftmost, like macOS does
         if !o.isEmpty { order = o }

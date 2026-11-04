@@ -163,8 +163,8 @@ final class StatsItems: NSObject, NSMenuDelegate {
         }
     }
 
-    func menuWillOpen(_ menu: NSMenu) { Stats.shared.watch(true) }
-    func menuDidClose(_ menu: NSMenu) { Stats.shared.watch(false) }
+    func menuWillOpen(_ menu: NSMenu) { if let m = menus[menu] { Stats.shared.watch(m, true) } }
+    func menuDidClose(_ menu: NSMenu) { if let m = menus[menu] { Stats.shared.watch(m, false) } }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         guard let m = menus[menu] else { return }
@@ -409,6 +409,7 @@ struct StatsPage: View {
     @AppStorage private var hex: String
     @AppStorage private var alert: Int
     @AppStorage private var alertHex: String
+    @AppStorage private var tracked: Bool
 
     init(metric: Metric) {
         self.metric = metric
@@ -418,11 +419,31 @@ struct StatsPage: View {
         _hex = AppStorage(wrappedValue: accentNS.hex, metric.key("color"))
         _alert = AppStorage(wrappedValue: 90, metric.key("alert"))
         _alertHex = AppStorage(wrappedValue: "#FF3B30", metric.key("alertColor"))
+        _tracked = AppStorage(wrappedValue: true, metric.key("enabled"))
     }
 
     var body: some View {
+        if tracked { trackedBody } else { Form { trackSection }.formStyle(.grouped) }
+    }
+
+    /// On/off for sampling this metric at all. Off also takes its icon out of the menu bar.
+    var trackSection: some View {
+        Section {
+            Toggle("Track \(metric.title)", isOn: Binding(get: { tracked }, set: { on in
+                tracked = on
+                if !on { MenuBar.set(BarItem(rawValue: metric.rawValue)!, false) }
+                stats.tick()
+            }))
+        } footer: {
+            Text(tracked ? "Turn off to stop measuring \(metric.title) entirely and remove its menu bar item."
+                         : "Mac Utils isn't measuring \(metric.title). Turn it on to see live data and add it back to the menu bar.")
+        }
+    }
+
+    var trackedBody: some View {
         let s = stats.snap, head = headline(metric, s)
-        Form {
+        return Form {
+            trackSection
             Section {
                 HStack(alignment: .firstTextBaseline) {
                     Text(head.value).font(.system(size: 30, weight: .semibold)).monospacedDigit()
@@ -501,8 +522,7 @@ struct StatsPage: View {
         }
         .formStyle(.grouped)
         .navigationTitle(metric.title)
-        .onAppear { stats.watch(true) }
-        .onDisappear { stats.watch(false) }
+        .onAppear { stats.tick() }  // the page is noticed via Stats.visiblePage, so a missed onDisappear can't leak
     }
 }
 

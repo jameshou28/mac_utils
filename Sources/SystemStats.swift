@@ -30,6 +30,8 @@ enum Metric: String, CaseIterable, Identifiable {
     func key(_ k: String) -> String { "stats.\(rawValue).\(k)" }
     private var d: UserDefaults { Prefs.d }
     var shows: Bool { d.object(forKey: key("show")) as? Bool ?? true }
+    /// Off = not sampled at all (Settings › <metric> › Track). Its menu bar item is removed too.
+    var enabled: Bool { d.object(forKey: key("enabled")) as? Bool ?? true }
     var style: String { d.string(forKey: key("style")) ?? "value" }  // value | graph | bar | graph+value | bar+value
     var label: String { d.string(forKey: key("label")) ?? "icon" }   // icon | name | stacked | none
     var choice: String { d.string(forKey: key("value")) ?? choices[0].key }
@@ -245,60 +247,40 @@ func parseNettopRow(_ line: Substring) -> (pid: pid_t, rx: UInt64, tx: UInt64)? 
     return (pid, rx, tx)
 }
 
-/// Per-process network speed. The only public source is `nettop`, which takes ~5 s to start, so it runs
-/// streaming (a block every 2 s) only while a Network view is open, and rates come from block-to-block deltas.
+/// `nettop -L 2 -s 1` output (two blocks of "time,name.pid,bytes_in,bytes_out,") → per-pid bytes/s between them.
+func nettopRates(_ out: String) -> [pid_t: (Double, Double)] {
+    var blocks: [[pid_t: (UInt64, UInt64)]] = []
+    for line in out.split(separator: "\n") {
+        if line.hasPrefix("time,") { blocks.append([:]); continue }
+        guard !blocks.isEmpty, let r = parseNettopRow(line) else { continue }
+        let o = blocks[blocks.count - 1][r.pid] ?? (0, 0)
+        blocks[blocks.count - 1][r.pid] = (o.0 + r.rx, o.1 + r.tx)
+    }
+    guard blocks.count >= 2 else { return [:] }
+    return netRates(prev: blocks[blocks.count - 2], cur: blocks[blocks.count - 1], dt: 1)  // -s 1
+}
+
+/// Per-process network speed. The only public source is `nettop`. Streaming it (it needs a pty to flush) cost ~146% CPU,
+/// so instead one short run (two samples 1 s apart; ~1.5 s CPU over ~5 s) at most every 10 s, only while a Network
+/// view is open. Rates are dropped once nobody asks for them.
 final class NetTop {
     private let lock = NSLock()
-    private var proc: Process?
     private var rates: [pid_t: (Double, Double)] = [:]
-    private var prev: [pid_t: (UInt64, UInt64)] = [:], prevT: Date?
-    private var block: [pid_t: (UInt64, UInt64)] = [:], partial = ""
+    private var running = false, lastRun = Date.distantPast
 
-    func setRunning(_ on: Bool) {
+    /// Call each stats tick while a Network view is open.
+    func refreshIfNeeded() {
         lock.lock(); defer { lock.unlock() }
-        if on, proc == nil {
-            let p = Process(), pipe = Pipe()
-            // under a pseudo-terminal (`script`) nettop flushes every line; into a plain pipe it buffers for many seconds
-            p.executableURL = URL(fileURLWithPath: "/usr/bin/script")
-            p.arguments = ["-q", "/dev/null", "/usr/bin/nettop", "-P", "-x", "-J", "bytes_in,bytes_out", "-s", "2", "-L", "0"]
-            p.standardInput = FileHandle.nullDevice
-            p.standardOutput = pipe
-            p.standardError = FileHandle.nullDevice
-            pipe.fileHandleForReading.readabilityHandler = { [weak self] h in self?.feed(h.availableData) }
-            guard (try? p.run()) != nil else { return }
-            proc = p
-        } else if !on, let p = proc {
-            p.standardOutput.flatMap { ($0 as? Pipe)?.fileHandleForReading.readabilityHandler = nil }
-            p.terminate()
-            proc = nil
-            rates = [:]; prev = [:]; prevT = nil; block = [:]; partial = ""
+        guard !running, Date().timeIntervalSince(lastRun) >= 10 else { return }
+        running = true
+        lastRun = Date()
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let r = nettopRates(output("/usr/bin/nettop", ["-P", "-x", "-J", "bytes_in,bytes_out", "-L", "2", "-s", "1"]))
+            guard let self else { return }
+            self.lock.lock(); self.rates = r; self.running = false; self.lock.unlock()
         }
     }
-
-    private func feed(_ d: Data) {
-        guard !d.isEmpty else { return }
-        lock.lock(); defer { lock.unlock() }
-        let text = partial + String(decoding: d, as: UTF8.self).replacingOccurrences(of: "\r", with: "")
-        var lines = text.split(separator: "\n", omittingEmptySubsequences: false)
-        partial = String(lines.removeLast())
-        for l in lines {
-            if l.hasPrefix("time,") { endBlock() } else if let r = parseNettopRow(l) {
-                let o = block[r.pid] ?? (0, 0)
-                block[r.pid] = (o.0 + r.rx, o.1 + r.tx)  // one pid can appear once per name; sum to be safe
-            }
-        }
-    }
-
-    private func endBlock() {
-        let now = Date()
-        if !block.isEmpty {
-            if let prevT, now > prevT { rates = netRates(prev: prev, cur: block, dt: now.timeIntervalSince(prevT)) }
-            prev = block
-            prevT = now
-        }
-        block = [:]
-    }
-
+    func clear() { lock.lock(); rates = [:]; lastRun = .distantPast; lock.unlock() }
     func rate(_ pid: pid_t) -> (Double, Double)? { lock.lock(); defer { lock.unlock() }; return rates[pid] }
 }
 
@@ -323,10 +305,10 @@ final class Sampler {
     private var ioPrev: (bytes: [pid_t: (UInt64, UInt64)], t: Date)?
     private var lastVolumes = Date.distantPast, vols: [Volume] = []
 
-    func sample(procs wantProcs: Bool) -> (Snapshot, Sample, [Proc]?) {
+    func sample(procs wantProcs: Bool, net wantNet: Bool = false, metrics on: Set<Metric> = Set(Metric.allCases)) -> (Snapshot, Sample, [Proc]?) {
         var s = Snapshot(), now = Date()
         // CPU
-        let t = cpuTicks()
+        let t = on.contains(.cpu) || wantProcs ? cpuTicks() : []
         let per = cpuUsage(prev: ticks, cur: t)
         ticks = t
         s.cores = per.map { $0.user + $0.sys }
@@ -338,7 +320,7 @@ final class Sampler {
 
         // GPU
         var gpuNow: [pid_t: UInt64] = [:]
-        ioServices("IOAccelerator") { e, d in
+        if on.contains(.gpu) || wantProcs { ioServices("IOAccelerator") { e, d in
             guard let perf = d["PerformanceStatistics"] as? [String: Any] else { return }
             s.gpuName = d["model"] as? String ?? "GPU"
             s.gpuUtil = (perf["Device Utilization %"] as? NSNumber)?.doubleValue ?? 0
@@ -346,12 +328,12 @@ final class Sampler {
             s.gpuTiler = (perf["Tiler Utilization %"] as? NSNumber)?.doubleValue ?? 0
             s.gpuMem = (perf["In use system memory"] as? NSNumber)?.uint64Value ?? 0
             if wantProcs { gpuNow.merge(gpuTimes(e), uniquingKeysWith: +) }
-        }
+        } }
 
         // Memory (Activity Monitor's definition: app + wired + compressed)
         var vm = vm_statistics64_data_t()
         var cnt = mach_msg_type_number_t(MemoryLayout<vm_statistics64_data_t>.stride / MemoryLayout<integer_t>.stride)
-        if withUnsafeMutablePointer(to: &vm, { $0.withMemoryRebound(to: integer_t.self, capacity: Int(cnt)) {
+        if on.contains(.memory), withUnsafeMutablePointer(to: &vm, { $0.withMemoryRebound(to: integer_t.self, capacity: Int(cnt)) {
             host_statistics64(mach_host_self(), HOST_VM_INFO64, $0, &cnt) } }) == KERN_SUCCESS {
             let page = UInt64(vm_kernel_page_size)
             s.memApp = UInt64(vm.internal_page_count - min(vm.internal_page_count, vm.purgeable_count)) * page
@@ -365,6 +347,7 @@ final class Sampler {
         s.pressure = sysctlValue("kern.memorystatus_vm_pressure_level", Int32(1))
 
         // Disk: capacity every 30s (it barely moves), I/O every tick
+        if on.contains(.disk) {
         if now.timeIntervalSince(lastVolumes) > 30 { vols = volumes(); lastVolumes = now }
         s.volumes = vols
         var r: UInt64 = 0, w: UInt64 = 0
@@ -381,8 +364,10 @@ final class Sampler {
         disk = (r, w, now)
         s.diskReadTotal = r
         s.diskWriteTotal = w
+        }
 
         // Network: interface counters every tick
+        if on.contains(.network) {
         let nb = interfaceBytes()
         if let net, now > net.t, nb.rx >= net.rx, nb.tx >= net.tx {
             let dt = now.timeIntervalSince(net.t)
@@ -396,6 +381,8 @@ final class Sampler {
         s.netIface = pn.iface
         s.netRouter = pn.router
         s.netIP = pn.iface.isEmpty ? nil : ipv4(pn.iface)
+        }
+        if wantNet { netTop.refreshIfNeeded() } else { netTop.clear() }
 
         let sample = Sample(t: now, cpuUser: s.cpuUser, cpuSys: s.cpuSys, gpu: s.gpuUtil, mem: s.memPct, read: s.diskRead, write: s.diskWrite,
                             netIn: s.netIn, netOut: s.netOut)
@@ -465,7 +452,11 @@ final class Stats: ObservableObject {
     private let sampler = Sampler()
     private var timer: Timer?
     private var interval = 0.0
-    private var watchers = 0  // open dropdowns / settings pages; processes are only listed while > 0
+    private var menuMetrics: [Metric] = []  // open stats dropdowns (NSMenu open/close always pair up)
+    /// Stats page currently on screen (Settings open on it), set by App. Checked each tick, so nothing can leak.
+    var visiblePage: () -> Metric? = { nil }
+    var wantProcs: Bool { !menuMetrics.isEmpty || visiblePage() != nil }
+    var wantNet: Bool { menuMetrics.contains(.network) || visiblePage() == .network }
 
     static var intervalPref: Double { Prefs.d.object(forKey: "stats.interval") as? Double ?? 2 }
 
@@ -485,17 +476,16 @@ final class Stats: ObservableObject {
         tick()
     }
 
-    func watch(_ on: Bool) {
-        watchers = max(0, watchers + (on ? 1 : -1))
-        // ponytail: nettop runs whenever any stats view is open, not just Network; it's ~0 CPU
-        sampler.netTop.setRunning(watchers > 0)
-        if on && watchers == 1 { tick() }
+    /// A stats dropdown opened/closed (`m` = its metric; Battery's energy list passes .cpu).
+    func watch(_ m: Metric, _ on: Bool) {
+        if on { menuMetrics.append(m) } else if let i = menuMetrics.firstIndex(of: m) { menuMetrics.remove(at: i) }
+        if on { tick() }
     }
 
     func tick() {
-        let wantProcs = watchers > 0
+        let procs = wantProcs, net = wantNet, on = Set(Metric.allCases.filter(\.enabled))
         q.async { [sampler] in
-            let (s, sample, ps) = sampler.sample(procs: wantProcs)
+            let (s, sample, ps) = sampler.sample(procs: procs, net: net, metrics: on)
             DispatchQueue.main.async {
                 self.snap = s
                 self.history.append(sample)

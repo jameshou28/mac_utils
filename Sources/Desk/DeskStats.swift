@@ -69,13 +69,14 @@ final class DeskStats: ObservableObject {
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.tick() }
     }
 
+    private var diskAt = Date.distantPast
     func tick() {
         if let now = deskCpuTicks() {
             if let last { cpu = cpuPercent(last, now) }
             last = now
         }
         if let m = memory() { mem = m }
-        if let d = MacUtils.disk() { disk = d }
+        if Date().timeIntervalSince(diskAt) > 30, let d = MacUtils.disk() { disk = d; diskAt = Date() }  // a filesystem query; barely changes
         battery = MacUtils.battery()
     }
 }

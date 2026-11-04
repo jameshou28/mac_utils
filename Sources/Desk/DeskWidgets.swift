@@ -70,7 +70,10 @@ struct ClockWidget: View {
     @AppStorage("clock.seconds") private var seconds = false
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { ctx in
+        // per-second redraws only when seconds are on screen (analog second hand, or the seconds setting); else on the minute
+        let everySecond = seconds || size == .large
+        let minute = Calendar.current.dateInterval(of: .minute, for: .now)?.start ?? .now
+        TimelineView(.periodic(from: everySecond ? .now : minute, by: everySecond ? 1 : 60)) { ctx in
             let d = ctx.date
             switch size {
             case .large:
@@ -423,8 +426,7 @@ struct StatsWidget: View {
             }
         }
         .padding(14)
-        .animation(.easeInOut(duration: 0.6), value: s.cpu)
-        .onAppear { s.start() }
+        .onAppear { s.start() }  // no value animation: it ran ~0.6 s of every 1 s tick at the display's frame rate
     }
 }
 

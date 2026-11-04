@@ -492,7 +492,7 @@ final class NowPlaying: ObservableObject {
                            position: e.track.position, duration: e.track.duration, artURL: e.track.artURL), e.at, e.art)
         }
         if shown.track != track { track = shown.track }
-        fetchedAt = shown.at
+        if shown.at != fetchedAt { fetchedAt = shown.at }  // every publish redraws the island + widgets
         if art !== shown.art { art = shown.art }
         let watch = !earlier.isEmpty && reported?.playing != true
         if watch, fallbackTimer == nil {
@@ -739,7 +739,7 @@ struct TimerWidget: View {
     static let presets: [Double] = [1, 5, 10, 15, 25, 45].map { $0 * 60 }
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 0.5)) { ctx in
+        TimelineView(.periodic(from: .now, by: t.running ? 0.5 : 3600)) { ctx in  // idle: redrawn by TimerModel changes only
             let left = t.remaining(ctx.date)
             Group {
                 switch size {
