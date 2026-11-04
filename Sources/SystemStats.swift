@@ -12,7 +12,6 @@ enum Metric: String, CaseIterable, Identifiable {
     var title: String { ["cpu": "CPU", "gpu": "GPU", "memory": "Memory", "disk": "Disk"][rawValue]! }
     var short: String { ["cpu": "CPU", "gpu": "GPU", "memory": "MEM", "disk": "SSD"][rawValue]! }
     var icon: String { ["cpu": "cpu", "gpu": "cube.transparent", "memory": "memorychip", "disk": "internaldrive"][rawValue]! }
-    var defaultHex: String { ["cpu": "#0A84FF", "gpu": "#BF5AF2", "memory": "#30D158", "disk": "#FF9F0A"][rawValue]! }
     /// What the menu bar value shows. First = default.
     var choices: [(key: String, label: String)] {
         switch self {
@@ -30,7 +29,8 @@ enum Metric: String, CaseIterable, Identifiable {
     var style: String { d.string(forKey: key("style")) ?? "value" }  // value | graph | bar | graph+value | bar+value
     var label: String { d.string(forKey: key("label")) ?? "icon" }   // icon | name | stacked | none
     var choice: String { d.string(forKey: key("value")) ?? choices[0].key }
-    var color: NSColor { NSColor(hex: d.string(forKey: key("color")) ?? "") ?? NSColor(hex: defaultHex)! }
+    /// Own color if picked on its page, else the app accent.
+    var color: NSColor { NSColor(hex: d.string(forKey: key("color")) ?? "") ?? accentNS }
     var alertAt: Int { d.object(forKey: key("alert")) as? Int ?? 90 }  // 0 = off
     var alertColor: NSColor { NSColor(hex: d.string(forKey: key("alertColor")) ?? "") ?? .systemRed }
     static let prefKeys = ["show", "style", "label", "value", "color", "alert", "alertColor"]

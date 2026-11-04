@@ -378,6 +378,15 @@ struct MixSlider: View {
     }
 }
 
+/// In the menu bar panel pickers are bordered popups capped at `max`; in a Settings form they draw compactly
+/// at the leading edge of whatever box they get, so there they hug their content (flush right after the Spacer).
+struct PickerWidth: ViewModifier {
+    let compact: Bool, max: CGFloat
+    func body(content: Content) -> some View {
+        if compact { content.frame(maxWidth: max) } else { content.fixedSize() }
+    }
+}
+
 struct MixerView: View {
     @ObservedObject var mixer: Mixer
     var compact = false
@@ -425,7 +434,7 @@ struct MixerView: View {
             Picker("", selection: Binding(get: { sel }, set: set)) {
                 ForEach(list) { d in Text(d.name).tag(d.id) }
             }
-            .labelsHidden().frame(maxWidth: compact ? 150 : 240)
+            .labelsHidden().modifier(PickerWidth(compact: compact, max: 150))
         }
     }
 
@@ -447,7 +456,7 @@ struct MixerView: View {
                         if compact { Divider(); routePicker(a, label: "Output") }  // the narrow panel has no room for it inline
                     } label: { Image(systemName: "ellipsis") }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                    if !compact { routePicker(a, label: "").labelsHidden().frame(maxWidth: 200) }
+                    if !compact { routePicker(a, label: "").labelsHidden().modifier(PickerWidth(compact: false, max: 0)) }
                 }
                 if compact, let uid = Mixer.route(a.bundleID), let d = mixer.outputs.first(where: { $0.uid == uid }) {
                     Text("→ \(d.name)").font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)

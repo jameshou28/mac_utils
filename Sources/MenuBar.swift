@@ -205,7 +205,7 @@ final class ViewMenu: NSObject, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        let host = NSHostingView(rootView: content())
+        let host = NSHostingView(rootView: content().tint(accent))
         host.frame.size = host.fittingSize
         let mi = NSMenuItem()
         mi.view = host
@@ -271,7 +271,7 @@ struct MenuBarItemsPage: View {
 
     func row(_ b: BarItem, shown: Bool, canRemove: Bool) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: b.icon).frame(width: 20).foregroundStyle(shown ? Color.accentColor : .secondary)
+            Image(systemName: b.icon).frame(width: 20).foregroundStyle(shown ? accent : .secondary)
             Text(b.title)
             if b.replacesApple { Text("replaces Apple's").font(.caption).foregroundStyle(.tertiary) }
             Spacer()
