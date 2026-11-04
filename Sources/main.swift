@@ -299,15 +299,13 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         if to.notch {
             let pid = s.pid
             var b: IslandBanner
-            var secs = 4.5
             switch e {
             case .done: b = IslandBanner(icon: "sparkle", tint: .orange, title: "\(s.name) is ready", subtitle: s.account)
             case .needsInput(let why):
                 b = IslandBanner(icon: "exclamationmark.bubble.fill", tint: .red, title: "\(s.name) needs you", subtitle: why.isEmpty ? s.account : why)
-                secs = 8
             }
             b.action = { hostApp(pid)?.activate() }
-            IslandState.shared.show(b, seconds: secs)
+            IslandState.shared.show(b)
         }
         guard to.system else { return }
         switch e {

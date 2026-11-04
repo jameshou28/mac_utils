@@ -82,10 +82,12 @@ final class IslandState: ObservableObject {
         update()
     }
 
-    /// Shows a banner for `seconds` (longer while the pointer is over it). Replaces the current one.
-    func show(_ b: IslandBanner, seconds: Double = 4.5) {
+    /// Shows a banner for `seconds` (Settings › Notifications; longer while the pointer is over it; 0 = until clicked).
+    /// Replaces the current one.
+    func show(_ b: IslandBanner, seconds: Double = Prefs.bannerSeconds) {
         withAnimation(.interactiveSpring(duration: 0.5, extraBounce: 0.25)) { banner = b }
-        scheduleDismiss(b.id, after: seconds)
+        bannerTimer?.cancel()
+        if seconds > 0 { scheduleDismiss(b.id, after: seconds) }
     }
     func dismissBanner() {
         bannerTimer?.cancel()
