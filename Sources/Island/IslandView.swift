@@ -112,8 +112,7 @@ struct IslandView: View {
                 Group {
                     switch a {
                     case .music: ClosedArt(side: item)
-                    case .claude: Image(systemName: "sparkle").font(.system(size: item * 0.75, weight: .semibold)).foregroundStyle(.orange)
-                            .symbolEffect(.rotate, options: .repeating)
+                    case .claude: StepSpin(size: item * 0.75)
                     case .awake: Image(systemName: Awake.icon + ".fill").font(.system(size: item * 0.7)).foregroundStyle(awakeTint)
                     }
                 }
@@ -146,18 +145,32 @@ struct ClosedArt: View {
     }
 }
 
-/// Four bouncing bars (flat while paused).
+// Live-activity motion is stepped a few times a second, never continuous: any continuous animation in the island
+// (a repeating symbol effect, per-frame bars) re-lays out the whole full-width island window every display frame,
+// on every screen. The repeating sparkle spin alone cost ~25% CPU whenever a Claude session was working.
+
+/// Claude working: the sparkle turns in 45° steps, twice a second.
+struct StepSpin: View {
+    let size: CGFloat
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.5)) { ctx in
+            Image(systemName: "sparkle").font(.system(size: size, weight: .semibold)).foregroundStyle(.orange)
+                .rotationEffect(.degrees(Double(Int(ctx.date.timeIntervalSinceReferenceDate * 2) % 8) * 45))
+        }
+    }
+}
+
+/// Playing indicator: the `waveform` symbol's levels step through a cycle ~3×/s; static (and grey) while paused.
 struct MusicBars: View {
     let playing: Bool
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 10, paused: !playing)) { ctx in  // 10 fps: looks the same, half the redraws
-            let t = ctx.date.timeIntervalSinceReferenceDate
-            HStack(alignment: .center, spacing: 2) {
-                ForEach(0..<4, id: \.self) { i in
-                    let v = playing ? 0.35 + 0.65 * abs(sin(t * (5.3 + Double(i) * 1.7) + Double(i))) : 0.2
-                    Capsule().fill(accent).frame(width: 2, height: 12 * v)
-                }
+        if playing {
+            TimelineView(.periodic(from: .now, by: 0.33)) { ctx in
+                let v = [0.25, 0.6, 1.0, 0.6][Int(ctx.date.timeIntervalSinceReferenceDate * 3) % 4]
+                Image(systemName: "waveform", variableValue: v).font(.system(size: 12, weight: .semibold)).foregroundStyle(accent)
             }
+        } else {
+            Image(systemName: "waveform").font(.system(size: 12, weight: .semibold)).foregroundStyle(.gray)
         }
     }
 }

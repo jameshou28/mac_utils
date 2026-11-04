@@ -251,9 +251,17 @@ final class Mixer: ObservableObject {
         for sel in [kAudioHardwarePropertyDevices, kAudioHardwarePropertyDefaultOutputDevice, kAudioHardwarePropertyDefaultInputDevice,
                     kAudioHardwarePropertyDefaultSystemOutputDevice, kAudioHardwarePropertyProcessObjectList] {
             var a = caAddr(sel)
-            AudioObjectAddPropertyListenerBlock(systemObject, &a, q) { [weak self] _, _ in self?.refresh() }
+            AudioObjectAddPropertyListenerBlock(systemObject, &a, q) { [weak self] _, _ in self?.refreshSoon() }
         }
         refresh()
+    }
+
+    /// Browsers create and drop audio process objects constantly; coalesce those notifications into one refresh per 0.5 s.
+    private var refreshPending = false
+    func refreshSoon() {
+        guard !refreshPending else { return }
+        refreshPending = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.refreshPending = false; self.refresh() }
     }
 
     /// While a mixer view is on screen, also poll volumes and which apps are playing.

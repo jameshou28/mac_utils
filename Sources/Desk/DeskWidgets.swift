@@ -426,8 +426,7 @@ struct StatsWidget: View {
             }
         }
         .padding(14)
-        .animation(.easeInOut(duration: 0.6), value: s.cpu)
-        .onAppear { s.start() }
+        .onAppear { s.start() }  // no value animation: it ran ~0.6 s of every 1 s tick at the display's frame rate
     }
 }
 
