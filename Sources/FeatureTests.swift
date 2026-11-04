@@ -126,6 +126,15 @@ func featureSelftests() {
     assert(notifyTargets(style: "system", islandOn: true) == (false, true) && notifyTargets(style: "notch", islandOn: false) == (false, true))
     let bs = islandBannerSize(closed: CGSize(width: 208, height: 38), subtitle: true)
     assert(bs.width == 380 && bs.height == 88 && islandBannerSize(closed: CGSize(width: 400, height: 38), subtitle: false).width == 400 + 2 * 62)
+    // banner duration
+    let st = IslandState.shared
+    st.show(IslandBanner(icon: "sparkle", tint: .orange, title: "t"), seconds: 0.3)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+    assert(st.banner == nil, "timed banner dismissed")
+    st.show(IslandBanner(icon: "sparkle", tint: .orange, title: "t"), seconds: 0)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+    assert(st.banner != nil, "until-clicked banner stays")
+    st.dismissBanner()
     print("feature tests ok")
 }
 
