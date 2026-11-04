@@ -93,7 +93,7 @@ Keep Awake's right-click (and the **Sync to Agent Sessions** row) keeps the Mac 
 
 A window with a sidebar:
 
-- **Home**: launch at login; **accounts**: sign in to Claude and Codex right in the app; notifications ("ready" and "needs you" alerts, each on/off; mute while the session's terminal is focused).
+- **Home**: launch at login; System / Light / Dark appearance; **accounts**: sign in to Claude and Codex right in the app. **Notifications** controls "ready" and "needs you" alerts, including whether to mute while the session's terminal is focused.
 - **Dropdown**: show or hide Claude and Codex (hidden ones aren't checked); Compact or Full layout, with live previews; **color coding**: normal color (system text color by default), plus a warning and a critical level, each with its own "% left" threshold and color. These colors also apply to the % in the menu bar.
 - **Menu bar**: which limit's % to show (Claude or Codex, 5-hour/weekly/monthly) or none, and the symbol and color for each session state.
 

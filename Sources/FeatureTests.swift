@@ -147,6 +147,7 @@ func featureSelftests() {
     // settings search
     assert(SettingsPage.mixer.matches("audio", group: "Volume Mixer") && SettingsPage.island.matches("notch", group: nil))
     assert(!SettingsPage.clipboard.matches("notch", group: "Clipboard") && SettingsPage.cpu.matches("", group: nil))
+    assert(SettingsPage.home.matches("dark", group: nil) && SettingsPage.home.matches("appearance", group: nil))
     // app appearance preference
     assert(AppearanceMode.stored(nil) == .system && AppearanceMode.stored("") == .system && AppearanceMode.stored("bogus") == .system)
     assert(AppearanceMode.stored("light") == .light && AppearanceMode.stored("dark") == .dark)

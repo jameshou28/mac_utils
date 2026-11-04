@@ -407,7 +407,7 @@ extension SettingsPage {
     /// Extra words each page answers to in the sidebar search.
     var keywords: String {
         switch self {
-        case .home: return "login launch accounts sign in claude codex"
+        case .home: return "login launch accounts sign in claude codex appearance system light dark theme"
         case .notifications: return "alerts ready needs you sound"
         case .dropdown: return "layout compact full colors thresholds usage"
         case .menuBar: return "symbol percent limit color claude icon"
