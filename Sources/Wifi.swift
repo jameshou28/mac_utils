@@ -191,6 +191,7 @@ final class Wifi: NSObject, ObservableObject, CLLocationManagerDelegate, CWEvent
     func askPassword(_ n: WifiNet) {
         DispatchQueue.main.async {
             let a = NSAlert()
+            a.window.appearance = AppAppearance.current
             a.messageText = "Enter the password for “\(n.ssid)”"
             a.addButton(withTitle: "Join")
             a.addButton(withTitle: "Cancel")
@@ -274,12 +275,16 @@ final class WifiMenu: NSObject, NSMenuDelegate {
     init(wifi: Wifi) {
         self.wifi = wifi
         super.init()
+        AppAppearance.apply(to: menu)
+        AppAppearance.apply(to: other)
         menu.delegate = self
         sub = wifi.objectWillChange.sink { [weak self] in DispatchQueue.main.async { if self?.open == true { self?.build() } } }
     }
 
     func menuWillOpen(_ m: NSMenu) {
         guard m === menu else { return }
+        AppAppearance.apply(to: menu)
+        AppAppearance.apply(to: other)
         open = true
         wifi.start(); wifi.scan()
         Bluetooth.shared.refresh()

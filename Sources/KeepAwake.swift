@@ -196,6 +196,7 @@ final class KeepAwakeItem: NSObject, NSMenuDelegate {
     init(openSettings: @escaping () -> Void) {
         self.openSettings = openSettings
         super.init()
+        AppAppearance.apply(to: menu)
         menu.delegate = self
         MenuBar.shared.ownMenus.append(menu)
         MenuBar.shared.register(.keepAwake) { [weak self] it in

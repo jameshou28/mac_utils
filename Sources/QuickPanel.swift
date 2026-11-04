@@ -187,6 +187,7 @@ final class RingPanel: NSPanel {
     init() {
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         isOpaque = false
+        appearance = NSAppearance(named: .darkAqua)
         backgroundColor = .clear
         hasShadow = false
         level = .popUpMenu
@@ -344,6 +345,7 @@ struct QuickPanelPage: View {
     }
     func pickApp() {
         let p = NSOpenPanel()
+        p.appearance = AppAppearance.current
         p.directoryURL = URL(fileURLWithPath: "/Applications")
         p.allowedContentTypes = [.application]
         p.allowsMultipleSelection = true

@@ -229,6 +229,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
     // MARK: Menu (rebuilt each time it opens)
 
     func menuNeedsUpdate(_ menu: NSMenu) {
+        AppAppearance.apply(to: menu)
         refresh()
         if Date().timeIntervalSince(lastFetch) > 60 { fetchUsage() }
         menu.removeAllItems()
