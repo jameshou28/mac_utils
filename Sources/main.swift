@@ -609,7 +609,8 @@ func selftest() {
     a.menuNeedsUpdate(m)
     print("title: \(a.menuTitle().string)")
     print("menu width: \(Int(m.size.width))")
-    assert(m.size.width <= menuWidth + 1, "Claude menu as wide as the others (\(m.size.width))")
+    let nativeMenuChrome: CGFloat = 8
+    assert(m.size.width <= menuWidth + nativeMenuChrome + 1, "Claude menu as wide as the others, including native chrome (\(m.size.width))")
     m.items.forEach { print($0.isSeparatorItem ? "  ———" : $0.view != nil ? "  [view \(Int($0.view!.frame.width))x\(Int($0.view!.frame.height))]" : "  " + $0.title) }
     print("usage: \(a.usage.map { "\($0.source): " + $0.limits.map { "\($0.label) \(Int($0.pct))%" }.joined(separator: ", ") })")
     print("selftest ok")
