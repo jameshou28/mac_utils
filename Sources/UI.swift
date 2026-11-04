@@ -272,7 +272,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     /// Sidebar groups; nil title = top, ungrouped.
     static let groups: [(title: String?, pages: [SettingsPage])] = [
         (nil, [.home, .menuBarItems, .notifications]),
-        ("MenubarAI", [.dropdown, .menuBar]),
+        ("Claude & Codex", [.dropdown, .menuBar]),
         ("Keep Awake", [.keepAwake]),
         ("Notepad", [.notepad]),
         ("Island", [.island]),
@@ -348,7 +348,7 @@ struct SettingsDetail: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("MenubarAI").font(.system(size: 28, weight: .bold))
+                Text("Mac Utils").font(.system(size: 28, weight: .bold))
                 Label(page.rawValue, systemImage: page.icon).font(.system(size: 15, weight: .semibold)).foregroundStyle(.secondary)
             }
             .padding(.horizontal, 24).padding(.top, 14).padding(.bottom, 2)
@@ -683,7 +683,7 @@ struct NotificationsPage: View {
                 .disabled(style == "system")
             } header: { Text("Claude Code sessions") } footer: {
                 if notificationsBlocked {
-                    Text("macOS notifications are off for MenubarAI, so plain alerts are used. Turn them on in System Settings › Notifications.")
+                    Text("macOS notifications are off for Mac Utils, so plain alerts are used. Turn them on in System Settings › Notifications.")
                 }
             }
         }

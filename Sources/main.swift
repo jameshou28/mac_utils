@@ -8,8 +8,8 @@ import UserNotifications
 // Usage comes from the official CLIs (see Accounts.swift).
 
 let home = FileManager.default.homeDirectoryForCurrentUser
-// MENUBARAI_DIRS=/a:/b overrides the config dirs (used for testing).
-let accounts: [(name: String, dir: URL)] = ProcessInfo.processInfo.environment["MENUBARAI_DIRS"].map {
+// MACUTILS_DIRS=/a:/b overrides the config dirs (used for testing).
+let accounts: [(name: String, dir: URL)] = ProcessInfo.processInfo.environment["MACUTILS_DIRS"].map {
     $0.split(separator: ":").map { (URL(fileURLWithPath: String($0)).lastPathComponent, URL(fileURLWithPath: String($0))) }
 } ?? [
     ("Personal", home.appendingPathComponent(".claude")),
@@ -271,7 +271,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         if settingsWindow == nil {
             NotificationCenter.default.addObserver(forName: .accountsChanged, object: nil, queue: .main) { [weak self] _ in self?.fetchUsage() }
             let w = NSWindow(contentViewController: NSHostingController(rootView: SettingsView()))
-            w.title = "MenubarAI Settings"
+            w.title = "Mac Utils Settings"
             w.styleMask = [.titled, .closable, .miniaturizable, .fullSizeContentView]
             w.toolbarStyle = .unified
             w.isReleasedWhenClosed = false
@@ -343,6 +343,26 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         }
         done()
     }
+}
+
+// MARK: - Rename migration
+
+/// Old settings to copy: everything the new app hasn't set itself (window frames, status item positions included).
+func renamedDefaults(old: [String: Any], new: [String: Any]) -> [String: Any] { old.filter { new[$0.key] == nil } }
+
+/// Runs once in the installed app: copies com.jameshou.menubarai's settings and moves the clipboard history folder.
+func migrateFromMenubarAI() {
+    let d = UserDefaults.standard, oldID = "com.jameshou.menubarai"
+    guard Bundle.main.bundleIdentifier == "com.jameshou.macutils", !d.bool(forKey: "rename.migrated") else { return }
+    if let old = d.persistentDomain(forName: oldID) {
+        for (k, v) in renamedDefaults(old: old, new: d.dictionaryRepresentation()) { d.set(v, forKey: k) }
+    }
+    let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    let from = support.appendingPathComponent("MenubarAI"), to = support.appendingPathComponent("Mac Utils")
+    if FileManager.default.fileExists(atPath: from.path), !FileManager.default.fileExists(atPath: to.path) {
+        try? FileManager.default.moveItem(at: from, to: to)
+    }
+    d.set(true, forKey: "rename.migrated")
 }
 
 // MARK: - Self-test & entry
@@ -511,7 +531,7 @@ func selftest() {
     // Keep Awake assertion actually registers with powerd
     let ka = KeepAwake()
     // only this process's assertion: the installed app may be holding its own
-    func held() -> Bool { (runTool("pmset", ["-g", "assertions"]) ?? "").split(separator: "\n").contains { $0.contains("pid \(getpid())(") && $0.contains("MenubarAI Keep Awake") } }
+    func held() -> Bool { (runTool("pmset", ["-g", "assertions"]) ?? "").split(separator: "\n").contains { $0.contains("pid \(getpid())(") && $0.contains("Mac Utils Keep Awake") } }
     ka.start("1h", until: Date().addingTimeInterval(3600))
     assert(held() && ka.active, "assertion held while active")
     ka.stop()
@@ -649,6 +669,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--snapshot"), i + 1 < CommandLi
     print("snapshots in \(dir)")
     exit(0)
 }
+migrateFromMenubarAI()  // Mac Utils was MenubarAI (com.jameshou.menubarai); bring its settings + clipboard over once
 let app = NSApplication.shared
 let delegate = App()
 app.delegate = delegate

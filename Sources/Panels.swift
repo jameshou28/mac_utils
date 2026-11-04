@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Borderless-looking floating panel that takes the keyboard without activating MenubarAI
+/// Borderless-looking floating panel that takes the keyboard without activating Mac Utils
 /// (same setup as the Notepad), hides on Esc or when you click elsewhere.
 final class FloatPanel: NSPanel, NSWindowDelegate {
     override var canBecomeKey: Bool { true }

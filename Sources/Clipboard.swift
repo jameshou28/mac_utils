@@ -55,7 +55,7 @@ enum ClipPrefs {
 final class Clipboard: ObservableObject {
     static let shared = Clipboard()
     @Published private(set) var clips: [Clip] = []
-    let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("MenubarAI")
+    let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Mac Utils")
     var file: URL { dir.appendingPathComponent("clipboard.json") }
     var imageDir: URL { dir.appendingPathComponent("clip-images") }
     private var lastChange = NSPasteboard.general.changeCount

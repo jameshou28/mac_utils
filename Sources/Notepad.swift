@@ -478,7 +478,7 @@ final class Notepad: NSObject, NSWindowDelegate {
         notes.start()
         let p = panel ?? makePanel(notes)
         panel = p
-        // non-activating panel: takes the keyboard without pulling MenubarAI forward (macOS won't activate accessory apps reliably)
+        // non-activating panel: takes the keyboard without pulling Mac Utils forward (macOS won't activate accessory apps reliably)
         p.makeKeyAndOrderFront(nil)
         // put the cursor in the note so you can type right away (after SwiftUI has laid it out)
         DispatchQueue.main.async {

@@ -232,7 +232,7 @@ func interfaceBytes() -> (rx: UInt64, tx: UInt64) {
 
 /// Primary interface + router from the system configuration store.
 func primaryNetwork() -> (iface: String, router: String?) {
-    guard let st = SCDynamicStoreCreate(nil, "MenubarAI" as CFString, nil, nil),
+    guard let st = SCDynamicStoreCreate(nil, "MacUtils" as CFString, nil, nil),
           let d = SCDynamicStoreCopyValue(st, "State:/Network/Global/IPv4" as CFString) as? [String: Any] else { return ("", nil) }
     return (d["PrimaryInterface"] as? String ?? "", d["Router"] as? String)
 }

@@ -147,7 +147,7 @@ func fetchCodex(timeout: TimeInterval = 15) -> CodexInfo? {
         }
         return replies[id]
     }
-    send(["id": 1, "method": "initialize", "params": ["clientInfo": ["name": "menubarai", "title": "MenubarAI", "version": "1.0"]]])
+    send(["id": 1, "method": "initialize", "params": ["clientInfo": ["name": "macutils", "title": "Mac Utils", "version": "1.0"]]])
     guard await_(1) != nil else { return nil }
     send(["method": "initialized", "params": [:]])
     send(["id": 2, "method": "account/read", "params": ["refreshToken": false]])

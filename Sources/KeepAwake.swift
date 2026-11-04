@@ -60,7 +60,7 @@ func installSudoRule(file: String, commands: [String], why: String) -> Bool {
     let rule = "\(user) ALL=(root) NOPASSWD: \(commands.joined(separator: ", "))\n"
     guard (try? rule.write(to: tmp, atomically: true, encoding: .utf8)) != nil else { return false }
     let sh = "/usr/sbin/visudo -cf '\(tmp.path)' && /usr/bin/install -m 0440 -o root -g wheel '\(tmp.path)' /etc/sudoers.d/\(file)"
-    let script = "do shell script \"\(sh)\" with prompt \"MenubarAI needs permission to \(why).\" with administrator privileges"
+    let script = "do shell script \"\(sh)\" with prompt \"Mac Utils needs permission to \(why).\" with administrator privileges"
     return runQuiet("/usr/bin/osascript", ["-e", script]) && test()
 }
 
@@ -129,7 +129,7 @@ final class KeepAwake: ObservableObject {
             if let want {
                 let type = want ? kIOPMAssertionTypePreventUserIdleDisplaySleep : kIOPMAssertionTypePreventUserIdleSystemSleep
                 if IOPMAssertionCreateWithName(type as CFString, IOPMAssertionLevel(kIOPMAssertionLevelOn),
-                                               "MenubarAI Keep Awake" as CFString, &assertion) == kIOReturnSuccess {
+                                               "Mac Utils Keep Awake" as CFString, &assertion) == kIOReturnSuccess {
                     heldDisplay = want
                 }
             }
@@ -387,7 +387,7 @@ struct KeepAwakePage: View {
             }
             Section("Behavior") {
                 Toggle("Allow the display to sleep", isOn: $allowDisplaySleep)
-                Toggle("Keep Awake when MenubarAI opens", isOn: $onLaunch)
+                Toggle("Keep Awake when Mac Utils opens", isOn: $onLaunch)
                 Toggle("Move pointer slightly while you're idle", isOn: $jiggle)
                     .onChange(of: jiggle) { on in if on { _ = CGRequestPostEventAccess() } }
                 if jiggle {

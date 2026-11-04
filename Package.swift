@@ -2,7 +2,7 @@
 import PackageDescription
 
 let package = Package(
-    name: "MenubarAI",
+    name: "MacUtils",
     platforms: [.macOS("26.0")],  // desktop widgets use Liquid Glass
-    targets: [.executableTarget(name: "MenubarAI", path: "Sources")]
+    targets: [.executableTarget(name: "MacUtils", path: "Sources")]
 )

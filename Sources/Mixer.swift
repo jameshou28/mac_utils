@@ -177,11 +177,11 @@ final class TapEngine {
         desc.uuid = UUID()
         desc.muteBehavior = .mutedWhenTapped
         desc.isPrivate = true
-        desc.name = "MenubarAI Mixer"
+        desc.name = "Mac Utils Mixer"
         var err = AudioHardwareCreateProcessTap(desc, &tap)
         guard err == noErr else { throw MixerError.tap(err) }
         let dict: [String: Any] = [
-            kAudioAggregateDeviceNameKey: "MenubarAI Mixer",
+            kAudioAggregateDeviceNameKey: "Mac Utils Mixer",
             kAudioAggregateDeviceUIDKey: "menubarai.mixer." + UUID().uuidString,
             kAudioAggregateDeviceIsPrivateKey: true,
             kAudioAggregateDeviceMainSubDeviceKey: deviceUID,
@@ -319,7 +319,7 @@ final class Mixer: ObservableObject {
             engines.removeValue(forKey: a.bundleID)?.stop()
             do { engines[a.bundleID] = try TapEngine(objects: a.objects, deviceUID: uid, gain: g) }
             catch {
-                self.error = "Couldn't control \(a.name)'s audio (\(error)). Allow MenubarAI under System Settings › Privacy & Security › Screen & System Audio Recording › System Audio Recording Only."
+                self.error = "Couldn't control \(a.name)'s audio (\(error)). Allow Mac Utils under System Settings › Privacy & Security › Screen & System Audio Recording › System Audio Recording Only."
                 NSLog("mixer: \(a.name): \(error)")
             }
         }

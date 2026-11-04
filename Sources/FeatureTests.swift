@@ -80,6 +80,9 @@ func featureSelftests() {
     // settings search
     assert(SettingsPage.mixer.matches("audio", group: "Volume Mixer") && SettingsPage.island.matches("notch", group: nil))
     assert(!SettingsPage.clipboard.matches("notch", group: "Clipboard") && SettingsPage.cpu.matches("", group: nil))
+    // rename migration: old values only fill keys the new app doesn't have
+    let ren = renamedDefaults(old: ["accent": "#EE8DB7", "menubar.items": "cpu,claude"], new: ["accent": "#6BCC87"])
+    assert(ren.count == 1 && ren["menubar.items"] as? String == "cpu,claude", "\(ren)")
     // menu bar registry
     assert(parseBarItems("wifi,claude,bogus,claude,cpu,network") == [.claude, .cpu, .network], "dedupe + unknown (old wifi) dropped")
     assert(migratedBarItems(statsShown: [.cpu, .disk]) == [.cpu, .disk, .keepAwake, .claude])
@@ -90,7 +93,7 @@ func featureSelftests() {
     assert(parseNettopRow("19:00:38.5,Google Chrome H.123,10,20,")!.pid == 123 && parseNettopRow("time,,bytes_in,bytes_out,") == nil)
     let nr = netRates(prev: [1: (100, 50), 2: (500, 0)], cur: [1: (300, 150), 2: (400, 0), 3: (9, 9)], dt: 2)
     assert(nr.count == 1 && nr[1]! == (100, 50), "new pid and reset counters skipped: \(nr)")
-    if ProcessInfo.processInfo.environment["MENUBARAI_NETTOP"] != nil {  // slow (~7 s): nettop streaming end to end
+    if ProcessInfo.processInfo.environment["MACUTILS_NETTOP"] != nil {  // slow (~7 s): nettop streaming end to end
         let nt = NetTop()
         nt.setRunning(true)
         RunLoop.main.run(until: Date().addingTimeInterval(7))
