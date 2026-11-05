@@ -4,7 +4,7 @@ import SwiftUI
 /// Something the radial quick panel can do. Stored as JSON in `quick.tiles`.
 enum QuickTile: Codable, Hashable, Identifiable {
     enum Builtin: String, Codable, CaseIterable {
-        case notepad, clipboard, mixer, wifi, keepAwake, playPause, next, previous, settings, lock, screenshot, missionControl
+        case notepad, clipboard, mixer, wifi, keepAwake, playPause, next, previous, settings, lock, screenshot, missionControl, textGrab
         var title: String {
             switch self {
             case .notepad: return "Notepad"
@@ -19,6 +19,7 @@ enum QuickTile: Codable, Hashable, Identifiable {
             case .lock: return "Lock Screen"
             case .screenshot: return "Screenshot"
             case .missionControl: return "Mission Control"
+            case .textGrab: return "Text Grab"
             }
         }
         var icon: String {
@@ -35,6 +36,7 @@ enum QuickTile: Codable, Hashable, Identifiable {
             case .lock: return "lock.fill"
             case .screenshot: return "camera.viewfinder"
             case .missionControl: return "rectangle.3.group"
+            case .textGrab: return "text.viewfinder"
             }
         }
     }
