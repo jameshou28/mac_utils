@@ -329,7 +329,7 @@ struct CalendarWidget: View {
                     .font(.system(size: 11, weight: .bold)).foregroundStyle(.secondary).textCase(.uppercase)
             }
             if events.denied {
-                Text("Allow Calendars access in System Settings → Privacy to see events.")
+                Text("Allow Calendar access to see events.")
             } else if list.isEmpty {
                 Text(day == nil ? "Nothing left today!" : "No events")
             }

@@ -205,7 +205,7 @@ struct BluetoothPage: View {
                     ForEach([10, 15, 20, 30], id: \.self) { Text("At \($0)%").tag($0) }
                 }
             } header: { Text("Alerts") } footer: {
-                Text("The menu bar uses Apple's Bluetooth icon. Batteries show for AirPods and Magic Mouse/Keyboard/Trackpad while connected. Click a device to connect or disconnect it.")
+                Text("Click a device to connect or disconnect it. Battery levels show for AirPods and Magic accessories.")
             }
         }
         .formStyle(.grouped)

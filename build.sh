@@ -32,14 +32,14 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>CFBundleShortVersionString</key><string>1.0</string>
   <key>CFBundleVersion</key><string>1</string>
   <key>LSMinimumSystemVersion</key><string>26.0</string>
-  <key>NSCalendarsFullAccessUsageDescription</key><string>Mac Utils shows your upcoming events in the Calendar widget.</string>
-  <key>NSAudioCaptureUsageDescription</key><string>Mac Utils taps an app's audio to change its volume or send it to another output in the volume mixer.</string>
-  <key>NSAppleEventsUsageDescription</key><string>Mac Utils shows what's playing in Spotify or Music and controls playback.</string>
+  <key>NSCalendarsFullAccessUsageDescription</key><string>Mac Utils shows your upcoming events.</string>
+  <key>NSAudioCaptureUsageDescription</key><string>Mac Utils changes per-app volume and output.</string>
+  <key>NSAppleEventsUsageDescription</key><string>Mac Utils shows and controls what's playing.</string>
   <key>NSLocationUsageDescription</key><string>Mac Utils shows the weather where you are.</string>
   <key>NSLocationWhenInUseUsageDescription</key><string>Mac Utils shows the weather where you are.</string>
-  <key>NSBluetoothAlwaysUsageDescription</key><string>Mac Utils connects and disconnects your Bluetooth devices from the menu bar.</string>
-  <key>NSMicrophoneUsageDescription</key><string>Mac Utils listens while you hold Fn to dictate. Audio is transcribed on this Mac.</string>
-  <key>NSSpeechRecognitionUsageDescription</key><string>Mac Utils turns what you dictate into text on this Mac.</string>
+  <key>NSBluetoothAlwaysUsageDescription</key><string>Mac Utils connects your Bluetooth devices.</string>
+  <key>NSMicrophoneUsageDescription</key><string>Mac Utils listens while you hold Fn to dictate.</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>Mac Utils transcribes dictation on this Mac.</string>
   <key>LSUIElement</key><true/>
 </dict></plist>
 PLIST

@@ -29,12 +29,12 @@ enum Feature: String, CaseIterable, Identifiable {
     }
     var detail: String {
         switch self {
-        case .claude: return "Usage in the menu bar, session alerts"
+        case .claude: return "Usage and session alerts"
         case .keepAwake: return "Stop the Mac from sleeping"
-        case .notepad: return "Quick markdown notes from a shortcut"
+        case .notepad: return "Markdown notes from a shortcut"
         case .clipboard: return "Clipboard history"
-        case .textGrab: return "Copy the text in any part of the screen"
-        case .dictation: return "Hold Fn to speak instead of type"
+        case .textGrab: return "Copy text from anywhere on screen"
+        case .dictation: return "Hold Fn to type by voice"
         case .island: return "Live activities around the notch"
         case .quickPanel: return "Three-finger click ring"
         case .mixer: return "Per-app volume and output"
@@ -174,7 +174,7 @@ struct FeaturesPage: View {
                     }
                 }
             } footer: {
-                Text("A feature that's off is hidden everywhere and stops running. Its settings are kept for when you turn it back on.")
+                Text("Off hides a feature and stops it. Its settings are kept.")
             }
         }
         .formStyle(.grouped)

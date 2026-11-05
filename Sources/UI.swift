@@ -505,7 +505,7 @@ struct HomePage: View {
                     Text("Tinted").tag("regular")
                 }
                 .pickerStyle(.segmented)
-                .help("Clear lets more of the wallpaper through; Tinted is darker and easier to read on busy wallpapers.")
+                .help("Tinted is easier to read on busy wallpapers.")
             }
             Section {
                 accountRow(.claude, accounts.claude, accounts.claudeOK)
@@ -517,7 +517,7 @@ struct HomePage: View {
                         Spacer()
                         Button("Refresh") { accounts.refresh() }.buttonStyle(.link).font(.caption)
                     }
-                    Text("Sign in with your Claude Code or Codex account. Refreshes every 3 minutes.")
+                    Text("Refreshes every 3 minutes.")
                         .font(.caption).fontWeight(.regular).foregroundStyle(.secondary)
                 }
             }
@@ -546,7 +546,7 @@ struct HomePage: View {
                 .confirmationDialog("Sign in to Codex again?", isPresented: $confirmCodexRelogin) {
                     Button("Sign in again") { startLogin(.codex) }
                 } message: {
-                    Text("Codex signs out your current login as soon as a new sign-in starts. If you cancel, Codex stays signed out until you finish signing in.")
+                    Text("A new Codex sign-in signs you out until it finishes.")
                 }
             }
         }
@@ -588,7 +588,7 @@ struct LoginPanel: View {
                 }
                 Text("Waiting for you to approve… The code expires in 15 minutes.").font(.caption).foregroundStyle(.secondary)
             case .waiting:
-                Text("Your browser opened claude.ai. Approve the Claude Code sign-in there.")
+                Text("Approve the sign-in in your browser.")
                 if let url = session.url { Button("Open the sign-in page again") { NSWorkspace.shared.open(url) }.buttonStyle(.link) }
                 if session.needsCode {
                     HStack {
@@ -603,7 +603,7 @@ struct LoginPanel: View {
             case .failed(let why):
                 Label(why, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).lineLimit(3)
             case .cancelled:
-                Text(session.provider == .codex ? "Sign-in cancelled. Codex is now signed out; sign in to use it again." : "Sign-in cancelled.")
+                Text(session.provider == .codex ? "Sign-in cancelled. Codex is signed out." : "Sign-in cancelled.")
                     .foregroundStyle(.secondary)
             }
         }
@@ -667,7 +667,7 @@ struct DropdownPage: View {
                 .padding(.vertical, 4)
                 Button("Reset color coding") { UsagePalette.keys.forEach { Prefs.d.removeObject(forKey: $0) } }
             } header: { Text("Color coding") } footer: {
-                Text("Applies to the dropdown bars and percentages, and the % in the menu bar.")
+                Text("Colors the dropdown bars and the menu bar %.")
             }
         }
         .formStyle(.grouped)
@@ -698,7 +698,7 @@ struct MenuBarPage: View {
                 Picker("Usage % next to the symbol", selection: $menuPercent) {
                     ForEach(Prefs.percentChoices, id: \.0) { Text($0.1).tag($0.0) }
                 }
-            } footer: { Text("Shows % used, colored with the Dropdown page's color coding. Nothing shows if that provider is hidden or has no such limit.") }
+            } footer: { Text("Shows % used, in the Dropdown colors.") }
             Section {
                 ForEach(Prefs.states, id: \.key) { StateStyleRow($0) }
                 Button("Reset symbols and colors") {
@@ -759,7 +759,7 @@ struct NotificationsPage: View {
                 .disabled(style == "system")
             } header: { Text("Claude Code sessions") } footer: {
                 if notificationsBlocked {
-                    Text("macOS notifications are off for Mac Utils, so plain alerts are used. Turn them on in System Settings › Notifications.")
+                    Text("Notifications are off for Mac Utils, so plain alerts are used.")
                 }
             }
         }

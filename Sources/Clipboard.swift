@@ -381,7 +381,7 @@ struct ClipboardPage: View {
                 Toggle("Keep clipboard history", isOn: $enabled)
                 ShortcutRecorder(hotKey: HotKey.clipboard).disabled(!enabled)
                 Button("Open Clipboard History") { store.toggle() }.disabled(!enabled)
-            } footer: { Text("Opens the history from any app. Copies that password managers mark as concealed are never saved.") }
+            } footer: { Text("Opens history from any app. Passwords from password managers are never saved.") }
             Section {
                 Picker("Keep the last", selection: $limit) { ForEach(ClipPrefs.limits, id: \.self) { Text("\($0) items").tag($0) } }
                 Toggle("Paste the item when picked", isOn: $paste)
@@ -391,8 +391,8 @@ struct ClipboardPage: View {
                     }
                 }
             } footer: {
-                Text(paste ? (trusted ? "Picking an item pastes it into the app you were using." : "Pasting needs Accessibility. Until then, picking an item only copies it.")
-                     : "Picking an item copies it; paste it yourself with ⌘V.")
+                Text(paste ? (trusted ? "Picking an item pastes it." : "Pasting needs Accessibility. Until then, items are only copied.")
+                     : "Picking an item only copies it.")
             }
             Section("History") {
                 LabeledContent("Saved") { Text("\(store.clips.count) items · \(store.clips.filter(\.pinned).count) pinned") }

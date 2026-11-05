@@ -301,7 +301,7 @@ struct KeepAwakeMenu: View {
                                          set: { $0 ? awake.startClaude() : awake.stop() }))
                     .toggleStyle(.switch).labelsHidden().controlSize(.mini).tint(tint)
             }
-            .help("Stay awake while any Claude Code session is working, then stop once they've been idle a while")
+            .help("Stay awake while Claude Code is working")
         }
         .padding(.horizontal, 14).padding(.vertical, 6)
         .frame(width: menuWidth)
@@ -362,7 +362,7 @@ struct KeepAwakePage: View {
                     ForEach([(60.0, "1 min"), (120.0, "2 min"), (300.0, "5 min"), (600.0, "10 min"), (1800.0, "30 min")], id: \.0) { Text($0.1).tag($0.0) }
                 }
             } footer: {
-                Text("Claude mode stays on while any Claude Code session (personal or work) is working or waiting on you, including sessions you open later, then turns off once they've all been idle for the time above. Right-click again to stop.")
+                Text("Stays on while Claude Code is working or waiting on you.")
             }
             Section("Icon") {
                 LabeledContent("Active icon") {
@@ -413,7 +413,7 @@ struct KeepAwakePage: View {
                     }
             } footer: {
                 Text(installing ? "Waiting for your password…"
-                     : "Applied whenever Keep Awake is on. The first time asks for your password once, to allow only `pmset disablesleep`.")
+                     : "Applies while Keep Awake is on. Asks for your password once.")
             }
         }
         .formStyle(.grouped)

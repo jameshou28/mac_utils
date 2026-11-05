@@ -255,13 +255,13 @@ struct MenuBarItemsPage: View {
                 }
                 .frame(minHeight: CGFloat(order.count) * 29)
             } header: { Text("In the menu bar, left to right") } footer: {
-                Text("Drag to reorder. ⌘-dragging an icon in the menu bar itself works too and shows up here.")
+                Text("Drag to reorder, or ⌘-drag icons in the menu bar.")
             }
             if !hidden.isEmpty {
                 Section("Add") { ForEach(hidden) { b in row(b, shown: false, canRemove: false) } }
             }
             Section {
-                Text("Turn off Apple's Battery and Sound items so only Mac Utils' show (Wi-Fi, Bluetooth and Focus stay Apple's): System Settings › Control Center › “Don't Show in Menu Bar”.")
+                Text("To avoid duplicates, hide Apple's Battery and Sound in System Settings › Control Center.")
                     .font(.callout).foregroundStyle(.secondary)
                 Button("Open Control Center Settings…") {
                     NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.ControlCenter-Settings.extension")!)

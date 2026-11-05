@@ -79,7 +79,7 @@ struct TextGrabPage: View {
                 TileToggle(title: "Show in Quick Panel", tile: .builtin(.textGrab))
                 Button("Grab Text Now") { TextGrab.start() }
             } footer: {
-                Text("Drag over any part of the screen; the text in it is read on this Mac and copied (it also shows up in Clipboard history). Esc cancels. Needs Screen Recording permission.")
+                Text("Drag over the screen to copy its text. Runs on this Mac. Needs Screen Recording.")
             }
         }
         .formStyle(.grouped)
