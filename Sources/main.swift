@@ -621,6 +621,25 @@ func selftest() {
 }
 
 if CommandLine.arguments.contains("--selftest") { selftest(); exit(0) }
+// `--dictate-test <seconds>`: record from the mic, transcribe, print (checks the dictation pipeline without Fn)
+if let i = CommandLine.arguments.firstIndex(of: "--dictate-test") {
+    let secs = CommandLine.arguments.count > i + 1 ? Double(CommandLine.arguments[i + 1]) ?? 4 : 4
+    let d = Dictation.shared
+    var done = false
+    if CommandLine.arguments.count > i + 1, FileManager.default.fileExists(atPath: CommandLine.arguments[i + 1]) {
+        Task { print("FILE TEXT: [\((try? await Dictation.transcribe(file: URL(fileURLWithPath: CommandLine.arguments[i + 1]))) ?? "error")]"); done = true }
+        while !done { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+        exit(0)
+    }
+    d.onText = { print("TEXT: [\($0)]"); done = true }
+    d.start()
+    RunLoop.main.run(until: Date().addingTimeInterval(secs))
+    print("level now \(d.level), phase \(String(describing: d.phase))")
+    d.finish()
+    let end = Date().addingTimeInterval(20)
+    while !done, d.phase != nil || Date() < end, Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+    exit(0)
+}
 // `--test-tap`: tap a short afplay loop at 20% for 2 s through the real engine, then tear down.
 if CommandLine.arguments.contains("--test-tap") {
     testTap()
