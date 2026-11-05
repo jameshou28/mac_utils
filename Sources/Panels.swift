@@ -19,6 +19,7 @@ final class FloatPanel: NSPanel, NSWindowDelegate {
         titlebarAppearsTransparent = true
         [.closeButton, .miniaturizeButton, .zoomButton].forEach { standardWindowButton($0)?.isHidden = true }
         isFloatingPanel = true
+        appearance = AppAppearance.current
         level = .floating
         hidesOnDeactivate = false
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]

@@ -37,6 +37,58 @@ enum Prefs {
     static var muteWhenFocused: Bool { d.object(forKey: "muteWhenFocused") as? Bool ?? true }
 }
 
+enum AppearanceMode: String, CaseIterable, Identifiable {
+    case system, light, dark
+    var id: String { rawValue }
+    var title: String { rawValue.capitalized }
+    var name: NSAppearance.Name? {
+        switch self {
+        case .system: return nil
+        case .light: return .aqua
+        case .dark: return .darkAqua
+        }
+    }
+
+    static func stored(_ raw: String?) -> AppearanceMode { raw.flatMap(AppearanceMode.init(rawValue:)) ?? .system }
+}
+
+/// Appearance for Mac Utils' own windows and menus. The island and Quick Panel stay dark.
+enum AppAppearance {
+    static let key = "appearance.mode"
+    static var mode: AppearanceMode { .stored(Prefs.d.string(forKey: key)) }
+    static var current: NSAppearance? { mode.name.flatMap(NSAppearance.init(named:)) }
+    private static var last = mode
+    private static var observer: NSObjectProtocol?
+
+    static func start() {
+        apply()
+        guard observer == nil else { return }
+        observer = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { _ in
+            let now = mode
+            guard now != last else { return }
+            last = now
+            apply()
+        }
+    }
+
+    static func apply() {
+        let appearance = current
+        NSApp.windows.filter(manages).forEach { $0.appearance = appearance }
+        MenuBar.shared.applyAppearance()
+    }
+
+    /// Status-item windows stay in the menu bar's appearance; the island and Quick Panel are always dark.
+    static func manages(_ window: NSWindow) -> Bool {
+        if window is IslandPanel || window is RingPanel { return false }
+        return window is NSPanel || window is KeyWindow || window.title == "Mac Utils Settings"
+    }
+
+    static func apply(to menu: NSMenu) {
+        menu.appearance = current
+        menu.items.compactMap(\.submenu).forEach { apply(to: $0) }
+    }
+}
+
 extension NSColor {
     convenience init?(hex: String) {
         let h = hex.trimmingCharacters(in: CharacterSet(charactersIn: "# "))
@@ -361,7 +413,7 @@ extension SettingsPage {
     /// Extra words each page answers to in the sidebar search.
     var keywords: String {
         switch self {
-        case .home: return "login launch accounts sign in claude codex"
+        case .home: return "login launch accounts sign in claude codex appearance system light dark theme"
         case .notifications: return "alerts ready needs you sound"
         case .dropdown: return "layout compact full colors thresholds usage"
         case .menuBar: return "symbol percent limit color claude icon"
@@ -417,6 +469,7 @@ struct SettingsPageView: View {
 
 struct HomePage: View {
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
+    @AppStorage(AppAppearance.key) private var appearance = AppearanceMode.system
     @StateObject private var accounts = AccountStatus()
     @State private var login: LoginSession?
     @State private var confirmCodexRelogin = false
@@ -430,6 +483,11 @@ struct HomePage: View {
                         do { try on ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister() }
                         catch { NSLog("launch at login: \(error)"); launchAtLogin = SMAppService.mainApp.status == .enabled }
                     }
+                Picker("Appearance", selection: $appearance) {
+                    ForEach(AppearanceMode.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .onChange(of: appearance) { AppAppearance.apply() }
             }
             Section {
                 accountRow(.claude, accounts.claude, accounts.claudeOK)

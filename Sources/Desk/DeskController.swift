@@ -150,6 +150,7 @@ final class Desk: NSObject, NSMenuDelegate {
     func makeWindow(_ k: Kind, key: String, frame: NSRect) -> NSWindow {
         let w = KeyWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
         w.isOpaque = false
+        w.appearance = AppAppearance.current
         w.backgroundColor = .clear
         w.hasShadow = false
         w.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]  // stationary: stay put during Show Desktop / Mission Control
@@ -161,6 +162,7 @@ final class Desk: NSObject, NSMenuDelegate {
         host.wantsLayer = true
         host.layer?.cornerRadius = 22
         let menu = NSMenu()
+        AppAppearance.apply(to: menu)
         menu.title = k.rawValue
         menu.delegate = self
         host.menu = menu
@@ -243,6 +245,7 @@ final class Desk: NSObject, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         guard let k = Kind(rawValue: menu.title) else { return }
+        AppAppearance.apply(to: menu)
         menu.removeAllItems()
         for s in WSize.allCases {
             menu.addItem(item(s.title, on: sizeOf(k) == s) { defaults.set(s.rawValue, forKey: "size.\(k.rawValue)"); self.settle(k) })
@@ -264,6 +267,7 @@ final class Desk: NSObject, NSMenuDelegate {
         accentMenu.submenu!.addItem(.separator())
         accentMenu.submenu!.addItem(item("Custom…", on: !accentPresets.contains { $0.hex == current }) {
             let panel = NSColorPanel.shared
+            panel.appearance = AppAppearance.current
             panel.color = accentNS
             panel.showsAlpha = false
             panel.setTarget(self)

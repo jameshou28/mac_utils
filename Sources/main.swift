@@ -110,6 +110,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
     var statsItems: StatsItems?
 
     func applicationDidFinishLaunching(_ n: Notification) {
+        AppAppearance.start()
+        AppAppearance.apply(to: menu)
         menu.delegate = self
         MenuBar.shared.register(.claude, length: NSStatusItem.variableLength) { [weak self] it in
             guard let self else { return }
@@ -227,6 +229,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
     // MARK: Menu (rebuilt each time it opens)
 
     func menuNeedsUpdate(_ menu: NSMenu) {
+        AppAppearance.apply(to: menu)
         refresh()
         if Date().timeIntervalSince(lastFetch) > 60 { fetchUsage() }
         menu.removeAllItems()
@@ -291,6 +294,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
             NotificationCenter.default.addObserver(forName: .accountsChanged, object: nil, queue: .main) { [weak self] _ in self?.fetchUsage() }
             let w = NSWindow(contentViewController: NSHostingController(rootView: SettingsView()))
             w.title = "Mac Utils Settings"
+            w.appearance = AppAppearance.current
             w.styleMask = [.titled, .closable, .miniaturizable, .fullSizeContentView]
             w.toolbarStyle = .unified
             w.isReleasedWhenClosed = false
@@ -605,7 +609,8 @@ func selftest() {
     a.menuNeedsUpdate(m)
     print("title: \(a.menuTitle().string)")
     print("menu width: \(Int(m.size.width))")
-    assert(m.size.width <= menuWidth + 1, "Claude menu as wide as the others (\(m.size.width))")
+    let nativeMenuChrome: CGFloat = 8
+    assert(m.size.width <= menuWidth + nativeMenuChrome + 1, "Claude menu as wide as the others, including native chrome (\(m.size.width))")
     m.items.forEach { print($0.isSeparatorItem ? "  ———" : $0.view != nil ? "  [view \(Int($0.view!.frame.width))x\(Int($0.view!.frame.height))]" : "  " + $0.title) }
     print("usage: \(a.usage.map { "\($0.source): " + $0.limits.map { "\($0.label) \(Int($0.pct))%" }.joined(separator: ", ") })")
     print("selftest ok")

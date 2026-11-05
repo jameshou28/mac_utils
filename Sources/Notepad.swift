@@ -500,6 +500,7 @@ final class Notepad: NSObject, NSWindowDelegate {
         p.titlebarAppearsTransparent = true
         [.closeButton, .miniaturizeButton, .zoomButton].forEach { p.standardWindowButton($0)?.isHidden = true }
         p.isFloatingPanel = true
+        p.appearance = AppAppearance.current
         p.level = .floating
         p.hidesOnDeactivate = false
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -728,6 +729,7 @@ struct NotepadPage: View {
 
     func chooseFolder(from dir: URL) {
         let panel = NSOpenPanel()
+        panel.appearance = AppAppearance.current
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.canCreateDirectories = true
