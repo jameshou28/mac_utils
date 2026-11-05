@@ -18,10 +18,11 @@ let accounts: [(name: String, dir: URL)] = ProcessInfo.processInfo.environment["
 
 struct Session: Equatable {
     let id: String, pid: pid_t, name: String, cwd: String, account: String
-    let status: String  // busy | idle | waiting
+    let status: String  // busy | idle | waiting | running (process detected, detailed state unknown)
     let waitingFor: String?
     let since: Date
     var agent: String = "Claude Code"
+    var terminalTTY: String? = nil
 }
 
 struct Limit { let label: String, pct: Double, resetsAt: Date }
@@ -260,6 +261,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
             let (glyph, text): (String, String) = switch s.status {
             case "busy": ("◐", "working \(duration(now.timeIntervalSince(s.since)))")
             case "waiting": ("●", "needs you — \(s.waitingFor ?? "input")")
+            case "running": ("◯", "running in terminal")
             default: ("✳", "ready")
             }
             let acct = accounts.count > 1 && s.account != "Personal" ? s.account : nil
@@ -645,6 +647,12 @@ if let i = CommandLine.arguments.firstIndex(of: "--agent-hook"), i + 1 < Command
     AgentBridge.runHook(provider); exit(0)
 }
 if CommandLine.arguments.contains("--agent-selftest") { agentSelftests(); exit(0) }
+if CommandLine.arguments.contains("--agent-list-terminals") {
+    for session in TerminalAgents.read() {
+        print("\(session.agent) · pid \(session.pid) · \(session.terminalTTY ?? "unknown terminal") · \(session.name)")
+    }
+    exit(0)
+}
 if let i = CommandLine.arguments.firstIndex(of: "--agent-preview"), i + 1 < CommandLine.arguments.count {
     agentPreview(directory: CommandLine.arguments[i + 1]); exit(0)
 }

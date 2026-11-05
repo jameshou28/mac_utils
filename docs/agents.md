@@ -2,19 +2,27 @@
 
 The main Mac Utils menu bar icon opens Agents. Right-click opens the existing usage menu. Agents is the first sidebar destination and the first default notch module. Other utility features remain available through their existing settings, menu items, shortcuts and widgets.
 
+## Existing terminal discovery
+
+Claude Code and Codex terminal processes are detected automatically, including sessions that were running before Mac Utils opened. Discovery reads only this user's process identities, controlling TTYs, working directories and start times; it does not read terminal input, start a new agent, or edit CLI configuration. Background app-server helpers and duplicate child CLI processes are excluded. Process discovery runs off the UI thread.
+
+Claude's native session files and optional hook records provide richer state when available. Otherwise a process is labeled **Running in terminal**, without claiming to know whether it is working, ready or awaiting approval. Detailed activity and GUI request controls remain optional hook features. `--agent-list-terminals` prints discovered terminal sessions for diagnosis.
+
+Jake's local preferences hide all menu bar items and disable desktop widgets. The collapsed notch requires the pointer in the top 6 pixels of its screen; once expanded, its entire panel remains interactive. Other users can keep the optional menu bar items or widgets.
+
 ## Integration behavior
 
 | Agent | Session status / tool history | Permission decisions | Questions / plans | Usage |
 | --- | --- | --- | --- | --- |
 | Claude Code | Native session files plus lifecycle hooks (primary integration) | Allow once / deny | Questions, multiple selections, free text; Markdown plan review when the hook supplies plan text | Existing official CLI usage reader |
-| Codex | Lifecycle hooks (primary integration) | Allow once / deny | Continue in Codex for questions / plans | Existing app-server usage reader |
+| Codex | Automatic terminal discovery plus optional lifecycle hooks (primary integration) | Allow once / deny | Continue in Codex for questions / plans | Existing app-server usage reader |
 | Gemini CLI | Lifecycle hooks | Continue in terminal | Continue in terminal | Not implemented |
 
 The protocol and subprocess tests use isolated fixtures. They do **not** establish compatibility with every installed CLI version. In particular, Codex requires lifecycle hooks enabled and trusted in its own UI. A deployment that runs its orchestration in the cloud may not invoke local command hooks.
 
 ## Setup and removal
 
-Open Agents → Connections. Connect adds command hooks to the provider's JSON config and copies the current Mac Utils executable to a stable private agent-bridge path. This copy continues working when the application bundle moves. Reconnect after updating Mac Utils to refresh the bridge executable.
+Existing Claude/Codex terminals require no connection step. For optional richer controls, open Agents → Connections. Connect adds command hooks to the provider's JSON config and copies the current Mac Utils executable to a stable private agent-bridge path. This copy continues working when the application bundle moves. Reconnect after updating Mac Utils to refresh the bridge executable.
 
 - Claude: `$CLAUDE_CONFIG_DIR/settings.json`, otherwise `~/.claude/settings.json`.
 - Codex: `$CODEX_HOME/hooks.json`, otherwise `~/.codex/hooks.json`.
@@ -34,7 +42,7 @@ Commands, file paths and prompt snippets can contain sensitive material. They st
 
 ## Terminal return
 
-Process ancestry identifies the host application. Hooked iTerm2 sessions also retain their stable session ID for exact tab/pane selection. Terminal.app sessions use their controlling TTY to select the exact tab. Other hosts currently activate the containing application and explicitly tell you to select the relevant session when multiple tabs are open. Missing or detached terminals produce an actionable message. Automation permission may be required for exact iTerm2 selection.
+Process ancestry identifies the existing host application. Passive terminal discovery captures its TTY without hooks. Hooked iTerm2 sessions also retain their stable session ID for exact tab/pane selection. Terminal.app sessions use their controlling TTY to select the exact tab. Other hosts currently activate the containing application and explicitly tell you to select the relevant session when multiple tabs are open. Missing or detached terminals produce an actionable message. Automation permission may be required for exact iTerm2 selection.
 
 ## Public product analysis and remaining parity
 
@@ -81,7 +89,7 @@ The Oxfords mechanical checker currently scans no Swift files. Native UI review 
 
 ## Current verification limits
 
-Debug and release compilation and isolated tests passed. The existing full-app `--selftest` stops at `main.swift`'s disk-capacity assertion because its current root-volume API reports zero free bytes on this system; this is outside the agent implementation. The new Swift checks also run at the start of that full selftest. Live authenticated Claude/Codex sessions, Automation consent and Wispr Flow coexistence still need a desktop pass.
+Debug and release compilation and isolated tests passed. Live read-only process discovery identified three already-running Codex terminal sessions with their distinct TTYs and project directories, excluding the app-server daemons. The existing full-app `--selftest` stops at `main.swift`'s disk-capacity assertion because its current root-volume API reports zero free bytes on this system; this is outside the agent implementation. The new Swift checks also run at the start of that full selftest. Live authenticated Claude/Codex sessions, Automation consent and Wispr Flow coexistence still need a desktop pass.
 
 A local `Mac Utils.app` was packaged using the repository's existing bundle/signing steps. CMake is unavailable in this environment, so the existing vendored media helper was compiled with system Clang using the same sources, ARC flags, frameworks and universal architectures specified by its CMake file. The normal `build.sh` still expects CMake. The local packaging run used `--agent-selftest` rather than claiming the unrelated full-app selftest passed. No app was installed, no CLI configuration was changed, and no hooks were connected during verification.
 

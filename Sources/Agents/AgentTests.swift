@@ -9,6 +9,23 @@ func agentSelftests() {
         if let previous { setenv("MACUTILS_AGENT_DIR", previous, 1) } else { unsetenv("MACUTILS_AGENT_DIR") }
     }
     do {
+        let processes = """
+          11 1 501 ttys000 /usr/local/bin/codex
+          12 11 501 ttys000 /opt/codex
+          13 1 501 ?? /opt/codex
+          14 1 502 ttys001 /opt/claude
+          15 1 501 ttys002 codex --existing-terminal
+          16 1 501 ttys003 /usr/local/bin/claude
+          17 1 501 ttys003 /some/app-server-daemon/bin/codex
+          18 1 501 ttys004 /usr/local/bin/codex-helper
+          19 11 501 ttys005 /usr/local/bin/codex
+        """
+        assert(TerminalAgents.parse(processes, uid: 501).map(\.pid) == [11, 15, 16, 19], "Discover this user's terminal CLIs; keep different terminals, deduplicate wrappers and omit daemons")
+        let hit = NSRect(x: 400, y: 700, width: 300, height: 110)
+        let hover = islandHoverRect(hitRect: hit, screenTop: 800, expanded: false)
+        assert(hover.contains(NSPoint(x: 500, y: 800)) && hover.contains(NSPoint(x: 500, y: 795)))
+        assert(!hover.contains(NSPoint(x: 500, y: 793)) && !hover.contains(NSPoint(x: 300, y: 800)))
+        assert(islandHoverRect(hitRect: hit, screenTop: 800, expanded: true) == hit, "Expanded island remains interactive below the trigger strip")
         let unrelated: [String: Any] = ["env": ["KEEP": "yes"], "hooks": ["Stop": [["matcher": "", "hooks": [["type": "command", "command": "echo keep"]]]]]]
         for provider in AgentProvider.allCases {
             let url = dir.appendingPathComponent("config/\(provider.rawValue).json")

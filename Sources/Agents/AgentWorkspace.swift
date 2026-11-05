@@ -50,8 +50,8 @@ struct AgentWorkspace: View {
                 if hub.sessions.isEmpty {
                     ContentUnavailableView {
                         Label("Your agents appear here", systemImage: "terminal")
-                    } description: { Text("Connect an agent, then start a session in your terminal.") }
-                    actions: { Button("Connect agents") { tab = "Connections" }.buttonStyle(.borderedProminent) }
+                    } description: { Text("Claude Code and Codex sessions already running in your terminals appear automatically.") }
+                    actions: { Button("Refresh sessions") { hub.discoverTerminals() } }
                 } else if visible.isEmpty {
                     ContentUnavailableView {
                         Label("No matching sessions", systemImage: "magnifyingglass")
@@ -105,7 +105,7 @@ struct AgentWorkspace: View {
                     HStack(alignment: .top) {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(provider.title).font(.headline)
-                            Text(installed ? "Hooks connected; restart existing sessions." : "Not connected").foregroundStyle(.secondary)
+                            Text(installed ? "Optional hooks connected; restart sessions to load changes." : provider == .gemini ? "Not connected" : "Terminal monitoring is automatic. Extra controls are off.").foregroundStyle(.secondary)
                             Text(provider == .gemini ? "Live status and activity. Answer requests in Gemini's terminal." : provider == .claude ? "Status, permissions, questions and plan review." : "Status, activity and permission decisions. Requires a Codex version with hooks enabled and trusted.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
@@ -113,8 +113,8 @@ struct AgentWorkspace: View {
                         Button(installed ? "Disconnect" : "Connect") { hub.connect(provider, on: !installed) }
                     }.padding(.vertical, 6)
                 }
-            } header: { Text("Agent connections") } footer: {
-                Text("Connect adds only Mac Utils hooks and saves a backup beside the config. Disconnect removes those hooks. No account or API key is needed. Commands and prompts stay in your private local agent folder.")
+            } header: { Text("Optional hook controls") } footer: {
+                Text("Existing Claude/Codex terminals are detected without setup. Connect enables extra controls using Mac Utils hooks and saves a config backup. Disconnect removes those hooks. No account or API key is needed.")
             }
             Section("Controls") {
                 ShortcutRecorder(hotKey: .agents)
@@ -181,9 +181,9 @@ struct AgentSessionLabel: View {
         VStack(alignment: .leading, spacing: 4) {
             if showName { Text(session.name).font(.callout.weight(.semibold)).lineLimit(1).truncationMode(.middle) }
             HStack(spacing: 6) {
-                Image(systemName: session.status == "waiting" ? "exclamationmark.circle" : session.status == "busy" ? "circle.dotted" : "checkmark.circle")
+                Image(systemName: session.status == "waiting" ? "exclamationmark.circle" : session.status == "busy" ? "circle.dotted" : session.status == "running" ? "terminal" : "checkmark.circle")
                     .foregroundStyle(session.status == "waiting" ? Color.orange : .secondary)
-                Text(session.agent + " · " + (session.status == "waiting" ? "Needs you" : session.status == "busy" ? "Working" : "Ready"))
+                Text(session.agent + " · " + (session.status == "waiting" ? "Needs you" : session.status == "busy" ? "Working" : session.status == "running" ? "Running in terminal" : "Ready"))
             }.font(.caption).foregroundStyle(.secondary)
             if let why = session.waitingFor { Text(why).font(.caption).lineLimit(2).foregroundStyle(.secondary) }
         }.frame(maxWidth: .infinity, alignment: .leading)
@@ -326,8 +326,8 @@ struct IslandAgents: View {
                 } else { AgentRequestView(request: request, compact: true) }
             }
             if hub.sessions.isEmpty {
-                Text("Connect an agent to follow its sessions here.").font(.callout).foregroundStyle(.secondary)
-                Button("Connect agents") { openSettingsPage(.agents) }
+                Text("Existing Claude Code and Codex terminals appear here automatically.").font(.callout).foregroundStyle(.secondary)
+                Button("Refresh sessions") { hub.discoverTerminals() }
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 10) {

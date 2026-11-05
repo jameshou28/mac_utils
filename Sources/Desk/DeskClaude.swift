@@ -137,7 +137,7 @@ struct ClaudeWidget: View {
                             VStack(alignment: .leading, spacing: 0) {
                                 Text(s.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                                 Text(s.status == "waiting" ? "Needs you · \(s.waitingFor ?? "input")"
-                                     : s.status == "busy" ? "Working \(duration(now.timeIntervalSince(s.since)))" : "Ready")
+                                     : s.status == "busy" ? "Working \(duration(now.timeIntervalSince(s.since)))" : s.status == "running" ? "Running in terminal" : "Ready")
                                     .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
                             }
                             Spacer(minLength: 0)

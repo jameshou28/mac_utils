@@ -2,7 +2,7 @@
 
 A native agent workspace in your menu bar and notch, with the rest of your Mac utilities alongside it.
 
-**Click the main menu bar icon to open Agents.** Right-click it for the existing usage dropdown. Agents are the first navigation destination and the first default notch module.
+**Move your pointer to the top 6 pixels over the notch to open it.** Existing Claude Code and Codex terminal sessions appear automatically. Agents are the first default notch module. If enabled, the main menu bar icon opens Agents and right-click retains the usage dropdown; menu bar icons and desktop widgets can be hidden independently.
 
 - Follow Claude Code, Codex, and Gemini CLI sessions and recent tool activity.
 - Allow or deny individual Claude/Codex permission requests. Review the full request in the notch before allowing it.
@@ -11,7 +11,7 @@ A native agent workspace in your menu bar and notch, with the rest of your Mac u
 - Keep the existing Claude/Codex quota tracking, completion alerts, and agent-linked Keep Awake.
 - Press **Control–Option–Command–A** to open Agents, or change the shortcut in Connections.
 
-Open **Agents → Connections** and click **Connect** for each CLI you use. Restart its sessions to load hooks. Codex requires a version with lifecycle hooks enabled and trusted. Existing config entries are preserved and backed up; **Disconnect** removes only Mac Utils hooks. No hooks are installed just by launching the app.
+No setup or session restart is required to discover existing Claude/Codex terminals. Process-only detection says **Running in terminal** when detailed state is unavailable. For optional approval controls and richer activity, open **Agents → Connections** and click **Connect**; restart those sessions to load hooks. Codex requires a version with lifecycle hooks enabled and trusted. Existing config entries are preserved and backed up; **Disconnect** removes only Mac Utils hooks. No hooks are installed just by launching the app.
 
 **Using Wispr Flow?** Built-in voice typing is off by default. Its switch is in **Home → General** and **Agents → Connections → Controls**. Turning it off removes Fn listeners and cancels recording.
 

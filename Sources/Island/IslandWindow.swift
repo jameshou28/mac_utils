@@ -6,13 +6,14 @@ import SwiftUI
 // (widening for a live activity: music, Claude working, Keep Awake); hovered it springs open to a row of modules.
 // The window spans the screen's top strip but ignores the mouse except over the drawn island, so the menu bar keeps working.
 
-enum IslandActivity: Equatable { case music, claude(Int), agentsWaiting(Int), awake, dictation(recording: Bool) }
+enum IslandActivity: Equatable { case music, claude(Int), agentsWaiting(Int), agentsRunning(Int), awake, dictation(recording: Bool) }
 
 /// What the closed island shows, by priority. Music lingers 3 s after playback stops.
 func islandActivity(hasTrack: Bool, lastPlaying: Date, now: Date, claudeBusy: Int, awake: Bool,
-                    showMusic: Bool, showClaude: Bool, showAwake: Bool, agentsWaiting: Int = 0) -> IslandActivity? {
+                    showMusic: Bool, showClaude: Bool, showAwake: Bool, agentsWaiting: Int = 0, agentsRunning: Int = 0) -> IslandActivity? {
     if showClaude, agentsWaiting > 0 { return .agentsWaiting(agentsWaiting) }
     if showClaude, claudeBusy > 0 { return .claude(claudeBusy) }
+    if showClaude, agentsRunning > 0 { return .agentsRunning(agentsRunning) }
     if showMusic, hasTrack, now.timeIntervalSince(lastPlaying) < 3 { return .music }
     if showAwake, awake { return .awake }
     return nil
@@ -30,6 +31,12 @@ enum IslandMetrics {
     static let openRadii = (top: CGFloat(19), bottom: CGFloat(24))
     static let inset: CGFloat = 12, spacing: CGFloat = 14
     static let windowHeight: CGFloat = 430
+}
+
+/// A collapsed island opens only at the screen's top edge; the expanded panel retains its full hit area.
+func islandHoverRect(hitRect: NSRect, screenTop: CGFloat, expanded: Bool) -> NSRect {
+    if expanded { return hitRect }
+    return NSRect(x: hitRect.minX, y: screenTop - 6, width: hitRect.width, height: 14)
 }
 
 /// Open width: as wide as its modules need (no fixed cap), at least room for the header, at most the screen − 40.
@@ -116,7 +123,8 @@ hasTrack: np != nil, lastPlaying: lastPlaying, now: now,
                                showMusic: d.object(forKey: "island.live.music") as? Bool ?? true,
                                showClaude: d.object(forKey: "island.live.claude") as? Bool ?? true,
                                showAwake: d.bool(forKey: "island.live.awake"),
-                               agentsWaiting: ClaudeStore.shared.sessions.filter { $0.status == "waiting" }.count)
+                               agentsWaiting: ClaudeStore.shared.sessions.filter { $0.status == "waiting" }.count,
+                               agentsRunning: ClaudeStore.shared.sessions.filter { $0.status == "running" }.count)
         if a != activity { withAnimation(.spring(response: 0.42, dampingFraction: 0.8)) { activity = a } }
     }
 }
@@ -237,7 +245,8 @@ final class Island {
     /// Hover in → take the mouse (and open after the delay); hover out → let clicks through and close shortly after.
     func track(_ p: NSPoint) {
         for (panel, vm) in islands {
-            let inside = vm.hitRect.contains(p)
+            let inside = islandHoverRect(hitRect: vm.hitRect, screenTop: vm.screenFrame.maxY,
+                                         expanded: vm.open || IslandState.shared.banner != nil || !Island.hoverOpen).contains(p)
             panel.ignoresMouseEvents = !inside
             guard inside != vm.hovering else { continue }
             let key = ObjectIdentifier(vm)

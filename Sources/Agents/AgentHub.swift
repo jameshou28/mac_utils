@@ -11,10 +11,12 @@ final class AgentHub: ObservableObject {
     @Published var filter = "All"
     @Published var selection: String?
     @Published var nativeSessions: [Session] = []
+    @Published var terminalSessions: [Session] = []
+    private var discovering = false
     private var timer: Timer?
     var frozen = false
     var sessions: [Session] {
-        let native = nativeSessions
+        let native = nativeSessions + terminalSessions.filter { terminal in !nativeSessions.contains { $0.pid == terminal.pid } }
         let hooked = records.map(\.session)
         // Claude's own session files and hooks can report the same CLI process.
         return (hooked + native.filter { n in !hooked.contains { $0.pid == n.pid } }).sorted {
@@ -33,10 +35,11 @@ final class AgentHub: ObservableObject {
     func tick() {
         guard !frozen else { return }
         guard Feature.claude.on else {
-            records = []; requests = []; nativeSessions = []
+            records = []; requests = []; nativeSessions = []; terminalSessions = []
             try? FileManager.default.removeItem(at: AgentBridge.root.appendingPathComponent("listener.json"))
             return
         }
+        discoverTerminals()
         do {
             try AgentBridge.write(JSONSerialization.data(withJSONObject: ["pid": Int(getpid()), "time": Date().timeIntervalSince1970]), to: AgentBridge.root.appendingPathComponent("listener.json"))
             let r = AgentBridge.records().sorted { $0.updated > $1.updated }
@@ -47,6 +50,18 @@ final class AgentHub: ObservableObject {
             if q != requests { requests = q }
             if error?.hasPrefix("Couldn't read agent activity:") == true { error = nil }
         } catch { self.error = "Couldn't read agent activity: \(error.localizedDescription)" }
+    }
+    func discoverTerminals() {
+        guard !frozen, Feature.claude.on, !discovering else { return }
+        discovering = true
+        DispatchQueue.global(qos: .utility).async {
+            let found = TerminalAgents.read()
+            DispatchQueue.main.async {
+                self.discovering = false
+                guard Feature.claude.on else { self.terminalSessions = []; return }
+                if found != self.terminalSessions { self.terminalSessions = found }
+            }
+        }
     }
     func respond(_ request: AgentRequest, allow: Bool, answers: [String: String] = [:], feedback: String = "") {
         do {
@@ -95,7 +110,7 @@ final class AgentHub: ObservableObject {
                 error "Session not found"
             end run
             """
-        } else if app.bundleIdentifier == "com.apple.Terminal", let tty = record?.terminalTTY, !tty.isEmpty {
+        } else if app.bundleIdentifier == "com.apple.Terminal", let tty = record?.terminalTTY ?? session.terminalTTY, !tty.isEmpty {
             targetID = tty
             script = """
             on run argv

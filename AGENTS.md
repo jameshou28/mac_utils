@@ -1,8 +1,10 @@
-# TODO: Agent workspace is the primary Mac Utils feature; keep this checklist current.
+# TODO: Agents live in the hover notch; keep this checklist current.
 
 - [x] Inspect Mac Utils and public Vibe Island / CrewNotch behavior.
-- [x] Make the menu bar icon open the agent workspace by default; right-click retains usage.
+- [x] Jake uses notch-only mode: all Mac Utils menu bar icons and desktop widgets disabled in his preferences; existing optional icons remain available.
 - [x] Put agents first in navigation and the default notch layout; prioritize attention over music.
+- [x] Detect existing Claude/Codex terminal processes automatically; hooks remain optional for detailed state and controls.
+- [x] Require the top 6 pixels to hover-open the collapsed notch; keep its full hit area once expanded.
 - [x] Add shared live sessions, bounded activity history, and pending requests.
 - [x] Implement reversible hook setup. Claude Code and Codex are Jake's first-build priorities; Gemini is secondary.
 - [x] Implement explicit permission decisions, Claude questions, and supplied-plan review; refuse unseen plans.
@@ -12,6 +14,7 @@
 - [x] Finish debug/release builds, package local `Mac Utils.app`, and verify its signature and bundled-executable protocol tests.
 - [x] Document integration behavior, privacy, setup/removal, and product parity in `docs/agents.md`.
 - [ ] Verify hooks and decisions in live authenticated Claude Code and Codex sessions; synthetic tests are not this check.
+- [x] Verify read-only discovery of Jake's three existing Codex terminals and exclude background app-server processes.
 - [ ] Verify exact terminal targeting and Wispr Flow coexistence on the desktop.
 - [ ] Resolve the existing full-app selftest's disk-capacity failure (root volume reports 0 free through its current API).
 - [ ] Add provider adapters beyond Claude/Codex/Gemini, with their own protocol tests.
@@ -23,7 +26,7 @@
 
 Update this list as work lands. Never mark an integration verified from a screenshot or synthetic fixture alone; distinguish protocol tests from live CLI verification.
 
-Agent monitoring and control is the main feature. A normal click on the main menu bar icon opens the agent workspace. Agents come first in the notch and navigation. Preserve the existing utilities and user preferences.
+Agent monitoring and control is the main feature. Jake wants only the hover notch, without menu bar icons or desktop widgets. Detect existing terminal sessions rather than starting new agents or requiring hook setup. If the optional main menu bar icon is enabled, a normal click opens the agent workspace. Agents come first in the notch and navigation. Preserve the existing utilities and user preferences.
 
 Use the Oxfords skill for UI work and read its relevant references. Follow the existing native SwiftUI/AppKit design, system fonts, SF Symbols, and user-selected accent.
 
