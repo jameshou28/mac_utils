@@ -6,7 +6,7 @@ import SwiftUI
 // (widening for a live activity: music, Claude working, Keep Awake); hovered it springs open to a row of modules.
 // The window spans the screen's top strip but ignores the mouse except over the drawn island, so the menu bar keeps working.
 
-enum IslandActivity: Equatable { case music, claude(Int), awake }
+enum IslandActivity: Equatable { case music, claude(Int), awake, dictation(recording: Bool) }
 
 /// What the closed island shows, by priority. Music lingers 3 s after playback stops.
 func islandActivity(hasTrack: Bool, lastPlaying: Date, now: Date, claudeBusy: Int, awake: Bool,
@@ -108,7 +108,8 @@ final class IslandState: ObservableObject {
         let np = NowPlaying.shared.track, now = Date()
         if np?.playing == true { lastPlaying = now }
         let d = Prefs.d
-        let a = islandActivity(hasTrack: np != nil, lastPlaying: lastPlaying, now: now,
+        let a = Dictation.shared.activity ?? islandActivity(  // dictating outranks everything
+hasTrack: np != nil, lastPlaying: lastPlaying, now: now,
                                claudeBusy: ClaudeStore.shared.sessions.filter { $0.status == "busy" }.count,
                                awake: KeepAwake.shared.active,
                                showMusic: d.object(forKey: "island.live.music") as? Bool ?? true,
@@ -195,7 +196,7 @@ final class Island {
         monitors.forEach(NSEvent.removeMonitor)
         monitors = []
         bag = []
-        guard Island.enabled else { return }
+        guard Island.enabled || Dictation.shared.phase != nil else { return }  // dictation shows it even when it's off
         IslandState.shared.start()
         let notched = NSScreen.screens.first { $0.safeAreaInsets.top > 0 }
         let screens = Island.allScreens ? NSScreen.screens : [notched ?? NSScreen.main].compactMap { $0 }
