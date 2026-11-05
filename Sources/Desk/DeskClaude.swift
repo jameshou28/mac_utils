@@ -9,6 +9,7 @@ final class ClaudeStore: ObservableObject {
     @Published var sessions: [Session] = []
     @Published var usage: [Usage] = []
     @Published var loading = true
+    var refreshUsage: () -> Void = {}
     var frozen = false  // --snapshot keeps its sample data
     private var started = false, lastKey = ""
 

@@ -1,0 +1,298 @@
+import AppKit
+import Carbon
+import SwiftUI
+
+enum TerminalKey: String, CaseIterable, Identifiable {
+    case enter = "Enter", escape = "Esc", up = "↑", down = "↓", left = "←", right = "→", tab = "Tab", backspace = "Backspace", interrupt = "Ctrl+C"
+    var id: String { rawValue }
+    var code: CGKeyCode {
+        switch self {
+        case .enter: return CGKeyCode(kVK_Return)
+        case .escape: return CGKeyCode(kVK_Escape)
+        case .up: return CGKeyCode(kVK_UpArrow)
+        case .down: return CGKeyCode(kVK_DownArrow)
+        case .left: return CGKeyCode(kVK_LeftArrow)
+        case .right: return CGKeyCode(kVK_RightArrow)
+        case .tab: return CGKeyCode(kVK_Tab)
+        case .backspace: return CGKeyCode(kVK_Delete)
+        case .interrupt: return CGKeyCode(kVK_ANSI_C)
+        }
+    }
+    var accessibleName: String {
+        switch self { case .up: return "Up arrow"; case .down: return "Down arrow"; case .left: return "Left arrow"; case .right: return "Right arrow"; default: return rawValue }
+    }
+}
+
+enum TerminalControl {
+    struct Target: Equatable {
+        var pid: Int32
+        var tty: String
+        var started: Date
+        var appPID: Int32
+        var bundleID: String
+    }
+    static func target(_ session: Session) throws -> Target {
+        guard let current = TerminalAgents.read().first(where: { $0.pid == session.pid }),
+              let tty = current.terminalTTY, let app = hostApp(current.pid),
+              let bundle = app.bundleIdentifier, ["com.apple.Terminal", "com.googlecode.iterm2"].contains(bundle) else {
+            throw AgentBridge.failure("Direct controls require an existing Claude/Codex session in Terminal or iTerm2. Use Open terminal for other hosts.")
+        }
+        return Target(pid: current.pid, tty: tty, started: current.since, appPID: app.processIdentifier, bundleID: bundle)
+    }
+    static func matches(_ target: Target, sessions: [Session]) -> Bool {
+        sessions.contains { $0.pid == target.pid && $0.terminalTTY == target.tty && $0.since == target.started }
+    }
+    static func validate(_ target: Target) throws {
+        guard Feature.claude.on, matches(target, sessions: TerminalAgents.read()), hostApp(target.pid)?.processIdentifier == target.appPID else {
+            throw AgentBridge.failure("This agent session ended or changed. Select its current session before sending input.")
+        }
+    }
+    static func script(bundleID: String) -> String {
+        if bundleID == "com.apple.Terminal" {
+            return """
+            on controlterminal(theTTY, operation, inputText)
+                with timeout of 3 seconds
+                    tell application id "com.apple.Terminal"
+                        repeat with wi from 1 to count of windows
+                            repeat with ti from 1 to count of tabs of window wi
+                                if tty of tab ti of window wi is theTTY then
+                                    if operation is "read" then
+                                        return (get contents of tab ti of window wi)
+                                    end if
+                                    if operation is "send" then
+                                        do script inputText in tab ti of window wi
+                                        return "Sent"
+                                    end if
+                                    if operation is "select" then
+                                        set selected of tab ti of window wi to true
+                                        set index of window wi to 1
+                                        activate
+                                        return "Selected"
+                                    end if
+                                end if
+                            end repeat
+                        end repeat
+                    end tell
+                end timeout
+                error "The selected terminal tab is no longer available."
+            end controlterminal
+            """
+        }
+        return """
+        on controlterminal(theTTY, operation, inputText)
+            with timeout of 3 seconds
+                tell application id "com.googlecode.iterm2"
+                    repeat with wi from 1 to count of windows
+                        repeat with ti from 1 to count of tabs of window wi
+                            repeat with si from 1 to count of sessions of tab ti of window wi
+                                if tty of session si of tab ti of window wi is theTTY then
+                                    if operation is "read" then
+                                        return (get contents of session si of tab ti of window wi)
+                                    end if
+                                    if operation is "send" then
+                                        tell session si of tab ti of window wi to write text inputText
+                                        return "Sent"
+                                    end if
+                                    if operation is "select" then
+                                        select session si of tab ti of window wi
+                                        select tab ti of window wi
+                                        select window wi
+                                        activate
+                                        return "Selected"
+                                    end if
+                                end if
+                            end repeat
+                        end repeat
+                    end repeat
+                end tell
+            end timeout
+            error "The selected terminal session is no longer available."
+        end controlterminal
+        """
+    }
+    static func arguments(tty: String, operation: String, text: String) -> NSAppleEventDescriptor {
+        let list = NSAppleEventDescriptor.list()
+        for (index, value) in [tty, operation, text].enumerated() { list.insert(NSAppleEventDescriptor(string: value), at: index + 1) }
+        return list
+    }
+    static func validReply(_ text: String) -> Bool {
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && text.utf8.count <= 1_000_000 &&
+        !text.unicodeScalars.contains { ($0.value < 32 && $0.value != 9 && $0.value != 10) || $0.value == 127 }
+    }
+    static func perform(_ operation: String, text: String = "", target: Target) throws -> String {
+        if operation == "send", !validReply(text) { throw AgentBridge.failure("Use a nonempty reply under 1 MB without hidden control characters. Use the key buttons for navigation.") }
+        try validate(target)
+        guard let script = NSAppleScript(source: script(bundleID: target.bundleID)) else { throw AgentBridge.failure("Couldn't prepare terminal controls.") }
+        let event = NSAppleEventDescriptor(eventClass: AEEventClass(kASAppleScriptSuite), eventID: AEEventID(kASSubroutineEvent),
+                                           targetDescriptor: nil, returnID: AEReturnID(kAutoGenerateReturnID), transactionID: AETransactionID(kAnyTransactionID))
+        event.setParam(NSAppleEventDescriptor(string: "controlterminal"), forKeyword: AEKeyword(keyASSubroutineName))
+        // Data stays in an AppleEvent parameter, never interpolated into script source or process arguments.
+        event.setParam(arguments(tty: target.tty, operation: operation, text: text), forKeyword: AEKeyword(keyDirectObject))
+        var error: NSDictionary?
+        guard script.compileAndReturnError(&error) else { throw AgentBridge.failure(error?[NSAppleScript.errorMessage] as? String ?? "Couldn't compile the terminal controls.") }
+        try validate(target)
+        // shortcut: external terminals cannot atomically bind input to a PID; use agent-native IPC if exit-time atomicity is required.
+        let result = script.executeAppleEvent(event, error: &error)
+        if let error {
+            let number = error[NSAppleScript.errorNumber] as? Int ?? 0
+            if number == -1743 { throw AgentBridge.failure("Allow Mac Utils to control your terminal in System Settings → Privacy & Security → Automation, then retry.") }
+            throw AgentBridge.failure(error[NSAppleScript.errorMessage] as? String ?? "The terminal didn't respond. Retry or open it directly.")
+        }
+        guard let value = result.stringValue else {
+            throw AgentBridge.failure("Couldn't read the terminal response. Retry or open the terminal directly.")
+        }
+        return value
+    }
+    static func press(_ key: TerminalKey, target: Target) throws {
+        guard accessibilityTrusted() else { throw AgentBridge.failure("Navigation keys need Accessibility permission for Mac Utils. Text replies use Automation only.") }
+        _ = try perform("select", target: target)
+        try validate(target)
+        guard let down = CGEvent(keyboardEventSource: nil, virtualKey: key.code, keyDown: true),
+              let up = CGEvent(keyboardEventSource: nil, virtualKey: key.code, keyDown: false) else { throw AgentBridge.failure("Couldn't create the terminal key event.") }
+        down.flags = key == .interrupt ? .maskControl : []
+        up.flags = down.flags
+        down.postToPid(target.appPID); up.postToPid(target.appPID)
+    }
+}
+
+final class TerminalConsole: ObservableObject {
+    static let shared = TerminalConsole()
+    @Published private(set) var session: Session?
+    @Published var output = ""
+    @Published var draft = ""
+    @Published private(set) var busy = false
+    @Published private(set) var ready = false
+    @Published private(set) var error: String?
+    @Published private(set) var notice: String?
+    private var target: TerminalControl.Target?
+    private var drafts: [String: String] = [:]
+    private var timer: Timer?
+    private var reading = false
+    private let queue = DispatchQueue(label: "MacUtils.terminal-control", qos: .userInitiated)
+    init(session: Session? = nil, output: String = "") {
+        self.session = session
+        self.output = output
+        self.ready = session != nil && !output.isEmpty
+    }
+
+    func open(_ session: Session) {
+        guard !busy else { return }
+        close()
+        self.session = session
+        draft = drafts[session.id] ?? ""
+        error = nil; notice = nil; output = ""
+        refresh()
+        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.refresh() }
+        Island.shared.focusForInput()
+    }
+    func close() {
+        timer?.invalidate(); timer = nil
+        if let session { drafts[session.id] = draft }
+        session = nil; target = nil; ready = false
+    }
+    func refresh() {
+        guard let session, !reading, !busy else { return }
+        reading = true
+        let existingTarget = target
+        queue.async {
+            let result = Result { () -> (TerminalControl.Target, String) in
+                let target = try existingTarget ?? TerminalControl.target(session)
+                return (target, try TerminalControl.perform("read", target: target))
+            }
+            DispatchQueue.main.async {
+                self.reading = false
+                guard self.session?.id == session.id else { return }
+                switch result {
+                case .success(let (target, text)): self.target = target; self.output = text; self.error = nil; self.ready = true
+                case .failure(let error): self.error = error.localizedDescription; self.ready = false; self.timer?.invalidate(); self.timer = nil
+                }
+            }
+        }
+    }
+    func send() {
+        guard !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        let text = draft
+        act { target in _ = try TerminalControl.perform("send", text: text, target: target) } completion: {
+            if self.draft == text { self.draft = "" }
+            self.notice = "Sent to the selected terminal."
+        }
+    }
+    func press(_ key: TerminalKey) {
+        act { target in try TerminalControl.press(key, target: target) } completion: { self.notice = "Sent \(key.accessibleName)." }
+    }
+    private func act(_ action: @escaping (TerminalControl.Target) throws -> Void, completion: @escaping () -> Void) {
+        guard let session, !busy, ready else { return }
+        busy = true; error = nil
+        let existingTarget = target
+        let returnWindow = NSApp.keyWindow
+        queue.async {
+            let result = Result { try action(existingTarget ?? TerminalControl.target(session)) }
+            DispatchQueue.main.async {
+                self.busy = false
+                guard self.session?.id == session.id else { return }
+                if let window = returnWindow, window.isVisible {
+                    if window is IslandPanel { window.makeKey() }
+                    else { NSApp.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil) }
+                }
+                switch result { case .success: completion(); self.refresh(); case .failure(let error): self.error = error.localizedDescription }
+            }
+        }
+    }
+}
+
+struct TerminalConsoleView: View {
+    @ObservedObject var console = TerminalConsole.shared
+    @State private var trusted = accessibilityTrusted()
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let session = console.session {
+                HStack {
+                    VStack(alignment: .leading) {
+                        Text(session.name).font(.headline).lineLimit(1).help(session.cwd)
+                        Text("\(session.agent) · \(session.terminalTTY ?? "existing terminal")").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Done") { console.close(); Island.shared.finishInput() }.disabled(console.busy)
+                }
+                ScrollView([.horizontal, .vertical]) {
+                    Text(console.output.isEmpty ? "Reading the selected terminal…" : console.output)
+                        .font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading).accessibilityLabel("Selected terminal output").accessibilityValue(console.output)
+                }.frame(minHeight: 100, maxHeight: .infinity)
+                if let error = console.error {
+                    Text(error).font(.caption).foregroundStyle(.red).textSelection(.enabled)
+                    Button("Retry terminal access") { console.refresh() }
+                }
+                Text("Reply to this terminal").font(.caption)
+                TextEditor(text: $console.draft).font(.system(size: 13)).frame(height: 54)
+                    .accessibilityLabel("Reply to \(session.name)").overlay(RoundedRectangle(cornerRadius: 4).stroke(.secondary.opacity(0.4)))
+                HStack {
+                    ForEach([TerminalKey.enter, .escape, .up, .down], id: \.self) { key in
+                        Button(key.rawValue) { console.press(key) }.accessibilityLabel(key.accessibleName).disabled(!trusted || console.busy || !console.ready)
+                    }
+                    Menu("More keys") {
+                        ForEach([TerminalKey.left, .right, .tab, .backspace, .interrupt], id: \.self) { key in
+                            Button(key.accessibleName) { console.press(key) }
+                        }
+                    }.disabled(!trusted || console.busy || !console.ready)
+                }
+                if !trusted {
+                    HStack {
+                        Text("Navigation keys need Accessibility access.").font(.caption).foregroundStyle(.secondary)
+                        Button("Allow keys") { _ = accessibilityTrusted(prompt: true); trusted = accessibilityTrusted() }
+                    }
+                }
+                if !console.ready { Text("Read access to the selected terminal is required before input is enabled.").font(.caption).foregroundStyle(.secondary) }
+                HStack {
+                    Text(console.busy ? "Sending…" : console.notice ?? (console.draft.isEmpty ? "Type a reply, then Send reply." : "Input goes only to this existing session.")).font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Send reply") { console.send() }.buttonStyle(.borderedProminent)
+                        .disabled(console.busy || !console.ready || console.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .keyboardShortcut(.return, modifiers: .command)
+                }
+            }
+        }
+        .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in trusted = accessibilityTrusted() }
+        .onExitCommand { if !console.busy { console.close(); Island.shared.finishInput() } }
+    }
+}

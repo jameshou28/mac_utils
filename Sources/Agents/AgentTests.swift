@@ -1,4 +1,59 @@
 import Foundation
+import AppKit
+
+/// A disposable echo process verifies native input without touching real agent sessions.
+func terminalFixtureTest() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("mac-utils-terminal-fixture-\(UUID().uuidString)")
+    try AgentBridge.prepare(dir)
+    let executable = dir.appendingPathComponent("codex")
+    let source = dir.appendingPathComponent("fixture.c")
+    try "#include <stdio.h>\nint main(void) { char b[4096]; while (fgets(b, sizeof(b), stdin)) { fputs(b, stdout); fflush(stdout); } return 0; }\n".write(to: source, atomically: true, encoding: .utf8)
+    let compiler = Process()
+    compiler.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
+    compiler.arguments = ["clang", source.path, "-o", executable.path]
+    compiler.standardOutput = FileHandle.nullDevice
+    try compiler.run(); compiler.waitUntilExit()
+    guard compiler.terminationStatus == 0 else { throw AgentBridge.failure("Couldn't compile the disposable terminal fixture.") }
+    var fixture: Session?
+    var windowID: Int32 = 0
+    defer {
+        if let fixture, TerminalAgents.executable(fixture.pid).map({ URL(fileURLWithPath: $0).resolvingSymlinksInPath() }) == executable.resolvingSymlinksInPath() { kill(fixture.pid, SIGTERM) }
+        if windowID > 0 { var error: NSDictionary?; _ = NSAppleScript(source: "tell application \"Terminal\" to close window id \(windowID) saving no")?.executeAndReturnError(&error) }
+        try? FileManager.default.removeItem(at: dir)
+    }
+    let command = "'" + executable.path.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    let escaped = command.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+    var error: NSDictionary?
+    let result = NSAppleScript(source: "tell application \"Terminal\"\ndo script \"\(escaped)\"\nreturn id of front window\nend tell")?.executeAndReturnError(&error)
+    guard error == nil, let result else { throw AgentBridge.failure("Couldn't open the disposable terminal fixture.") }
+    windowID = result.int32Value
+    let deadline = Date().addingTimeInterval(5)
+    while Date() < deadline, fixture == nil {
+        fixture = TerminalAgents.read().first { session in
+            TerminalAgents.executable(session.pid).map { URL(fileURLWithPath: $0).resolvingSymlinksInPath() } == executable.resolvingSymlinksInPath()
+        }
+        if fixture == nil { usleep(50_000) }
+    }
+    guard let fixture else { throw AgentBridge.failure("The disposable terminal fixture wasn't detected.") }
+    let target = try TerminalControl.target(fixture)
+    let message = "mac-utils-fixture-\(UUID().uuidString) \"café\""
+    _ = try TerminalControl.perform("send", text: message, target: target)
+    var received = false
+    while Date() < deadline, !received {
+        received = try TerminalControl.perform("read", target: target).contains(message)
+        if !received { usleep(50_000) }
+    }
+    guard received, alive(fixture.pid) else { throw AgentBridge.failure("The disposable terminal didn't receive the exact reply.") }
+    if accessibilityTrusted() {
+        try TerminalControl.press(.interrupt, target: target)
+        let exitDeadline = Date().addingTimeInterval(2)
+        while alive(fixture.pid), Date() < exitDeadline { usleep(20_000) }
+        guard !alive(fixture.pid) else { throw AgentBridge.failure("The disposable terminal didn't receive Ctrl+C.") }
+        print("Disposable terminal text, output and Ctrl+C checks passed")
+    } else {
+        print("Disposable terminal text/output checks passed; key delivery requires Accessibility consent")
+    }
+}
 
 func agentSelftests() {
     let previous = ProcessInfo.processInfo.environment["MACUTILS_AGENT_DIR"]
@@ -9,6 +64,29 @@ func agentSelftests() {
         if let previous { setenv("MACUTILS_AGENT_DIR", previous, 1) } else { unsetenv("MACUTILS_AGENT_DIR") }
     }
     do {
+        assert(islandActivity(musicPlaying: false, claudeBusy: 0, awake: false, showMusic: true, showClaude: true, showAwake: true) == nil)
+        let quota = Limit(label: "5-hour", pct: 37, resetsAt: .distantFuture)
+        assert(quota.remainingPercent == 63)
+        assert(Limit(label: "Weekly", pct: 110, resetsAt: .distantFuture).remainingPercent == 0)
+        assert(Limit(label: "Weekly", pct: -1, resetsAt: .distantFuture).remainingPercent == 100)
+        let payload = "Quotes: \"hello\"; $HOME; `pwd`\nUnicode: café"
+        assert(TerminalControl.validReply(payload) && !TerminalControl.validReply("\u{1b}[A") && !TerminalControl.validReply("  "))
+        assert(!TerminalControl.validReply(String(repeating: "a", count: 1_000_001)))
+        let args = TerminalControl.arguments(tty: "/dev/ttys000", operation: "send", text: payload)
+        assert(args.atIndex(3)?.stringValue == payload, "Terminal text stays data, not script source")
+        assert(!TerminalControl.script(bundleID: "com.apple.Terminal").contains(payload))
+        let terminal = Session(id: "terminal:test", pid: 42, name: "test", cwd: "/tmp", account: "Codex", status: "running", waitingFor: nil,
+                               since: Date(timeIntervalSince1970: 100), agent: "Codex", terminalTTY: "/dev/ttys000")
+        let target = TerminalControl.Target(pid: 42, tty: "/dev/ttys000", started: terminal.since, appPID: 1, bundleID: "com.apple.Terminal")
+        assert(TerminalControl.matches(target, sessions: [terminal]))
+        var replaced = target; replaced.started = Date(timeIntervalSince1970: 101)
+        assert(!TerminalControl.matches(replaced, sessions: [terminal]), "Never send input after PID reuse")
+        replaced = target; replaced.tty = "/dev/ttys001"
+        assert(!TerminalControl.matches(replaced, sessions: [terminal]), "Never send input to another tab")
+        assert(!TerminalControl.matches(target, sessions: []), "Never send input to a shell after the agent exits")
+        assert(IslandModule.visible([.claude, .nowPlaying, .calendar], musicPlaying: false) == [.claude, .calendar])
+        assert(IslandModule.visible([.claude, .nowPlaying], musicPlaying: true) == [.claude, .nowPlaying])
+        assert(IslandModule.visible([.claude], musicPlaying: true) == [.claude], "Playback never enables a module the user disabled")
         let processes = """
           11 1 501 ttys000 /usr/local/bin/codex
           12 11 501 ttys000 /opt/codex
@@ -98,9 +176,9 @@ func agentSelftests() {
         assert(!AgentBridge.appAvailable, "Stale app heartbeat cannot intercept prompts")
         assert(IslandModule.defaults.first == .claude)
         assert(SettingsPage.groups.first?.pages.first == .agents)
-        assert(islandActivity(hasTrack: true, lastPlaying: .now, now: .now, claudeBusy: 2, awake: true,
+        assert(islandActivity(musicPlaying: true, claudeBusy: 2, awake: true,
                               showMusic: true, showClaude: true, showAwake: true, agentsWaiting: 1) == .agentsWaiting(1))
-        assert(islandActivity(hasTrack: true, lastPlaying: .now, now: .now, claudeBusy: 2, awake: true,
+        assert(islandActivity(musicPlaying: true, claudeBusy: 2, awake: true,
                               showMusic: true, showClaude: true, showAwake: true) == .claude(2))
         let voiceSetting = Prefs.d.object(forKey: "dictation.enabled")
         Prefs.d.set(false, forKey: "dictation.enabled")

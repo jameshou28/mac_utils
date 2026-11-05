@@ -29,7 +29,7 @@ final class AgentHub: ObservableObject {
         guard timer == nil, !frozen else { return }
         tick()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
-        HotKey.agents.action = { openSettingsPage(.agents) }
+        HotKey.agents.action = { Island.shared.toggleAgents() }
         if Feature.claude.on && !HotKey.agents.registerSaved() { notice = "The agent shortcut is in use. Choose another in Connections." }
     }
     func tick() {

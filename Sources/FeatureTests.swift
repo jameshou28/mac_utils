@@ -130,12 +130,11 @@ func featureSelftests() {
     assert(IslandModule.allCases.allSatisfy { $0.smallWidth < $0.fullWidth })
     assert(islandOpenWidth(IslandModule.allCases, closedWidth: 208, screenWidth: 1512) == 1472, "clamped to screen")
     assert(islandOpenWidth([], closedWidth: 208, screenWidth: 1512) == 468, "header minimum")
-    let n0 = Date(timeIntervalSince1970: 0)
-    func act(_ last: Double, busy: Int = 0, awake: Bool = false) -> IslandActivity? {
-        islandActivity(hasTrack: true, lastPlaying: n0, now: n0 + last, claudeBusy: busy, awake: awake, showMusic: true, showClaude: true, showAwake: true)
+    func act(_ playing: Bool, busy: Int = 0, awake: Bool = false) -> IslandActivity? {
+        islandActivity(musicPlaying: playing, claudeBusy: busy, awake: awake, showMusic: true, showClaude: true, showAwake: true)
     }
-    assert(act(0) == .music && act(2.9) == .music && act(3.1) == nil, "music lingers 3 s")
-    assert(act(5, busy: 2) == .claude(2) && act(5, awake: true) == .awake && act(1, busy: 1) == .claude(1))
+    assert(act(true) == .music && act(false) == nil, "paused/stopped music leaves no activity")
+    assert(act(false, busy: 2) == .claude(2) && act(false, awake: true) == .awake && act(true, busy: 1) == .claude(1))
     assert(IslandModule.allCases.allSatisfy { IslandModule(rawValue: $0.rawValue) == $0 })
     // quick panel ring + click detection
     let ring = ringPositions(4, radius: 100)

@@ -152,6 +152,7 @@ enum Feature: String, CaseIterable, Identifiable {
         case .mixer: if on { Mixer.shared.start(); Mixer.shared.refresh() } else { Mixer.shared.stopAll() }  // listeners stay; refresh no-ops while off
         case .bluetooth: if on, Bluetooth.lowAlert > 0 { Bluetooth.shared.start() } else if !on { Bluetooth.shared.stop() }
         case .claude:
+            if !on { TerminalConsole.shared.close() }
             on ? HotKey.agents.registerSaved() : HotKey.agents.register(.none)
             AgentHub.shared.tick()
             desk.layout()

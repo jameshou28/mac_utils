@@ -8,13 +8,13 @@ import SwiftUI
 
 enum IslandActivity: Equatable { case music, claude(Int), agentsWaiting(Int), agentsRunning(Int), awake, dictation(recording: Bool) }
 
-/// What the closed island shows, by priority. Music lingers 3 s after playback stops.
-func islandActivity(hasTrack: Bool, lastPlaying: Date, now: Date, claudeBusy: Int, awake: Bool,
+/// What the closed island shows, by priority. Paused/stopped music disappears immediately.
+func islandActivity(musicPlaying: Bool, claudeBusy: Int, awake: Bool,
                     showMusic: Bool, showClaude: Bool, showAwake: Bool, agentsWaiting: Int = 0, agentsRunning: Int = 0) -> IslandActivity? {
     if showClaude, agentsWaiting > 0 { return .agentsWaiting(agentsWaiting) }
     if showClaude, claudeBusy > 0 { return .claude(claudeBusy) }
     if showClaude, agentsRunning > 0 { return .agentsRunning(agentsRunning) }
-    if showMusic, hasTrack, now.timeIntervalSince(lastPlaying) < 3 { return .music }
+    if showMusic, musicPlaying { return .music }
     if showAwake, awake { return .awake }
     return nil
 }
@@ -30,7 +30,7 @@ enum IslandMetrics {
     static let closedRadii = (top: CGFloat(6), bottom: CGFloat(14))
     static let openRadii = (top: CGFloat(19), bottom: CGFloat(24))
     static let inset: CGFloat = 12, spacing: CGFloat = 14
-    static let windowHeight: CGFloat = 430
+    static let windowHeight: CGFloat = 680
 }
 
 /// A collapsed island opens only at the screen's top edge; the expanded panel retains its full hit area.
@@ -79,7 +79,6 @@ final class IslandState: ObservableObject {
         .filter { FileManager.default.fileExists(atPath: $0.path) } {
         didSet { Prefs.d.set(shelf.map(\.path), forKey: "island.shelf") }
     }
-    private var lastPlaying = Date.distantPast
     private var timer: Timer?
 
     func start() {
@@ -113,11 +112,10 @@ final class IslandState: ObservableObject {
     }
 
     func update() {
-        let np = NowPlaying.shared.track, now = Date()
-        if np?.playing == true { lastPlaying = now }
+        let np = NowPlaying.shared.track
         let d = Prefs.d
         let a = Dictation.shared.activity ?? islandActivity(  // dictating outranks everything
-hasTrack: np != nil, lastPlaying: lastPlaying, now: now,
+musicPlaying: np?.playing == true,
                                claudeBusy: ClaudeStore.shared.sessions.filter { $0.status == "busy" }.count,
                                awake: KeepAwake.shared.active,
                                showMusic: d.object(forKey: "island.live.music") as? Bool ?? true,
@@ -134,7 +132,7 @@ final class IslandVM: ObservableObject {
     let screenFrame: NSRect, closed: CGSize, hasNotch: Bool
     @Published var open = false
     @Published var hovering = false
-    @Published var modules = IslandModule.shown
+    @Published var modules = IslandModule.active
     let state = IslandState.shared
     var openSettings: () -> Void = {}
 
@@ -151,7 +149,7 @@ final class IslandVM: ObservableObject {
 
     /// The drawn shape's size, flares included.
     var size: CGSize {
-        if open { return CGSize(width: islandOpenWidth(modules, closedWidth: closed.width, screenWidth: screenFrame.width), height: modules.contains(.claude) ? 360 : IslandMetrics.openHeight) }
+        if open { return CGSize(width: islandOpenWidth(modules, closedWidth: closed.width, screenWidth: screenFrame.width), height: TerminalConsole.shared.session != nil ? min(620, screenFrame.height - 60) : modules.contains(.claude) ? 420 : IslandMetrics.openHeight) }
         if let b = state.banner { return islandBannerSize(closed: closed, subtitle: b.subtitle != nil) }
         // closed content (boringNotch): an empty closedW − 20 spacer, or the live activity, plus 14 pt padding each side
         let w = state.activity == nil ? closed.width - 20 + 2 * IslandMetrics.closedRadii.bottom
@@ -168,7 +166,7 @@ final class IslandVM: ObservableObject {
 }
 
 final class IslandPanel: NSPanel {
-    override var canBecomeKey: Bool { false }
+    override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 }
 
@@ -187,6 +185,9 @@ final class Island {
 
     func setUp(openSettings: @escaping () -> Void) {
         self.openSettings = openSettings
+        NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: nil, queue: .main) { [weak self] note in
+            if note.object is IslandPanel { self?.track(NSEvent.mouseLocation) }
+        }
         Mixer.shared.viewers.append { [weak self] in self?.islands.contains { $0.vm.open && $0.vm.modules.contains(.mixer) } ?? false }
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in self?.rebuild() }
         func layoutKey() -> String { IslandModule.shown.map { $0.rawValue + ($0.small ? "s" : "") }.joined(separator: ",") }
@@ -194,7 +195,7 @@ final class Island {
         NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
             let now = (Island.enabled, Island.allScreens, layoutKey())
             if now.0 != last.0 || now.1 != last.1 { self?.rebuild() }
-            else if now.2 != last.2 { self?.islands.forEach { $0.vm.modules = IslandModule.shown } }  // sizes are read live; reassigning redraws
+            else if now.2 != last.2 { self?.islands.forEach { $0.vm.modules = IslandModule.active } }
             last = now
         }
         rebuild()
@@ -208,6 +209,11 @@ final class Island {
         bag = []
         guard Island.enabled || Dictation.shared.phase != nil else { return }  // dictation shows it even when it's off
         IslandState.shared.start()
+        NowPlaying.shared.$track.map { $0?.playing == true }.removeDuplicates().sink { [weak self] playing in
+            DispatchQueue.main.async {
+                self?.islands.forEach { $0.vm.modules = IslandModule.visible(IslandModule.shown, musicPlaying: playing) }
+            }
+        }.store(in: &bag)
         let notched = NSScreen.screens.first { $0.safeAreaInsets.top > 0 }
         let screens = Island.allScreens ? NSScreen.screens : [notched ?? NSScreen.main].compactMap { $0 }
         for s in screens {
@@ -248,12 +254,14 @@ final class Island {
             let inside = islandHoverRect(hitRect: vm.hitRect, screenTop: vm.screenFrame.maxY,
                                          expanded: vm.open || IslandState.shared.banner != nil || !Island.hoverOpen).contains(p)
             panel.ignoresMouseEvents = !inside
+            if !inside && panel.isKeyWindow { continue }
             guard inside != vm.hovering else { continue }
             let key = ObjectIdentifier(vm)
             pending[key]?.cancel()
             withAnimation(.interactiveSpring(response: 0.38, dampingFraction: 0.8)) { vm.hovering = inside }
-            let work = DispatchWorkItem { [weak vm] in
+            let work = DispatchWorkItem { [weak vm, weak panel] in
                 guard let vm, vm.hovering == inside else { return }
+                if !inside && panel?.isKeyWindow == true { return }
                 if inside && (!Island.hoverOpen || IslandState.shared.banner != nil) { return }  // hovering a banner keeps it, doesn't open
                 vm.open = inside  // the view's own .animation(value: open) springs it, like boringNotch
             }
@@ -263,6 +271,27 @@ final class Island {
     }
 
     var hovering: Bool { islands.contains { $0.vm.hovering } }
+    func toggleAgents() {
+        guard let (panel, vm) = islands.first(where: { $0.vm.screenFrame.contains(NSEvent.mouseLocation) }) ?? islands.first else {
+            openSettingsPage(.agents); return
+        }
+        if vm.open && panel.isKeyWindow {
+            TerminalConsole.shared.close()
+            finishInput()
+        } else {
+            vm.open = true
+            panel.makeKey()
+        }
+    }
+    func focusForInput() {
+        islands.first(where: { $0.vm.open && $0.vm.hovering })?.panel.makeKey()
+    }
+    func finishInput() {
+        for (panel, vm) in islands where panel.isKeyWindow {
+            panel.resignKey()
+            vm.open = false
+        }
+    }
 
     /// Click on a closed island (when hover-open is off).
     func open(_ vm: IslandVM) {

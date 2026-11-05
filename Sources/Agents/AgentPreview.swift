@@ -9,6 +9,11 @@ func agentPreview(directory: String) {
     let hub = AgentHub.shared
     hub.frozen = true
     ClaudeStore.shared.frozen = true
+    ClaudeStore.shared.loading = false
+    ClaudeStore.shared.usage = [
+        Usage(source: "Claude", limits: [Limit(label: "5-hour", pct: 37, resetsAt: Date().addingTimeInterval(9300)), Limit(label: "Weekly", pct: 18, resetsAt: Date().addingTimeInterval(234000))], updated: .now),
+        Usage(source: "Codex", limits: [Limit(label: "5-hour", pct: 56, resetsAt: Date().addingTimeInterval(4400)), Limit(label: "Weekly", pct: 13, resetsAt: Date().addingTimeInterval(310000))], updated: .now)
+    ]
     func shot<V: View>(_ content: V, _ name: String, dark: Bool) {
         let host = NSHostingView(rootView: content)
         host.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
@@ -45,6 +50,14 @@ func agentPreview(directory: String) {
         shot(AgentWorkspace().background(Color(nsColor: .windowBackgroundColor)), "agents-question", dark: dark)
         hub.requests = [AgentRequest(sessionID: "claude:preview", provider: .claude, hookPID: getpid(), event: "PreToolUse", tool: "ExitPlanMode", input: "{\"plan\":\"# Clipboard shortcut fix\\n\\n## Change\\nKeep the existing key binding and release the event listener when disabled.\\n\\n## Verify\\n- Run the native build\\n- Check the shortcut while another app is focused\\n\\n```swift\\nguard enabled else { return }\\n```\"}")]
         shot(AgentWorkspace().background(Color(nsColor: .windowBackgroundColor)), "agents-plan", dark: dark)
+        let session = Session(id: "terminal:preview", pid: getpid(), name: "mac-utils", cwd: "/Users/jake/Projects/mac-utils", account: "Codex", status: "running", waitingFor: nil, since: .now, agent: "Codex", terminalTTY: "/dev/ttys003")
+        let console = TerminalConsole(session: session, output: "Codex\n\n› Fix the clipboard shortcut and check the native build.\n\n• Updated Sources/Clipboard.swift\n• Build passed. Ready for your next prompt.\n")
+        console.draft = "Please check the empty-state layout as well."
+        shot(VStack(alignment: .leading, spacing: 12) {
+            AccountUsageView(compact: true)
+            Divider()
+            TerminalConsoleView(console: console)
+        }.padding(20).frame(width: 460, height: 600).background(dark ? Color.black : Color(nsColor: .windowBackgroundColor)), "agents-terminal", dark: dark)
     }
     print("Agent previews: \(dir.path)")
 }

@@ -4,6 +4,11 @@
 - [x] Jake uses notch-only mode: all Mac Utils menu bar icons and desktop widgets disabled in his preferences; existing optional icons remain available.
 - [x] Put agents first in navigation and the default notch layout; prioritize attention over music.
 - [x] Detect existing Claude/Codex terminal processes automatically; hooks remain optional for detailed state and controls.
+- [x] Implement direct Terminal/iTerm2 output, replies, navigation keys, keyboard notch toggle and VoiceOver labels; revalidate PID/TTY/start time before input.
+- [x] Verify live Unicode/quoted text delivery and screen read-back in an isolated terminal echo fixture; no test input sent to Jake's active agents.
+- [ ] Verify raw navigation-key delivery after Jake grants Accessibility consent; controls explain this requirement and remain disabled beforehand.
+- [x] Show remaining account limits on notch open, refresh accounts independently, and display unavailable/stale state honestly.
+- [x] Disable music for Jake and hide enabled music modules when playback is paused or stopped.
 - [x] Require the top 6 pixels to hover-open the collapsed notch; keep its full hit area once expanded.
 - [x] Add shared live sessions, bounded activity history, and pending requests.
 - [x] Implement reversible hook setup. Claude Code and Codex are Jake's first-build priorities; Gemini is secondary.

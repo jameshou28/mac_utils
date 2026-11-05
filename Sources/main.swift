@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import SwiftUI
 import UserNotifications
 
@@ -25,7 +26,10 @@ struct Session: Equatable {
     var terminalTTY: String? = nil
 }
 
-struct Limit { let label: String, pct: Double, resetsAt: Date }
+struct Limit {
+    let label: String, pct: Double, resetsAt: Date
+    var remainingPercent: Double { pct.isFinite ? min(100, max(0, 100 - pct)) : 0 }
+}
 struct Usage { let source: String, limits: [Limit], updated: Date }
 
 func json(_ url: URL) -> [String: Any]? {
@@ -142,6 +146,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
             self?.openSettings()
         }
         desk.closeSettings = { [weak self] in self?.settingsWindow?.close() }
+        ClaudeStore.shared.refreshUsage = { [weak self] in self?.fetchUsage() }
         AgentHub.shared.start()
         desk.start()  // desktop widgets, see Sources/Desk
         Notepad.shared.setUp()  // global shortcut, see Notepad.swift
@@ -196,18 +201,29 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
     func fetchUsage() {
         guard !fetching, Feature.claude.on else { return }
         fetching = true
-        DispatchQueue.global().async {
-            let fresh = [Prefs.shows("Claude") ? fetchClaudeUsage() : nil,
-                         Prefs.shows("Codex") ? fetchCodex()?.usage : nil].compactMap { $0 }
-            DispatchQueue.main.async {
-                self.fetching = false
-                self.lastFetch = Date()
-                // keep the last good numbers for a source that failed this round
-                self.usage = Prefs.sources.filter(Prefs.shows).compactMap { src in fresh.first { $0.source == src } ?? self.usage.first { $0.source == src } }
-                ClaudeStore.shared.usage = self.usage  // the Claude desktop widget shows the same numbers
-                ClaudeStore.shared.loading = false
-                self.updateTitle()
+        ClaudeStore.shared.loading = true
+        let group = DispatchGroup()
+        for source in Prefs.sources.filter(Prefs.shows) {
+            group.enter()
+            DispatchQueue.global().async {
+                let fresh = source == "Claude" ? fetchClaudeUsage() : fetchCodex()?.usage
+                DispatchQueue.main.async {
+                    // Publish each account as it arrives; retain the last good limits on a failed refresh.
+                    if let fresh {
+                        self.usage.removeAll { $0.source == source }
+                        self.usage.append(fresh)
+                    }
+                    self.usage = Prefs.sources.filter(Prefs.shows).compactMap { src in self.usage.first { $0.source == src } }
+                    ClaudeStore.shared.usage = self.usage
+                    self.updateTitle()
+                    group.leave()
+                }
             }
+        }
+        group.notify(queue: .main) {
+            self.fetching = false
+            self.lastFetch = Date()
+            ClaudeStore.shared.loading = false
         }
     }
 
@@ -647,6 +663,41 @@ if let i = CommandLine.arguments.firstIndex(of: "--agent-hook"), i + 1 < Command
     AgentBridge.runHook(provider); exit(0)
 }
 if CommandLine.arguments.contains("--agent-selftest") { agentSelftests(); exit(0) }
+if CommandLine.arguments.contains("--terminal-control-selftest") {
+    let pure = NSAppleScript(source: "on controlterminal(theTTY, operation, inputText)\nreturn inputText\nend controlterminal")!
+    var pureError: NSDictionary?
+    _ = pure.compileAndReturnError(&pureError)
+    let event = NSAppleEventDescriptor(eventClass: AEEventClass(kASAppleScriptSuite), eventID: AEEventID(kASSubroutineEvent), targetDescriptor: nil,
+                                      returnID: AEReturnID(kAutoGenerateReturnID), transactionID: AETransactionID(kAnyTransactionID))
+    event.setParam(NSAppleEventDescriptor(string: "controlterminal"), forKeyword: AEKeyword(keyASSubroutineName))
+    event.setParam(TerminalControl.arguments(tty: "test", operation: "test", text: "roundtrip"), forKeyword: AEKeyword(keyDirectObject))
+    let reply = pure.executeAppleEvent(event, error: &pureError)
+    guard reply.stringValue == "roundtrip", pureError == nil else { print("Terminal argument round-trip failed"); exit(1) }
+    var error: NSDictionary?
+    guard NSAppleScript(source: TerminalControl.script(bundleID: "com.apple.Terminal"))?.compileAndReturnError(&error) == true else {
+        print("Terminal script failed: \(String(describing: error))"); exit(1)
+    }
+    if CommandLine.arguments.contains("--live-fixture") {
+        do { try terminalFixtureTest() } catch { print(error.localizedDescription); exit(1) }
+    }
+    print("Terminal native control script compiles"); exit(0)
+}
+if let i = CommandLine.arguments.firstIndex(of: "--terminal-read-check"), i + 1 < CommandLine.arguments.count,
+   let pid = Int32(CommandLine.arguments[i + 1]) {
+    do {
+        guard let session = TerminalAgents.read().first(where: { $0.pid == pid }) else { throw AgentBridge.failure("No matching existing terminal agent.") }
+        let text = try TerminalControl.perform("read", target: TerminalControl.target(session))
+        print("Read selected TTY \(session.terminalTTY ?? ""): \(text.count) characters (content not printed)")
+    } catch { print(error.localizedDescription); exit(1) }
+    exit(0)
+}
+if CommandLine.arguments.contains("--agent-usage-diagnostics") {
+    for source in Prefs.sources {
+        let usage = source == "Claude" ? fetchClaudeUsage() : fetchCodex()?.usage
+        print(source + ": " + (usage.map { $0.limits.map { "\($0.label) \(Int($0.remainingPercent))% left" }.joined(separator: ", ") } ?? "unavailable"))
+    }
+    exit(0)
+}
 if CommandLine.arguments.contains("--agent-list-terminals") {
     for session in TerminalAgents.read() {
         print("\(session.agent) · pid \(session.pid) · \(session.terminalTTY ?? "unknown terminal") · \(session.name)")

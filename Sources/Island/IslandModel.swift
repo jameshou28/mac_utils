@@ -34,7 +34,7 @@ enum IslandModule: String, CaseIterable, Identifiable {
         nonmutating set { Prefs.d.set(newValue ? "small" : "full", forKey: "island.size." + rawValue) }
     }
     /// Width it takes in the open island right now (height is fixed).
-    var width: CGFloat { small ? smallWidth : fullWidth }
+    var width: CGFloat { self == .claude && TerminalConsole.shared.session != nil ? fullWidth : small ? smallWidth : fullWidth }
     var smallWidth: CGFloat {
         switch self {
         case .nowPlaying: return 200
@@ -60,6 +60,10 @@ enum IslandModule: String, CaseIterable, Identifiable {
     static let defaults: [IslandModule] = [.claude, .nowPlaying, .calendar]
     /// The user's modules minus those whose feature is off.
     static var shown: [IslandModule] { enabled.filter { Feature.shows(Feature.of($0)) } }
+    static func visible(_ modules: [IslandModule], musicPlaying: Bool) -> [IslandModule] {
+        modules.filter { $0 != .nowPlaying || musicPlaying }
+    }
+    static var active: [IslandModule] { visible(shown, musicPlaying: NowPlaying.shared.track?.playing == true) }
     static var enabled: [IslandModule] {
         get {
             guard let s = Prefs.d.string(forKey: "island.modules") else { return defaults }

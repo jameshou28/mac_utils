@@ -4,12 +4,14 @@ A native agent workspace in your menu bar and notch, with the rest of your Mac u
 
 **Move your pointer to the top 6 pixels over the notch to open it.** Existing Claude Code and Codex terminal sessions appear automatically. Agents are the first default notch module. If enabled, the main menu bar icon opens Agents and right-click retains the usage dropdown; menu bar icons and desktop widgets can be hidden independently.
 
-- Follow Claude Code, Codex, and Gemini CLI sessions and recent tool activity.
+- Follow existing Claude Code/Codex terminals automatically; optional hooks add detailed activity.
+- Click **Control** to read and reply to an existing Terminal/iTerm2 session in the notch. Enter, Esc, arrows, Tab, Backspace and Ctrl+C controls are available with Accessibility permission.
+- See **remaining** five-hour/weekly quota whenever you open the notch; unavailable accounts show a sign-in route.
 - Allow or deny individual Claude/Codex permission requests. Review the full request in the notch before allowing it.
 - Answer Claude questions and review supplied plans in the workspace. A plan without its text must be reviewed in the terminal.
 - Open an agent's terminal; hooked iTerm2 sessions use their exact session ID.
 - Keep the existing Claude/Codex quota tracking, completion alerts, and agent-linked Keep Awake.
-- Press **Control–Option–Command–A** to open Agents, or change the shortcut in Connections.
+- Press **Control–Option–Command–A** to toggle the keyboard-accessible notch, or change the shortcut in Connections.
 
 No setup or session restart is required to discover existing Claude/Codex terminals. Process-only detection says **Running in terminal** when detailed state is unavailable. For optional approval controls and richer activity, open **Agents → Connections** and click **Connect**; restart those sessions to load hooks. Codex requires a version with lifecycle hooks enabled and trusted. Existing config entries are preserved and backed up; **Disconnect** removes only Mac Utils hooks. No hooks are installed just by launching the app.
 
@@ -134,3 +136,5 @@ A window with a sidebar:
 ```
 
 The app icon (used on notifications) is `AppIcon.icns`, drawn by `icon.swift`. Delete the `.icns` and rebuild to regenerate it.
+
+The music module disappears when playback pauses or stops, including its closed-notch indicator. Removing the module also keeps it hidden during playback.

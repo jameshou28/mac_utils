@@ -3,6 +3,12 @@ import Foundation
 
 /// Read-only discovery of existing terminal CLIs. Never starts an agent or sends terminal input.
 enum TerminalAgents {
+    static func executable(_ pid: Int32) -> String? {
+        var path = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
+        guard proc_pidpath(pid, &path, UInt32(path.count)) > 0 else { return nil }
+        let value = String(cString: path)
+        return FileManager.default.isExecutableFile(atPath: value) ? value : nil
+    }
     struct ProcessRow: Equatable {
         var pid: Int32
         var parent: Int32
@@ -62,7 +68,7 @@ enum TerminalAgents {
             var bsd = proc_bsdinfo()
             let bsdSize = MemoryLayout<proc_bsdinfo>.stride
             let started = proc_pidinfo(row.pid, PROC_PIDTBSDINFO, 0, &bsd, Int32(bsdSize)) == bsdSize
-                ? Date(timeIntervalSince1970: Double(bsd.pbi_start_tvsec)) : Date.distantPast
+                ? Date(timeIntervalSince1970: Double(bsd.pbi_start_tvsec) + Double(bsd.pbi_start_tvusec) / 1_000_000) : Date.distantPast
             return Session(id: "terminal:\(provider.rawValue):\(row.pid)", pid: row.pid,
                            name: cwd.isEmpty ? provider.title + " terminal" : URL(fileURLWithPath: cwd).lastPathComponent,
                            cwd: cwd, account: provider.title, status: "running", waitingFor: nil, since: started,

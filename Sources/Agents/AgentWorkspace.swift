@@ -3,6 +3,7 @@ import SwiftUI
 
 struct AgentWorkspace: View {
     @ObservedObject var hub = AgentHub.shared
+    @ObservedObject var console = TerminalConsole.shared
     @ObservedObject var usage = ClaudeStore.shared
     @State private var tab = "Sessions"
     @State private var query = ""
@@ -73,24 +74,9 @@ struct AgentWorkspace: View {
                         if let selected { detail(selected).padding(.leading, 12).frame(minWidth: 290, maxWidth: .infinity) }
                     }
                 }
-                if !usage.usage.isEmpty {
-                    Divider()
-                    HStack(alignment: .top, spacing: 24) {
-                        ForEach(usage.usage, id: \.source) { u in
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(u.source).font(.callout.weight(.semibold))
-                                ForEach(u.limits.prefix(2), id: \.label) { limit in
-                                    HStack { Text(limit.label); Spacer(); Text("\(Int(limit.pct))% used").monospacedDigit() }.font(.caption)
-                                    ProgressView(value: min(100, max(0, limit.pct)), total: 100).tint(accent)
-                                        .accessibilityLabel("\(u.source) \(limit.label), \(Int(limit.pct)) percent used")
-                                    Text(limit.resetsAt == .distantFuture ? "Reset time unavailable" : "Resets in \(duration(limit.resetsAt.timeIntervalSinceNow))")
-                                        .font(.caption).foregroundStyle(.secondary)
-                                }
-                                Text("Updated \(u.updated.formatted(date: .omitted, time: .shortened))").font(.caption).foregroundStyle(.secondary)
-                            }.frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    }
-                }
+                Divider()
+                AccountUsageView()
+
             }
         }
         .padding(20)
@@ -140,9 +126,12 @@ struct AgentWorkspace: View {
                         Text(session.name).font(.title3.weight(.semibold)).textSelection(.enabled)
                         Text(session.cwd).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                     }
-                    Spacer(); Button("Open terminal") { hub.focus(session) }
+                    Spacer()
+                    Button("Control") { TerminalConsole.shared.open(session) }.disabled(console.busy)
+                    Button("Open terminal") { hub.focus(session) }
                 }
                 AgentSessionLabel(session: session, showName: false)
+                if console.session?.id == session.id { TerminalConsoleView().frame(minHeight: 360) }
                 ForEach(hub.requests.filter { $0.sessionID == session.id }) { request in
                     AgentRequestView(request: request)
                 }
@@ -312,6 +301,7 @@ struct AgentRequestView: View {
 struct IslandAgents: View {
     var small = false
     @ObservedObject var hub = AgentHub.shared
+    @ObservedObject var console = TerminalConsole.shared
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -319,21 +309,26 @@ struct IslandAgents: View {
                 Spacer()
                 Button("Open workspace") { openSettingsPage(.agents) }.font(.caption)
             }
-            if let request = hub.requests.first {
+            AccountUsageView(compact: true)
+            Divider()
+            if console.session != nil {
+                TerminalConsoleView()
+            } else if let request = hub.requests.first {
                 if small {
                     Label("A request needs your review", systemImage: "exclamationmark.bubble").font(.callout)
                     Button("Review request") { hub.selection = request.sessionID; hub.filter = "All"; openSettingsPage(.agents) }
                 } else { AgentRequestView(request: request, compact: true) }
             }
-            if hub.sessions.isEmpty {
+            if console.session == nil, hub.sessions.isEmpty {
                 Text("Existing Claude Code and Codex terminals appear here automatically.").font(.callout).foregroundStyle(.secondary)
                 Button("Refresh sessions") { hub.discoverTerminals() }
-            } else {
+            } else if console.session == nil {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 10) {
                         ForEach(hub.sessions, id: \.id) { session in
                             HStack {
                                 AgentSessionLabel(session: session)
+                                Button("Control") { console.open(session) }.disabled(console.busy)
                                 Button("Open") { hub.focus(session) }.help("Open \(session.name) in its terminal")
                             }
                         }

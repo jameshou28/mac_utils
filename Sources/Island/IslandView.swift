@@ -29,6 +29,7 @@ struct IslandShape: Shape {
 struct IslandView: View {
     @ObservedObject var vm: IslandVM
     @ObservedObject var state = IslandState.shared
+    @ObservedObject var console = TerminalConsole.shared
     @AppStorage("accent") private var accentHex = accentPresets[0].hex  // redraw when the accent changes
 
     /// Same construction and animations as boringNotch's ContentView: the content's own size drives the shape
@@ -56,6 +57,7 @@ struct IslandView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .compositingGroup()
         .preferredColorScheme(.dark)
+        .onExitCommand { if !console.busy { console.close(); Island.shared.finishInput() } }
     }
 
     var layout: some View {
@@ -723,7 +725,7 @@ struct IslandPage: View {
                 Toggle("Music (album art and bars)", isOn: $liveMusic)
                 Toggle("Agents working (indicator and count)", isOn: $liveClaude)
                 Toggle("Keep Awake on", isOn: $liveAwake)
-            } header: { Text("Closed island shows") } footer: { Text("Shown around the closed notch. Music hides 3 s after it stops.") }
+            } header: { Text("Closed island shows") } footer: { Text("Shown around the closed notch. Music hides when playback pauses or stops.") }
         }
         .formStyle(.grouped)
         .navigationTitle("Island")

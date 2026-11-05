@@ -9,8 +9,12 @@ import Foundation
 //             `account/rateLimits/read` JSON-RPC.
 
 func findTool(_ name: String) -> String? {
-    ["\(home.path)/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"]
-        .map { "\($0)/\(name)" }.first { FileManager.default.isExecutableFile(atPath: $0) }
+    if let path = ["\(home.path)/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"]
+        .map({ "\($0)/\(name)" }).first(where: { FileManager.default.isExecutableFile(atPath: $0) }) { return path }
+    if name == "codex", let session = TerminalAgents.read().first(where: { $0.agent == "Codex" }) {
+        return TerminalAgents.executable(session.pid)
+    }
+    return nil
 }
 
 /// Runs a CLI and returns its combined output, killing it after `timeout` seconds.
@@ -85,6 +89,9 @@ func parseResetTime(_ s: String, tz: String?, now: Date) -> Date? {
 }
 
 func fetchClaudeUsage() -> Usage? {
+    guard let status = runTool("claude", ["auth", "status", "--json"], timeout: 5),
+          let account = try? JSONSerialization.jsonObject(with: Data(status.utf8)) as? [String: Any],
+          account["loggedIn"] as? Bool == true else { return nil }
     guard let out = runTool("claude", claudeUsageArgs, timeout: 30) else { return nil }
     let limits = parseClaudeUsage(out)
     return limits.isEmpty ? nil : Usage(source: "Claude", limits: limits, updated: Date())
