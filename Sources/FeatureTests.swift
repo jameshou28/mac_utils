@@ -259,6 +259,19 @@ func featureSelftests() {
     _ = fh.fn(down: true, at: t1); _ = fh.otherKey(); assert(fh.tick(t1 + 0.3) == nil, "Fn+key is a shortcut")
     assert(fh.fn(down: false, at: t1 + 0.4) == nil)
     _ = fh.fn(down: true, at: t1); _ = fh.tick(t1 + 0.3); assert(fh.otherKey() == .cancel && fh.fn(down: false, at: t1 + 1) == nil, "key mid-recording cancels")
+    // Text Grab OCR: a rendered line reads back
+    let ocrImg = NSImage(size: NSSize(width: 520, height: 90), flipped: false) { r in
+        NSColor.white.setFill(); r.fill()
+        ("Mac Utils Text Grab 42" as NSString).draw(at: NSPoint(x: 20, y: 25), withAttributes: [.font: NSFont.systemFont(ofSize: 36)])
+        return true
+    }
+    let png = FileManager.default.temporaryDirectory.appendingPathComponent("textgrab-test.png")
+    try? NSBitmapImageRep(data: ocrImg.tiffRepresentation!)!.representation(using: .png, properties: [:])!.write(to: png)
+    var ocr: [String]?
+    Task { ocr = try? await TextGrab.recognize(png) }
+    let deadline = Date().addingTimeInterval(10)
+    while ocr == nil, Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+    assert(ocr == ["Mac Utils Text Grab 42"], "OCR read \(ocr ?? [])")
     print("feature tests ok")
 }
 

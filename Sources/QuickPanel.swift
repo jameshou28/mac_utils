@@ -169,6 +169,7 @@ final class QuickPanel: NSObject, ObservableObject {
             case .lock: postKey(kVK_ANSI_Q, [.maskControl, .maskCommand])  // the system's own Lock Screen shortcut
             case .screenshot: NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Utilities/Screenshot.app"))
             case .missionControl: NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Mission Control.app"))
+            case .textGrab: TextGrab.start()
             }
         }
     }
