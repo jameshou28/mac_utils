@@ -319,7 +319,7 @@ func hexBinding(_ hex: Binding<String>, fallback: NSColor) -> Binding<Color> {
 enum SettingsPage: String, CaseIterable, Identifiable {
     case home = "Home", features = "Features", menuBarItems = "Menu Bar", notifications = "Notifications", dropdown = "Dropdown", menuBar = "Claude Icon", keepAwake = "Keep Awake", notepad = "Notepad", clipboard = "Clipboard", wifi = "Wi-Fi", battery = "Battery", bluetooth = "Bluetooth", mixer = "Volume Mixer", island = "Island", quickPanel = "Quick Panel", dictation = "Dictation", textGrab = "Text Grab"
     case cpu = "CPU", gpu = "GPU", memory = "Memory", disk = "Disk", network = "Network"
-    case widgets = "Widgets", widgetAppearance = "Appearance"
+    case widgets = "Widgets"
     var id: String { rawValue }
     /// Sidebar groups; nil title = top, ungrouped.
     static let groups: [(title: String?, pages: [SettingsPage])] = [
@@ -337,7 +337,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         ("Bluetooth", [.bluetooth]),
         ("Battery", [.battery]),
         ("System Stats", [.cpu, .gpu, .memory, .disk, .network]),
-        ("Widgets", [.widgets, .widgetAppearance]),
+        ("Widgets", [.widgets]),
     ]
     /// System stats pages ("CPU" → .cpu); nil for the others.
     var metric: Metric? { Metric(rawValue: rawValue.lowercased()) }
@@ -347,7 +347,6 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .features: return "switch.2"
         case .notifications: return "bell.badge"
         case .widgets: return "square.grid.2x2"
-        case .widgetAppearance: return "paintpalette"
         case .dropdown: return "list.bullet.rectangle"
         case .menuBar: return "sparkle"
         case .menuBarItems: return "menubar.rectangle"
@@ -421,7 +420,7 @@ extension SettingsPage {
     /// Extra words each page answers to in the sidebar search.
     var keywords: String {
         switch self {
-        case .home: return "login launch accounts sign in claude codex appearance system light dark theme"
+        case .home: return "login launch accounts sign in claude codex appearance system light dark theme glass widgets tinted clear"
         case .notifications: return "alerts ready needs you sound"
         case .dropdown: return "layout compact full colors thresholds usage"
         case .menuBar: return "symbol percent limit color claude icon"
@@ -439,7 +438,6 @@ extension SettingsPage {
         case .features: return "enable disable turn on off hide features"
         case .quickPanel: return "radial ring three finger click trackpad tiles apps"
         case .widgets: return "desktop desklets clock weather"
-        case .widgetAppearance: return "accent glass color"
         case .network: return "stats network internet bandwidth download upload speed ip router nettop"
         default: return "stats system usage graph processes"
         }
@@ -461,7 +459,6 @@ struct SettingsPageView: View {
         case .features: FeaturesPage()
         case .notifications: NotificationsPage()
         case .widgets: DeskWidgetsPage()
-        case .widgetAppearance: DeskAppearancePage()
         case .dropdown: DropdownPage()
         case .menuBar: MenuBarPage()
         case .menuBarItems: MenuBarItemsPage()
@@ -484,6 +481,7 @@ struct SettingsPageView: View {
 struct HomePage: View {
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @AppStorage(AppAppearance.key) private var appearance = AppearanceMode.system
+    @AppStorage("glass") private var glass = "clear"
     @StateObject private var accounts = AccountStatus()
     @State private var login: LoginSession?
     @State private var confirmCodexRelogin = false
@@ -502,6 +500,12 @@ struct HomePage: View {
                 }
                 .pickerStyle(.segmented)
                 .onChange(of: appearance) { AppAppearance.apply() }
+                Picker("Widget glass", selection: Binding(get: { glass }, set: { glass = $0; desk.layout() })) {
+                    Text("Clear").tag("clear")
+                    Text("Tinted").tag("regular")
+                }
+                .pickerStyle(.segmented)
+                .help("Clear lets more of the wallpaper through; Tinted is darker and easier to read on busy wallpapers.")
             }
             Section {
                 accountRow(.claude, accounts.claude, accounts.claudeOK)

@@ -82,7 +82,7 @@ enum Feature: String, CaseIterable, Identifiable {
         case .bluetooth: return [.bluetooth]
         case .battery: return [.battery]
         case .stats: return Metric.allCases.map(\.page)
-        case .widgets: return [.widgets, .widgetAppearance]
+        case .widgets: return [.widgets]
         }
     }
 

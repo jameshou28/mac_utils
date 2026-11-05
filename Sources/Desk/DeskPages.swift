@@ -61,26 +61,6 @@ struct WidgetRow: View {
     }
 }
 
-struct DeskAppearancePage: View {
-    @AppStorage("glass") private var glass = "clear"
-
-    var body: some View {
-        Form {
-            AccentSection()
-            Section {
-                Picker("Glass", selection: Binding(get: { glass }, set: { glass = $0; desk.layout() })) {
-                    Text("Clear").tag("clear")
-                    Text("Tinted").tag("regular")
-                }
-                .pickerStyle(.segmented)
-            } header: { Text("Glass") } footer: {
-                Text("Clear lets more of the wallpaper through; Tinted is darker and easier to read on busy wallpapers.")
-            }
-        }
-        .formStyle(.grouped)
-        .navigationTitle("Widget appearance")
-    }
-}
 
 
 /// The one app-wide accent: widgets, island, stats graphs, menus, sliders and switches, Keep Awake (unless it has its own).
