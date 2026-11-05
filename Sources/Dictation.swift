@@ -55,6 +55,8 @@ final class Dictation: ObservableObject {
     }
     @Published private(set) var level: CGFloat = 0  // mic loudness 0…1 while recording (island meter)
     private var lastLevel = Date.distantPast
+    private var buffers = 0, peak: CGFloat = 0
+    var onText: ((String) -> Void)?  // --dictate-test: print instead of typing
     var activity: IslandActivity? { phase.map { .dictation(recording: $0 == .recording) } }
 
     private var fn = FnHold()
@@ -123,24 +125,34 @@ final class Dictation: ObservableObject {
         phase = .recording
         if !Island.enabled { NSSound(named: "Tink")?.play() }
         starting = Task { @MainActor in
-            do { try await begin() } catch { fail(error); throw error }
+            buffers = 0; peak = 0
+            do { try await begin() } catch { NSLog("dictation: begin failed %@", "\(error)"); fail(error); throw error }
         }
     }
 
     @MainActor private func begin() async throws {
+        NSLog("dictation: begin (mic %d)", AVCaptureDevice.authorizationStatus(for: .audio).rawValue)
         guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { throw DictationError.noMic }
         let tr = try await Dictation.transcriber()
-        guard await AssetInventory.status(forModules: [tr]) == .installed else { throw DictationError.noModel }
+        let st = await AssetInventory.status(forModules: [tr])
+        NSLog("dictation: model %@", "\(st)")
+        guard st == .installed else { throw DictationError.noModel }
         guard let fmt = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [tr]) else { throw DictationError.unsupported }
+        NSLog("dictation: analyzer format %@", fmt.description)
         let (stream, cont) = AsyncStream<AnalyzerInput>.makeStream()
         let an = SpeechAnalyzer(modules: [tr])
         try await an.prepareToAnalyze(in: fmt)
         text = Task { var s = ""; for try await r in tr.results { s += String(r.text.characters) }; return s }
         try await an.start(inputSequence: stream)
-        let eng = AVAudioEngine(), node = eng.inputNode, micFmt = node.outputFormat(forBus: 0)
-        guard let conv = AVAudioConverter(from: micFmt, to: fmt) else { throw DictationError.unsupported }
-        node.installTap(onBus: 0, bufferSize: 4096, format: micFmt) { buf, _ in
-            if let out = convert(buf, conv, to: fmt) { cont.yield(AnalyzerInput(buffer: out)) }
+        let eng = AVAudioEngine(), node = eng.inputNode, micFmt = node.inputFormat(forBus: 0)
+        // the mic's real format can differ from what the node reports (a Bluetooth headset drops to 16 kHz once its
+        // mic opens), so build the converter from the buffers that actually arrive
+        var conv: AVAudioConverter?
+        node.installTap(onBus: 0, bufferSize: 4096, format: nil) { buf, _ in
+            if conv?.inputFormat != buf.format { conv = AVAudioConverter(from: buf.format, to: fmt) }
+            if let c = conv, let out = convert(buf, c, to: fmt) { cont.yield(AnalyzerInput(buffer: out)) }
+            let lv = micLevel(buf)
+            DispatchQueue.main.async { self.buffers += 1; self.peak = max(self.peak, lv) }
             let l = micLevel(buf)
             DispatchQueue.main.async { [weak self] in
                 guard let self, Date().timeIntervalSince(self.lastLevel) > 0.08 else { return }  // ~12 Hz is plenty
@@ -150,6 +162,7 @@ final class Dictation: ObservableObject {
         }
         eng.prepare()
         try eng.start()
+        NSLog("dictation: recording, mic format %@", micFmt.description)
         (engine, analyzer, input) = (eng, an, cont)
     }
 
@@ -158,14 +171,17 @@ final class Dictation: ObservableObject {
         phase = .transcribing
         Task { @MainActor in
             guard (try? await starting?.value) != nil else { return }  // begin failed: already reported
+            NSLog("dictation: finishing, %d buffers, peak level %.2f", buffers, peak)
             stopAudio()
             input?.finish()
             do {
                 try await analyzer?.finalizeAndFinishThroughEndOfInput()
                 let s = (try await text?.value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                NSLog("dictation: %d characters", s.count)  // never log what was said
                 reset()
+                if let onText { return onText(s) }
                 insert(s)
-            } catch { fail(error) }
+            } catch { NSLog("dictation: failed %@", "\(error)"); fail(error) }
         }
     }
 
@@ -244,6 +260,24 @@ final class Dictation: ObservableObject {
         if Island.enabled {
             IslandState.shared.show(IslandBanner(icon: ok ? "mic.fill" : "mic.slash.fill", tint: ok ? .green : .orange, title: title, subtitle: subtitle))
         } else if ok { NSSound(named: "Pop")?.play() } else { NSSound.beep() }
+    }
+
+    /// Same convert → analyze path as the mic, fed from a file (`--dictate-test <audio file>`).
+    static func transcribe(file url: URL) async throws -> String {
+        let tr = try await transcriber()
+        guard let fmt = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [tr]) else { throw DictationError.unsupported }
+        let f = try AVAudioFile(forReading: url)
+        guard let buf = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: AVAudioFrameCount(f.length)),
+              let conv = AVAudioConverter(from: f.processingFormat, to: fmt) else { throw DictationError.unsupported }
+        try f.read(into: buf)
+        let (stream, cont) = AsyncStream<AnalyzerInput>.makeStream()
+        let an = SpeechAnalyzer(modules: [tr])
+        let text = Task { var s = ""; for try await r in tr.results { s += String(r.text.characters) }; return s }
+        try await an.start(inputSequence: stream)
+        if let out = convert(buf, conv, to: fmt) { cont.yield(AnalyzerInput(buffer: out)) }
+        cont.finish()
+        try await an.finalizeAndFinishThroughEndOfInput()
+        return try await text.value
     }
 
     // MARK: Model
