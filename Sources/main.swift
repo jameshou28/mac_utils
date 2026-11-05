@@ -16,11 +16,12 @@ let accounts: [(name: String, dir: URL)] = ProcessInfo.processInfo.environment["
     ("Work", home.appendingPathComponent(".claude-work")),
 ]
 
-struct Session {
+struct Session: Equatable {
     let id: String, pid: pid_t, name: String, cwd: String, account: String
     let status: String  // busy | idle | waiting
     let waitingFor: String?
     let since: Date
+    var agent: String = "Claude Code"
 }
 
 struct Limit { let label: String, pct: Double, resetsAt: Date }
@@ -33,7 +34,9 @@ func json(_ url: URL) -> [String: Any]? {
 
 func alive(_ pid: pid_t) -> Bool { kill(pid, 0) == 0 || errno == EPERM }
 
-func readSessions() -> [Session] {
+func readSessions() -> [Session] { AgentHub.shared.sessions }
+
+func readNativeSessions() -> [Session] {
     var out: [Session] = []
     for acct in accounts {
         let dir = acct.dir.appendingPathComponent("sessions")
@@ -115,7 +118,11 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         menu.delegate = self
         MenuBar.shared.register(.claude, length: NSStatusItem.variableLength) { [weak self] it in
             guard let self else { return }
-            it.menu = self.menu
+            it.menu = nil
+            it.button?.toolTip = "Agent workspace · Right-click for usage and utilities"
+            it.button?.target = self
+            it.button?.action = #selector(self.openAgents)
+            it.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
             self.updateTitle()
         }
         let center = UNUserNotificationCenter.current()
@@ -134,6 +141,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
             self?.openSettings()
         }
         desk.closeSettings = { [weak self] in self?.settingsWindow?.close() }
+        AgentHub.shared.start()
         desk.start()  // desktop widgets, see Sources/Desk
         Notepad.shared.setUp()  // global shortcut, see Notepad.swift
         Clipboard.shared.setUp()  // history + ⌃⌥⌘V, see Clipboard.swift
@@ -247,7 +255,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
             for u in shown { menu.addItem(view(UsageSection(usage: u, style: style, now: now))) }
             menu.addItem(.separator())
         }
-        menu.addItem(view(SectionHeader(title: sessions.isEmpty ? "No Claude Code sessions" : "Sessions")))
+        menu.addItem(view(SectionHeader(title: sessions.isEmpty ? "No agent sessions" : "Sessions")))
         for s in sessions {
             let (glyph, text): (String, String) = switch s.status {
             case "busy": ("◐", "working \(duration(now.timeIntervalSince(s.since)))")
@@ -255,9 +263,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
             default: ("✳", "ready")
             }
             let acct = accounts.count > 1 && s.account != "Personal" ? s.account : nil
-            let pid = s.pid
             // drawn at the menu's fixed width (long names truncate in the middle) so it's as wide as the other menus
-            let row = HoverRow(action: { [weak self] in self?.menu.cancelTracking(); hostApp(pid)?.activate() }) {
+            let row = HoverRow(action: { [weak self] in self?.menu.cancelTracking(); AgentHub.shared.focus(s) }) {
                 HStack(spacing: 8) {
                     Text(glyph).font(.system(size: 13)).frame(width: 14)
                     VStack(alignment: .leading, spacing: 1) {
@@ -274,7 +281,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
             menu.addItem(mi)
         }
         menu.addItem(.separator())
-        let settings = NSMenuItem(title: "Claude & Codex Settings…", action: #selector(openClaudeSettings), keyEquivalent: "")
+        let settings = NSMenuItem(title: "Agent workspace…", action: #selector(openClaudeSettings), keyEquivalent: "")
         settings.target = self
         menu.addItem(settings)
     }
@@ -291,7 +298,14 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         return mi
     }
 
-    @objc func openClaudeSettings() { openSettingsPage(.dropdown) }
+    @objc func openClaudeSettings() { openSettingsPage(.agents) }
+
+    @objc func openAgents() {
+        if NSApp.currentEvent?.type == .rightMouseUp {
+            menuNeedsUpdate(menu)
+            if let button = item?.button { menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.height), in: button) }
+        } else { openSettingsPage(.agents) }
+    }
 
     @objc func openSettings() {
         if settingsWindow == nil {
@@ -328,14 +342,19 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         if Prefs.muteWhenFocused, let app, app.isActive { return }
         let to = notifyTargets(style: Prefs.notifyStyle, islandOn: Island.enabled)
         if to.notch {
-            let pid = s.pid
             var b: IslandBanner
             switch e {
             case .done: b = IslandBanner(icon: "sparkle", tint: .orange, title: "\(s.name) is ready", subtitle: s.account)
             case .needsInput(let why):
                 b = IslandBanner(icon: "exclamationmark.bubble.fill", tint: .red, title: "\(s.name) needs you", subtitle: why.isEmpty ? s.account : why)
             }
-            b.action = { hostApp(pid)?.activate() }
+            b.action = {
+                if AgentHub.shared.requests.contains(where: { $0.sessionID == s.id }) {
+                    AgentHub.shared.selection = s.id
+                    AgentHub.shared.filter = "All"
+                    openSettingsPage(.agents)
+                } else { AgentHub.shared.focus(s) }
+            }
             IslandState.shared.show(b)
         }
         guard to.system else { return }
@@ -404,6 +423,7 @@ func migrateFromMenubarAI() {
 // MARK: - Self-test & entry
 
 func selftest() {
+    agentSelftests()
     func s(_ id: String, _ st: String, _ w: String? = nil) -> Session {
         Session(id: id, pid: 1, name: id, cwd: "", account: "Personal", status: st, waitingFor: w, since: Date())
     }
@@ -620,6 +640,14 @@ func selftest() {
     print("selftest ok")
 }
 
+if let i = CommandLine.arguments.firstIndex(of: "--agent-hook"), i + 1 < CommandLine.arguments.count,
+   let provider = AgentProvider(rawValue: CommandLine.arguments[i + 1]) {
+    AgentBridge.runHook(provider); exit(0)
+}
+if CommandLine.arguments.contains("--agent-selftest") { agentSelftests(); exit(0) }
+if let i = CommandLine.arguments.firstIndex(of: "--agent-preview"), i + 1 < CommandLine.arguments.count {
+    agentPreview(directory: CommandLine.arguments[i + 1]); exit(0)
+}
 if CommandLine.arguments.contains("--selftest") { selftest(); exit(0) }
 // `--dictate-test <seconds>`: record from the mic, transcribe, print (checks the dictation pipeline without Fn)
 if let i = CommandLine.arguments.firstIndex(of: "--dictate-test") {

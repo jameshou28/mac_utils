@@ -10,7 +10,7 @@ enum BarItem: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .claude: return "Claude & Codex"
+        case .claude: return "Agents"
         case .keepAwake: return "Keep Awake"
         case .cpu, .gpu, .memory, .disk, .network: return metric!.title
         case .battery: return "Battery"
@@ -19,7 +19,7 @@ enum BarItem: String, CaseIterable, Identifiable {
     }
     var icon: String {
         switch self {
-        case .claude: return "sparkle"
+        case .claude: return "terminal"
         case .keepAwake: return "cup.and.saucer"
         case .cpu, .gpu, .memory, .disk, .network: return metric!.icon
         case .battery: return "battery.75percent"
@@ -29,7 +29,7 @@ enum BarItem: String, CaseIterable, Identifiable {
     var metric: Metric? { Metric(rawValue: rawValue) }
     var page: SettingsPage {
         switch self {
-        case .claude: return .menuBar
+        case .claude: return .agents
         case .keepAwake: return .keepAwake
         case .cpu, .gpu, .memory, .disk, .network: return metric!.page
         case .battery: return .battery

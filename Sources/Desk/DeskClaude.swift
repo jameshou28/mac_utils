@@ -21,7 +21,7 @@ final class ClaudeStore: ObservableObject {
 
     func tick() {
         let s = readSessions()
-        let key = s.map { $0.id + $0.status }.joined()
+        let key = s.map { $0.id + $0.status + ($0.waitingFor ?? "") + $0.name + $0.cwd }.joined()
         if key != lastKey || s.contains(where: { $0.status == "busy" }) { sessions = s; lastKey = key }  // busy rows show a running time
     }
 }
@@ -127,7 +127,7 @@ struct ClaudeWidget: View {
     func sessions(_ now: Date) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Sessions").font(.system(size: 12, weight: .bold)).foregroundStyle(.secondary).textCase(.uppercase)
-            if c.sessions.isEmpty { Text("No Claude Code sessions").font(.system(size: 12)).foregroundStyle(.secondary) }
+            if c.sessions.isEmpty { Text("No agent sessions").font(.system(size: 12)).foregroundStyle(.secondary) }
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 7) {
                     ForEach(c.sessions, id: \.id) { s in
@@ -143,7 +143,7 @@ struct ClaudeWidget: View {
                             Spacer(minLength: 0)
                         }
                         .contentShape(Rectangle())
-                        .onTapGesture { hostApp(s.pid)?.activate() }  // jump to its terminal
+                        .onTapGesture { AgentHub.shared.focus(s) }  // jump to its terminal
                         .help(s.cwd)
                     }
                 }

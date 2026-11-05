@@ -43,7 +43,7 @@ struct IslandView: View {
                 .clipShape(IslandShape(top: r.top, bottom: r.bottom))
                 .overlay(alignment: .top) { Rectangle().fill(.black).frame(height: 1).padding(.horizontal, r.top) }
                 .shadow(color: vm.open || vm.hovering ? .black.opacity(0.7) : .clear, radius: 6)
-                .frame(height: vm.open ? IslandMetrics.openHeight : nil)
+                .frame(height: vm.open ? vm.size.height : nil)
                 .animation(vm.open ? .spring(response: 0.42, dampingFraction: 0.8, blendDuration: 0)
                                    : .spring(response: 0.45, dampingFraction: 1.0, blendDuration: 0), value: vm.open)
                 .contentShape(Rectangle())
@@ -113,6 +113,7 @@ struct IslandView: View {
                     switch a {
                     case .music: ClosedArt(side: item)
                     case .claude: StepSpin(size: item * 0.75)
+                    case .agentsWaiting: Image(systemName: "exclamationmark.bubble").font(.system(size: item * 0.7)).foregroundStyle(.orange).accessibilityLabel("An agent needs you")
                     case .awake: Image(systemName: Awake.icon + ".fill").font(.system(size: item * 0.7)).foregroundStyle(awakeTint)
                     case .dictation(let rec): Image(systemName: rec ? "mic.fill" : "waveform").font(.system(size: item * 0.6, weight: .semibold)).foregroundStyle(rec ? .red : .gray)
                     }
@@ -123,6 +124,7 @@ struct IslandView: View {
                     switch a {
                     case .music: MusicBars(playing: NowPlaying.shared.track?.playing == true).frame(width: 16, height: 12)
                     case .claude(let n): Text("\(n)").font(.system(size: item * 0.7, weight: .bold, design: .rounded)).foregroundStyle(.orange)
+                    case .agentsWaiting(let n): Text("\(n)").font(.system(size: item * 0.7, weight: .bold, design: .rounded)).foregroundStyle(.orange)
                     case .awake: Text("on").font(.system(size: item * 0.55, weight: .semibold)).foregroundStyle(awakeTint)
                     case .dictation(let rec):
                         if rec { MicMeter() } else { ProgressView().controlSize(.mini).tint(.gray) }
@@ -276,7 +278,7 @@ struct OpenIsland: View {
         switch m {
         case .nowPlaying: IslandMusic(small: m.small)
         case .calendar: IslandCalendar(small: m.small)
-        case .claude: IslandClaude(small: m.small)
+        case .claude: IslandAgents(small: m.small)
         case .keepAwake: IslandAwake(small: m.small)
         case .weather: IslandWeather(small: m.small)
         case .mixer: IslandVolume(small: m.small)
@@ -472,55 +474,6 @@ struct IslandCalendar: View {
 }
 
 // MARK: Claude
-
-struct IslandClaude: View {
-    var small = false
-    @ObservedObject var c = ClaudeStore.shared
-    var body: some View {
-        let five = c.usage.first { $0.source == "Claude" }?.limits.first { $0.label == "5-hour" }
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                islandCaption("Claude")
-                Spacer()
-                if let five { Text("5h \(Int(five.pct))%").font(.system(size: 11, weight: .semibold, design: .rounded)).foregroundStyle(.gray) }
-            }
-            if let five {
-                GeometryReader { g in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(.white.opacity(0.12))
-                        Capsule().fill(accent).frame(width: g.size.width * min(1, five.pct / 100))
-                    }
-                }
-                .frame(height: 4)
-            }
-            if c.sessions.isEmpty { Text("No sessions").font(.caption).foregroundStyle(.gray).padding(.top, 4) }
-            if small {
-                let busy = c.sessions.filter { $0.status == "busy" }.count, wait = c.sessions.filter { $0.status == "waiting" }.count
-                if busy > 0 { Label("\(busy) working", systemImage: "circle.fill").font(.system(size: 11)).foregroundStyle(.blue) }
-                if wait > 0 { Label("\(wait) need you", systemImage: "circle.fill").font(.system(size: 11)).foregroundStyle(.red) }
-                if busy + wait == 0 && !c.sessions.isEmpty { Text("\(c.sessions.count) idle").font(.system(size: 11)).foregroundStyle(.gray) }
-            } else {
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(c.sessions, id: \.id) { s in
-                        Button { hostApp(s.pid)?.activate() } label: {
-                            HStack(spacing: 6) {
-                                Circle().fill(s.status == "busy" ? Color.blue : s.status == "waiting" ? .red : .orange).frame(width: 7, height: 7)
-                                Text(s.name).font(.system(size: 12)).lineLimit(1)
-                                Spacer()
-                                Text(s.status == "busy" ? "working" : s.status == "waiting" ? "needs you" : "idle")
-                                    .font(.system(size: 10)).foregroundStyle(.gray)
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-            }
-        }
-    }
-}
 
 // MARK: Keep Awake
 
@@ -766,7 +719,7 @@ struct IslandPage: View {
             }
             Section {
                 Toggle("Music (album art and bars)", isOn: $liveMusic)
-                Toggle("Claude working (spinner and count)", isOn: $liveClaude)
+                Toggle("Agents working (indicator and count)", isOn: $liveClaude)
                 Toggle("Keep Awake on", isOn: $liveAwake)
             } header: { Text("Closed island shows") } footer: { Text("Shown around the closed notch. Music hides 3 s after it stops.") }
         }

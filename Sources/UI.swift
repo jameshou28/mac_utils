@@ -317,14 +317,14 @@ func hexBinding(_ hex: Binding<String>, fallback: NSColor) -> Binding<Color> {
 // MARK: Pages
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case home = "Home", features = "Features", menuBarItems = "Menu Bar", notifications = "Notifications", dropdown = "Dropdown", menuBar = "Claude Icon", keepAwake = "Keep Awake", notepad = "Notepad", clipboard = "Clipboard", wifi = "Wi-Fi", battery = "Battery", bluetooth = "Bluetooth", mixer = "Volume Mixer", island = "Island", quickPanel = "Quick Panel", dictation = "Dictation", textGrab = "OCR"
+    case agents = "Agents", home = "Home", features = "Features", menuBarItems = "Menu Bar", notifications = "Notifications", dropdown = "Dropdown", menuBar = "Claude Icon", keepAwake = "Keep Awake", notepad = "Notepad", clipboard = "Clipboard", wifi = "Wi-Fi", battery = "Battery", bluetooth = "Bluetooth", mixer = "Volume Mixer", island = "Island", quickPanel = "Quick Panel", dictation = "Dictation", textGrab = "OCR"
     case cpu = "CPU", gpu = "GPU", memory = "Memory", disk = "Disk", network = "Network"
     case widgets = "Widgets"
     var id: String { rawValue }
     /// Sidebar groups; nil title = top, ungrouped.
     static let groups: [(title: String?, pages: [SettingsPage])] = [
-        (nil, [.home, .features, .menuBarItems, .notifications]),
-        ("Claude & Codex", [.dropdown, .menuBar]),
+        (nil, [.agents, .home, .features, .menuBarItems, .notifications]),
+        ("Agent display", [.dropdown, .menuBar]),
         ("Keep Awake", [.keepAwake]),
         ("Notepad", [.notepad]),
         ("Dictation", [.dictation]),
@@ -343,6 +343,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     var metric: Metric? { Metric(rawValue: rawValue.lowercased()) }
     var icon: String {
         switch self {
+        case .agents: return "terminal"
         case .home: return "house"
         case .features: return "switch.2"
         case .notifications: return "bell.badge"
@@ -367,7 +368,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
 }
 
 struct SettingsView: View {
-    @AppStorage("settingsPage") private var page = SettingsPage.home  // remembered; Keep Awake menu jumps here
+    @AppStorage("settingsPage") private var page = SettingsPage.agents  // remembered; Keep Awake menu jumps here
     @AppStorage("accent") private var accentHex = accentPresets[0].hex
     @State private var query = ""
     @State private var tick = 0  // a feature switched on/off: re-filter the sidebar
@@ -420,6 +421,7 @@ extension SettingsPage {
     /// Extra words each page answers to in the sidebar search.
     var keywords: String {
         switch self {
+        case .agents: return "agent sessions monitor permissions approval questions plan connections hooks claude codex gemini"
         case .home: return "login launch accounts sign in claude codex appearance system light dark theme glass widgets tinted clear"
         case .notifications: return "alerts ready needs you sound"
         case .dropdown: return "layout compact full colors thresholds usage"
@@ -455,6 +457,7 @@ struct SettingsPageView: View {
     let page: SettingsPage
     var body: some View {
         switch page {
+        case .agents: AgentWorkspace()
         case .home: HomePage()
         case .features: FeaturesPage()
         case .notifications: NotificationsPage()
@@ -485,11 +488,14 @@ struct HomePage: View {
     @StateObject private var accounts = AccountStatus()
     @State private var login: LoginSession?
     @State private var confirmCodexRelogin = false
+    @AppStorage("dictation.enabled") private var voiceTyping = false
 
     var body: some View {
         Form {
             AccentSection()
             Section("General") {
+                Toggle("Built-in voice typing (hold Fn)", isOn: $voiceTyping)
+                Text(voiceTyping ? "Turn off if you use Wispr Flow or another dictation app." : "Off. Fn and the microphone are available to Wispr Flow.").font(.caption).foregroundStyle(.secondary)
                 Toggle("Launch at login", isOn: $launchAtLogin)
                     .onChange(of: launchAtLogin) { on in
                         do { try on ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister() }

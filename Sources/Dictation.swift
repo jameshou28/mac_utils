@@ -78,10 +78,10 @@ final class Dictation: ObservableObject {
         if Dictation.enabled, monitors.isEmpty {
             let flags: (NSEvent) -> Void = { [weak self] e in self?.flagsChanged(e) }
             let key: (NSEvent) -> Void = { [weak self] _ in self?.handle(self?.fn.otherKey()) }
-            monitors = [NSEvent.addGlobalMonitorForEvents(matching: .flagsChanged, handler: flags) as Any,
-                        NSEvent.addGlobalMonitorForEvents(matching: .keyDown, handler: key) as Any,
-                        NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { flags($0); return $0 } as Any,
-                        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { key($0); return $0 } as Any]
+            monitors = [NSEvent.addGlobalMonitorForEvents(matching: .flagsChanged, handler: flags),
+                        NSEvent.addGlobalMonitorForEvents(matching: .keyDown, handler: key),
+                        NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { flags($0); return $0 },
+                        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { key($0); return $0 }].compactMap { $0 }
         } else if !Dictation.enabled, !monitors.isEmpty {
             monitors.forEach(NSEvent.removeMonitor)
             monitors = []
@@ -119,6 +119,7 @@ final class Dictation: ObservableObject {
     // MARK: Recording
 
     func start() {
+        guard Dictation.enabled || onText != nil else { return }
         guard phase == nil else { return }
         target = NSWorkspace.shared.frontmostApplication
         focused = focusedElement()
@@ -126,7 +127,9 @@ final class Dictation: ObservableObject {
         if !Island.enabled { NSSound(named: "Tink")?.play() }
         starting = Task { @MainActor in
             buffers = 0; peak = 0
-            do { try await begin() } catch { NSLog("dictation: begin failed %@", "\(error)"); fail(error); throw error }
+            do { try await begin() }
+            catch is CancellationError { throw CancellationError() }
+            catch { NSLog("dictation: begin failed %@", "\(error)"); fail(error); throw error }
         }
     }
 
@@ -142,8 +145,10 @@ final class Dictation: ObservableObject {
         let (stream, cont) = AsyncStream<AnalyzerInput>.makeStream()
         let an = SpeechAnalyzer(modules: [tr])
         try await an.prepareToAnalyze(in: fmt)
+        try Task.checkCancellation()
         text = Task { var s = ""; for try await r in tr.results { s += String(r.text.characters) }; return s }
         try await an.start(inputSequence: stream)
+        guard !Task.isCancelled else { await an.cancelAndFinishNow(); throw CancellationError() }
         let eng = AVAudioEngine(), node = eng.inputNode, micFmt = node.inputFormat(forBus: 0)
         // the mic's real format can differ from what the node reports (a Bluetooth headset drops to 16 kHz once its
         // mic opens), so build the converter from the buffers that actually arrive
@@ -181,7 +186,8 @@ final class Dictation: ObservableObject {
                 reset()
                 if let onText { return onText(s) }
                 insert(s)
-            } catch { NSLog("dictation: failed %@", "\(error)"); fail(error) }
+            } catch is CancellationError { }
+            catch { NSLog("dictation: failed %@", "\(error)"); fail(error) }
         }
     }
 

@@ -1,6 +1,21 @@
 # Mac Utils
 
-Menu bar app that shows your Claude and Codex usage limits and pings you when a Claude Code session is done or needs you.
+A native agent workspace in your menu bar and notch, with the rest of your Mac utilities alongside it.
+
+**Click the main menu bar icon to open Agents.** Right-click it for the existing usage dropdown. Agents are the first navigation destination and the first default notch module.
+
+- Follow Claude Code, Codex, and Gemini CLI sessions and recent tool activity.
+- Allow or deny individual Claude/Codex permission requests. Review the full request in the notch before allowing it.
+- Answer Claude questions and review supplied plans in the workspace. A plan without its text must be reviewed in the terminal.
+- Open an agent's terminal; hooked iTerm2 sessions use their exact session ID.
+- Keep the existing Claude/Codex quota tracking, completion alerts, and agent-linked Keep Awake.
+- Press **Control–Option–Command–A** to open Agents, or change the shortcut in Connections.
+
+Open **Agents → Connections** and click **Connect** for each CLI you use. Restart its sessions to load hooks. Codex requires a version with lifecycle hooks enabled and trusted. Existing config entries are preserved and backed up; **Disconnect** removes only Mac Utils hooks. No hooks are installed just by launching the app.
+
+**Using Wispr Flow?** Built-in voice typing is off by default. Its switch is in **Home → General** and **Agents → Connections → Controls**. Turning it off removes Fn listeners and cancels recording.
+
+See [agent integration details and parity checklist](docs/agents.md) for tested behavior and remaining gaps.
 
 The menu bar shows a symbol (✳ by default) colored by the most urgent session state:
 
@@ -103,7 +118,7 @@ A window with a sidebar:
   - busy → idle = **"✳ <session> is ready"** notification
   - any → waiting = **"● <session> needs you"** notification
   - Those are the only notifications; usage is shown, never alerted.
-- **Sign-in**: the app runs each tool's own login (`claude auth login --claudeai`, `codex login --device-auth`) hidden in the background and shows the link in Settings. For Claude, you approve in the browser and paste the code back if the page shows one. For Codex, you enter the one-time code shown. Credentials stay in each CLI's own store. Mac Utils never reads the keychain, never calls private web APIs, and never edits Claude Code's settings.
+- **Sign-in**: the app runs each tool's own login (`claude auth login --claudeai`, `codex login --device-auth`) hidden in the background and shows the link in Settings. For Claude, you approve in the browser and paste the code back if the page shows one. For Codex, you enter the one-time code shown. Credentials stay in each CLI's own store. Mac Utils never reads the keychain, never calls private web APIs, and only adds its own hook entries when you click Connect.
   - Starting a Codex sign-in signs out the current Codex login right away (that's how `codex login` works), so the app asks before re-signing in.
 - **Claude usage**: `claude -p /usage`, a local Claude Code command that makes no model call, run every 3 minutes with `--no-session-persistence --setting-sources "" --strict-mcp-config`, so it saves no transcript and runs no hooks or MCP servers.
 - **Codex usage**: the official Codex app server (`codex app-server`, `account/read` then `account/rateLimits/read`).

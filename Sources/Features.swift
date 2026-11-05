@@ -11,7 +11,7 @@ enum Feature: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .claude: return "Claude & Codex"
+        case .claude: return "Agent workspace"
         case .keepAwake: return "Keep Awake"
         case .notepad: return "Notepad"
         case .clipboard: return "Clipboard"
@@ -29,7 +29,7 @@ enum Feature: String, CaseIterable, Identifiable {
     }
     var detail: String {
         switch self {
-        case .claude: return "Usage and session alerts"
+        case .claude: return "Live sessions, permissions, questions and usage"
         case .keepAwake: return "Stop the Mac from sleeping"
         case .notepad: return "Markdown notes from a shortcut"
         case .clipboard: return "Clipboard history"
@@ -47,7 +47,7 @@ enum Feature: String, CaseIterable, Identifiable {
     }
     var icon: String {
         switch self {
-        case .claude: return "sparkle"
+        case .claude: return "terminal"
         case .stats: return "cpu"
         case .widgets: return "square.grid.2x2"
         default: return pages.first!.icon
@@ -69,7 +69,7 @@ enum Feature: String, CaseIterable, Identifiable {
 
     var pages: [SettingsPage] {
         switch self {
-        case .claude: return [.dropdown, .menuBar]
+        case .claude: return [.agents, .dropdown, .menuBar]
         case .keepAwake: return [.keepAwake]
         case .notepad: return [.notepad]
         case .clipboard: return [.clipboard]
@@ -151,7 +151,11 @@ enum Feature: String, CaseIterable, Identifiable {
         case .notepad: on ? HotKey.notepad.registerSaved() : HotKey.notepad.register(.none)
         case .mixer: if on { Mixer.shared.start(); Mixer.shared.refresh() } else { Mixer.shared.stopAll() }  // listeners stay; refresh no-ops while off
         case .bluetooth: if on, Bluetooth.lowAlert > 0 { Bluetooth.shared.start() } else if !on { Bluetooth.shared.stop() }
-        case .claude, .stats, .widgets: desk.layout()
+        case .claude:
+            on ? HotKey.agents.registerSaved() : HotKey.agents.register(.none)
+            AgentHub.shared.tick()
+            desk.layout()
+        case .stats, .widgets: desk.layout()
         default: break
         }
     }

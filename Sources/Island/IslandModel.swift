@@ -8,7 +8,7 @@ enum IslandModule: String, CaseIterable, Identifiable {
         switch self {
         case .nowPlaying: return "Now Playing"
         case .calendar: return "Calendar"
-        case .claude: return "Claude"
+        case .claude: return "Agents"
         case .keepAwake: return "Keep Awake"
         case .weather: return "Weather"
         case .mixer: return "Volume"
@@ -20,7 +20,7 @@ enum IslandModule: String, CaseIterable, Identifiable {
         switch self {
         case .nowPlaying: return "music.note"
         case .calendar: return "calendar"
-        case .claude: return "sparkle"
+        case .claude: return "terminal"
         case .keepAwake: return "cup.and.saucer"
         case .weather: return "cloud.sun"
         case .mixer: return "speaker.wave.2"
@@ -39,7 +39,7 @@ enum IslandModule: String, CaseIterable, Identifiable {
         switch self {
         case .nowPlaying: return 200
         case .calendar: return 150
-        case .claude: return 140
+        case .claude: return 240
         case .keepAwake: return 120
         case .mixer: return 140
         case .weather, .battery: return 90
@@ -50,14 +50,14 @@ enum IslandModule: String, CaseIterable, Identifiable {
         switch self {
         case .nowPlaying: return 330
         case .calendar: return 215
-        case .claude: return 220
+        case .claude: return 420
         case .keepAwake, .mixer: return 200
         case .weather, .battery: return 130
         case .shelf: return 180
         }
     }
 
-    static let defaults: [IslandModule] = [.nowPlaying, .calendar, .claude]
+    static let defaults: [IslandModule] = [.claude, .nowPlaying, .calendar]
     /// The user's modules minus those whose feature is off.
     static var shown: [IslandModule] { enabled.filter { Feature.shows(Feature.of($0)) } }
     static var enabled: [IslandModule] {

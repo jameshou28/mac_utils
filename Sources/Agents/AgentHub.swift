@@ -1,0 +1,141 @@
+import AppKit
+import SwiftUI
+
+/// Shared across the workspace, menu, notch, desktop widget and Keep Awake.
+final class AgentHub: ObservableObject {
+    static let shared = AgentHub()
+    @Published var records: [AgentRecord] = []
+    @Published var requests: [AgentRequest] = []
+    @Published var error: String?
+    @Published var notice: String?
+    @Published var filter = "All"
+    @Published var selection: String?
+    @Published var nativeSessions: [Session] = []
+    private var timer: Timer?
+    var frozen = false
+    var sessions: [Session] {
+        let native = nativeSessions
+        let hooked = records.map(\.session)
+        // Claude's own session files and hooks can report the same CLI process.
+        return (hooked + native.filter { n in !hooked.contains { $0.pid == n.pid } }).sorted {
+            let a = $0.status == "waiting" ? 0 : $0.status == "busy" ? 1 : 2
+            let b = $1.status == "waiting" ? 0 : $1.status == "busy" ? 1 : 2
+            return a == b ? $0.name.localizedStandardCompare($1.name) == .orderedAscending : a < b
+        }
+    }
+    func start() {
+        guard timer == nil, !frozen else { return }
+        tick()
+        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
+        HotKey.agents.action = { openSettingsPage(.agents) }
+        if Feature.claude.on && !HotKey.agents.registerSaved() { notice = "The agent shortcut is in use. Choose another in Connections." }
+    }
+    func tick() {
+        guard !frozen else { return }
+        guard Feature.claude.on else {
+            records = []; requests = []; nativeSessions = []
+            try? FileManager.default.removeItem(at: AgentBridge.root.appendingPathComponent("listener.json"))
+            return
+        }
+        do {
+            try AgentBridge.write(JSONSerialization.data(withJSONObject: ["pid": Int(getpid()), "time": Date().timeIntervalSince1970]), to: AgentBridge.root.appendingPathComponent("listener.json"))
+            let r = AgentBridge.records().sorted { $0.updated > $1.updated }
+            let q = AgentBridge.files("requests").compactMap { AgentBridge.load(AgentRequest.self, from: $0) }.filter(\.pending).sorted { $0.created < $1.created }
+            let native = readNativeSessions()
+            if native != nativeSessions { nativeSessions = native }
+            if r != records { records = r }
+            if q != requests { requests = q }
+            if error?.hasPrefix("Couldn't read agent activity:") == true { error = nil }
+        } catch { self.error = "Couldn't read agent activity: \(error.localizedDescription)" }
+    }
+    func respond(_ request: AgentRequest, allow: Bool, answers: [String: String] = [:], feedback: String = "") {
+        do {
+            guard request.pending else { throw AgentBridge.failure("This request expired. Continue in the agent's terminal.") }
+            try AgentBridge.write(AgentBridge.decision(request, allow: allow, answers: answers, feedback: feedback), to: AgentBridge.responseURL(request.id))
+            notice = allow ? "Response sent to \(request.provider.title)." : "Request denied."
+            error = nil
+            requests.removeAll { $0.id == request.id }
+        } catch { self.error = error.localizedDescription }
+    }
+    func connect(_ provider: AgentProvider, on: Bool) {
+        do {
+            try AgentSetup.set(provider, connect: on)
+            notice = on ? "\(provider.title) connected. Restart its sessions to load hooks.\(provider == .codex ? " Review and trust the hooks in Codex; enable features.hooks if your version requires it." : "")" : "Mac Utils hooks removed from \(provider.title). Restart its sessions."
+            error = nil
+        } catch { self.error = "Couldn't update \(provider.title): \(error.localizedDescription)" }
+        objectWillChange.send()
+    }
+    func focus(_ session: Session) {
+        guard alive(session.pid), let app = hostApp(session.pid) else {
+            error = "The terminal for \(session.name) is no longer available. Open the project in your terminal."
+            return
+        }
+        let record = records.first { $0.id == session.id }
+        var script: String?
+        var targetID = ""
+        if app.bundleIdentifier == "com.googlecode.iterm2", let id = record?.terminalID {
+            targetID = id
+            script = """
+            on run argv
+                tell application "iTerm2"
+                    repeat with w in windows
+                        repeat with t in tabs of w
+                            repeat with s in sessions of t
+                                if unique ID of s is item 1 of argv then
+                                    select s
+                                    select t
+                                    select w
+                                    activate
+                                    return
+                                end if
+                            end repeat
+                        end repeat
+                    end repeat
+                end tell
+                error "Session not found"
+            end run
+            """
+        } else if app.bundleIdentifier == "com.apple.Terminal", let tty = record?.terminalTTY, !tty.isEmpty {
+            targetID = tty
+            script = """
+            on run argv
+                tell application "Terminal"
+                    repeat with w in windows
+                        repeat with t in tabs of w
+                            if tty of t is item 1 of argv then
+                                set selected of t to true
+                                set index of w to 1
+                                activate
+                                return
+                            end if
+                        end repeat
+                    end repeat
+                end tell
+                error "Session not found"
+            end run
+            """
+        }
+        if let script {
+            DispatchQueue.global().async {
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+                p.arguments = ["-e", script, targetID]; p.standardError = FileHandle.nullDevice; p.standardOutput = FileHandle.nullDevice
+                var succeeded = false
+                do {
+                    try p.run()
+                    let timeout = DispatchWorkItem { if p.isRunning { p.terminate() } }
+                    DispatchQueue.global().asyncAfter(deadline: .now() + 5, execute: timeout)
+                    p.waitUntilExit(); timeout.cancel()
+                    succeeded = p.terminationStatus == 0
+                } catch { }
+                DispatchQueue.main.async {
+                    app.activate()
+                    if !succeeded { self.notice = "Opened \(app.localizedName ?? "terminal"). Select the session tab; exact jump may need Automation permission." }
+                }
+            }
+        } else {
+            app.activate()
+            notice = "Opened \(app.localizedName ?? "terminal"). Select the \(session.name) session if it has multiple tabs."
+        }
+    }
+}

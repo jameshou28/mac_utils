@@ -6,13 +6,14 @@ import SwiftUI
 // (widening for a live activity: music, Claude working, Keep Awake); hovered it springs open to a row of modules.
 // The window spans the screen's top strip but ignores the mouse except over the drawn island, so the menu bar keeps working.
 
-enum IslandActivity: Equatable { case music, claude(Int), awake, dictation(recording: Bool) }
+enum IslandActivity: Equatable { case music, claude(Int), agentsWaiting(Int), awake, dictation(recording: Bool) }
 
 /// What the closed island shows, by priority. Music lingers 3 s after playback stops.
 func islandActivity(hasTrack: Bool, lastPlaying: Date, now: Date, claudeBusy: Int, awake: Bool,
-                    showMusic: Bool, showClaude: Bool, showAwake: Bool) -> IslandActivity? {
-    if showMusic, hasTrack, now.timeIntervalSince(lastPlaying) < 3 { return .music }
+                    showMusic: Bool, showClaude: Bool, showAwake: Bool, agentsWaiting: Int = 0) -> IslandActivity? {
+    if showClaude, agentsWaiting > 0 { return .agentsWaiting(agentsWaiting) }
     if showClaude, claudeBusy > 0 { return .claude(claudeBusy) }
+    if showMusic, hasTrack, now.timeIntervalSince(lastPlaying) < 3 { return .music }
     if showAwake, awake { return .awake }
     return nil
 }
@@ -28,7 +29,7 @@ enum IslandMetrics {
     static let closedRadii = (top: CGFloat(6), bottom: CGFloat(14))
     static let openRadii = (top: CGFloat(19), bottom: CGFloat(24))
     static let inset: CGFloat = 12, spacing: CGFloat = 14
-    static let windowHeight: CGFloat = 260
+    static let windowHeight: CGFloat = 430
 }
 
 /// Open width: as wide as its modules need (no fixed cap), at least room for the header, at most the screen − 40.
@@ -114,7 +115,8 @@ hasTrack: np != nil, lastPlaying: lastPlaying, now: now,
                                awake: KeepAwake.shared.active,
                                showMusic: d.object(forKey: "island.live.music") as? Bool ?? true,
                                showClaude: d.object(forKey: "island.live.claude") as? Bool ?? true,
-                               showAwake: d.bool(forKey: "island.live.awake"))
+                               showAwake: d.bool(forKey: "island.live.awake"),
+                               agentsWaiting: ClaudeStore.shared.sessions.filter { $0.status == "waiting" }.count)
         if a != activity { withAnimation(.spring(response: 0.42, dampingFraction: 0.8)) { activity = a } }
     }
 }
@@ -141,7 +143,7 @@ final class IslandVM: ObservableObject {
 
     /// The drawn shape's size, flares included.
     var size: CGSize {
-        if open { return CGSize(width: islandOpenWidth(modules, closedWidth: closed.width, screenWidth: screenFrame.width), height: IslandMetrics.openHeight) }
+        if open { return CGSize(width: islandOpenWidth(modules, closedWidth: closed.width, screenWidth: screenFrame.width), height: modules.contains(.claude) ? 360 : IslandMetrics.openHeight) }
         if let b = state.banner { return islandBannerSize(closed: closed, subtitle: b.subtitle != nil) }
         // closed content (boringNotch): an empty closedW − 20 spacer, or the live activity, plus 14 pt padding each side
         let w = state.activity == nil ? closed.width - 20 + 2 * IslandMetrics.closedRadii.bottom

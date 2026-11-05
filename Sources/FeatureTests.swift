@@ -135,7 +135,7 @@ func featureSelftests() {
         islandActivity(hasTrack: true, lastPlaying: n0, now: n0 + last, claudeBusy: busy, awake: awake, showMusic: true, showClaude: true, showAwake: true)
     }
     assert(act(0) == .music && act(2.9) == .music && act(3.1) == nil, "music lingers 3 s")
-    assert(act(5, busy: 2) == .claude(2) && act(5, awake: true) == .awake && act(1, busy: 1) == .music)
+    assert(act(5, busy: 2) == .claude(2) && act(5, awake: true) == .awake && act(1, busy: 1) == .claude(1))
     assert(IslandModule.allCases.allSatisfy { IslandModule(rawValue: $0.rawValue) == $0 })
     // quick panel ring + click detection
     let ring = ringPositions(4, radius: 100)
