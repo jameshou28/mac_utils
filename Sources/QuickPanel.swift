@@ -59,7 +59,7 @@ final class QuickPanel: NSObject, ObservableObject {
     private var tap: CFMachPort?
     private var swallowUp = false
     private var panel: RingPanel?
-    private var outsideMonitor: Any?
+    private var outsideMonitors: [Any] = []
     var openSettings: () -> Void = {}
 
     static var enabled: Bool { Prefs.d.object(forKey: "quick.enabled") as? Bool ?? true }
@@ -140,13 +140,19 @@ final class QuickPanel: NSObject, ObservableObject {
                                                            close: { [weak self] in self?.hide() }))
         pan.setFrame(p0, display: true)
         pan.makeKeyAndOrderFront(nil)
-        outsideMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in self?.hide() }
+        let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown]
+        // global = other apps; local = our own windows (Settings, Notepad…), which the global monitor never sees
+        outsideMonitors = [NSEvent.addGlobalMonitorForEvents(matching: clicks) { [weak self] _ in self?.hide() },
+                           NSEvent.addLocalMonitorForEvents(matching: clicks) { [weak self] e in
+                               if e.window !== self?.panel { self?.hide() }
+                               return e
+                           }].compactMap { $0 }
     }
 
     func hide() {
         panel?.orderOut(nil)
-        if let m = outsideMonitor { NSEvent.removeMonitor(m) }
-        outsideMonitor = nil
+        outsideMonitors.forEach(NSEvent.removeMonitor)
+        outsideMonitors = []
     }
 
     func run(_ t: QuickTile) {
