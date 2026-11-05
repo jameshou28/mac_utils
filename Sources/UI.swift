@@ -317,7 +317,7 @@ func hexBinding(_ hex: Binding<String>, fallback: NSColor) -> Binding<Color> {
 // MARK: Pages
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case home = "Home", menuBarItems = "Menu Bar", notifications = "Notifications", dropdown = "Dropdown", menuBar = "Claude Icon", keepAwake = "Keep Awake", notepad = "Notepad", clipboard = "Clipboard", wifi = "Wi-Fi", battery = "Battery", bluetooth = "Bluetooth", mixer = "Volume Mixer", island = "Island", quickPanel = "Quick Panel"
+    case home = "Home", menuBarItems = "Menu Bar", notifications = "Notifications", dropdown = "Dropdown", menuBar = "Claude Icon", keepAwake = "Keep Awake", notepad = "Notepad", clipboard = "Clipboard", wifi = "Wi-Fi", battery = "Battery", bluetooth = "Bluetooth", mixer = "Volume Mixer", island = "Island", quickPanel = "Quick Panel", dictation = "Dictation"
     case cpu = "CPU", gpu = "GPU", memory = "Memory", disk = "Disk", network = "Network"
     case widgets = "Widgets", widgetAppearance = "Appearance"
     var id: String { rawValue }
@@ -327,6 +327,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         ("Claude & Codex", [.dropdown, .menuBar]),
         ("Keep Awake", [.keepAwake]),
         ("Notepad", [.notepad]),
+        ("Dictation", [.dictation]),
         ("Island", [.island]),
         ("Quick Panel", [.quickPanel]),
         ("Volume Mixer", [.mixer]),
@@ -357,6 +358,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .mixer: return "slider.vertical.3"
         case .island: return "capsule.tophalf.filled"
         case .quickPanel: return "circle.circle"
+        case .dictation: return "mic"
         default: return metric!.icon
         }
     }
@@ -420,6 +422,7 @@ extension SettingsPage {
         case .menuBarItems: return "order reorder add remove items icons status apple control center"
         case .keepAwake: return "caffeinate sleep lid display agent sessions claude amphetamine"
         case .notepad: return "notes scratchpad markdown obsidian shortcut"
+        case .dictation: return "speech to text voice transcribe microphone fn globe whisper"
         case .clipboard: return "paste history copy shortcut"
         case .wifi: return "network wireless ssid internet"
         case .battery: return "power energy low power mode charge health cycles"
@@ -462,6 +465,7 @@ struct SettingsPageView: View {
         case .mixer: MixerPage()
         case .island: IslandPage()
         case .quickPanel: QuickPanelPage()
+        case .dictation: DictationPage()
         default: StatsPage(metric: page.metric!).id(page)  // fresh view per metric so its @AppStorage keys switch
         }
     }

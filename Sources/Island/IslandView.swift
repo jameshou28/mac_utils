@@ -114,6 +114,7 @@ struct IslandView: View {
                     case .music: ClosedArt(side: item)
                     case .claude: StepSpin(size: item * 0.75)
                     case .awake: Image(systemName: Awake.icon + ".fill").font(.system(size: item * 0.7)).foregroundStyle(awakeTint)
+                    case .dictation(let rec): Image(systemName: rec ? "mic.fill" : "waveform").font(.system(size: item * 0.6, weight: .semibold)).foregroundStyle(rec ? .red : .gray)
                     }
                 }
                 .frame(width: item, height: h)
@@ -123,6 +124,8 @@ struct IslandView: View {
                     case .music: MusicBars(playing: NowPlaying.shared.track?.playing == true).frame(width: 16, height: 12)
                     case .claude(let n): Text("\(n)").font(.system(size: item * 0.7, weight: .bold, design: .rounded)).foregroundStyle(.orange)
                     case .awake: Text("on").font(.system(size: item * 0.55, weight: .semibold)).foregroundStyle(awakeTint)
+                    case .dictation(let rec):
+                        if rec { MicMeter() } else { ProgressView().controlSize(.mini).tint(.gray) }
                     }
                 }
                 .frame(width: item, height: h)

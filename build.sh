@@ -38,6 +38,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>NSLocationUsageDescription</key><string>Mac Utils shows the weather where you are.</string>
   <key>NSLocationWhenInUseUsageDescription</key><string>Mac Utils shows the weather where you are.</string>
   <key>NSBluetoothAlwaysUsageDescription</key><string>Mac Utils connects and disconnects your Bluetooth devices from the menu bar.</string>
+  <key>NSMicrophoneUsageDescription</key><string>Mac Utils listens while you hold Fn to dictate. Audio is transcribed on this Mac.</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>Mac Utils turns what you dictate into text on this Mac.</string>
   <key>LSUIElement</key><true/>
 </dict></plist>
 PLIST

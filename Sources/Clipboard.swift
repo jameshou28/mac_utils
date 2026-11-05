@@ -181,14 +181,7 @@ final class Clipboard: ObservableObject {
         guard paste else { return }
         guard accessibilityTrusted() else { _ = accessibilityTrusted(prompt: true); return NSSound.beep() }
         previousApp?.activate(options: [])
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
-            let src = CGEventSource(stateID: .hidSystemState)
-            for down in [true, false] {
-                let e = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: down)
-                e?.flags = .maskCommand
-                e?.post(tap: .cghidEventTap)
-            }
-        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { postCommandV() }
     }
 }
 

@@ -250,6 +250,15 @@ func featureSelftests() {
     RunLoop.main.run(until: Date().addingTimeInterval(0.6))
     assert(st.banner != nil, "until-clicked banner stays")
     st.dismissBanner()
+    // Dictation: hold Fn ≥ 0.25 s records; a tap or Fn+key never does
+    var fh = FnHold(), t1 = Date(timeIntervalSince1970: 0)
+    assert(fh.fn(down: true, at: t1) == nil && fh.tick(t1 + 0.1) == nil, "not yet")
+    assert(fh.tick(t1 + 0.3) == .start && fh.tick(t1 + 0.6) == nil, "starts once")
+    assert(fh.fn(down: false, at: t1 + 2) == .finish, "release finishes")
+    _ = fh.fn(down: true, at: t1); assert(fh.fn(down: false, at: t1 + 0.1) == nil && fh.tick(t1 + 0.3) == nil, "tap ignored")
+    _ = fh.fn(down: true, at: t1); _ = fh.otherKey(); assert(fh.tick(t1 + 0.3) == nil, "Fn+key is a shortcut")
+    assert(fh.fn(down: false, at: t1 + 0.4) == nil)
+    _ = fh.fn(down: true, at: t1); _ = fh.tick(t1 + 0.3); assert(fh.otherKey() == .cancel && fh.fn(down: false, at: t1 + 1) == nil, "key mid-recording cancels")
     print("feature tests ok")
 }
 
