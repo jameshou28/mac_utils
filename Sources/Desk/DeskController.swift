@@ -160,6 +160,7 @@ final class Desk: NSObject, NSMenuDelegate {
         let glass = NSGlassEffectView()
         glass.cornerRadius = 22
         let host = DragHost(rootView: AnyView(EmptyView()))
+        host.sizingOptions = []  // fixed frame: skip re-measuring the SwiftUI size on every update (was most of the idle CPU)
         host.onDrop = { [weak self, weak w] in if let w { self?.dropped(k, w) } }
         host.wantsLayer = true
         host.layer?.cornerRadius = 22

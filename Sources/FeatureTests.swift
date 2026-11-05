@@ -288,6 +288,20 @@ func featureSelftests() {
     for f in [Feature.claude, .mixer, .stats, .widgets] { Prefs.d.removeObject(forKey: f.key) }
     assert(IslandModule.shown == [.nowPlaying, .claude, .mixer] && !isHidden(.stats) == !Prefs.d.bool(forKey: "hidden.stats"), "back on")
     IslandModule.enabled = savedModules; QuickTile.saved = savedTiles
+    // island ornaments: Core Animation loops, attached once the view is in a window
+    func loopLayer<V: View>(_ v: V) -> CALayer? {
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 40, height: 40), styleMask: .borderless, backing: .buffered, defer: false)
+        w.contentView = NSHostingView(rootView: v.frame(width: 40, height: 40))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        func find(_ v: NSView) -> SymbolLoop.LoopView? { (v as? SymbolLoop.LoopView) ?? v.subviews.lazy.compactMap(find).first }
+        return w.contentView.flatMap(find)?.sym
+    }
+    let spin = loopLayer(StepSpin(size: 20)), spinAnim = spin?.animation(forKey: "loop") as? CAKeyframeAnimation
+    assert(spin?.contents != nil && spinAnim?.keyPath == "transform.rotation.z" && spinAnim?.values?.count == 8, "sparkle spins in 8 steps")
+    assert(spinAnim?.duration == 4 && spinAnim?.calculationMode == .discrete, "45° every 0.5 s, stepped")
+    assert(((spinAnim?.values?[1] as? Double) ?? 0) < 0, "clockwise")
+    let bars = loopLayer(MusicBars(playing: true)), barsAnim = bars?.animation(forKey: "loop") as? CAKeyframeAnimation
+    assert(barsAnim?.keyPath == "contents" && barsAnim?.values?.count == 4, "waveform steps through 4 levels")
     print("feature tests ok")
 }
 
