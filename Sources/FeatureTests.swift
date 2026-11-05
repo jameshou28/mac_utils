@@ -272,6 +272,22 @@ func featureSelftests() {
     let deadline = Date().addingTimeInterval(10)
     while ocr == nil, Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
     assert(ocr == ["Mac Utils Text Grab 42"], "OCR read \(ocr ?? [])")
+    // Features: off hides a feature's page, bar items, tiles, modules and widgets; on restores them untouched
+    assert(Feature.allCases.allSatisfy { f in f.pages.allSatisfy { Feature.of($0) == f } }, "each page has one owner")
+    assert(Feature.allCases.filter { $0 != .dictation }.allSatisfy(\.on) && !Feature.dictation.on, "defaults")
+    let savedTiles = QuickTile.saved, savedModules = IslandModule.enabled
+    IslandModule.enabled = [.nowPlaying, .claude, .mixer]
+    Prefs.d.set(false, forKey: Feature.claude.key); Prefs.d.set(false, forKey: Feature.mixer.key); Prefs.d.set(false, forKey: Feature.stats.key)
+    assert(IslandModule.shown == [.nowPlaying] && IslandModule.enabled == [.nowPlaying, .claude, .mixer], "hidden, not forgotten")
+    assert(!Feature.shows(Feature.of(BarItem.cpu)) && !Feature.shows(Feature.of(BarItem.sound)) && Feature.shows(Feature.of(BarItem.battery)))
+    assert(!Feature.shows(Feature.of(QuickTile.builtin(.mixer))) && Feature.shows(Feature.of(QuickTile.builtin(.playPause))))
+    assert(isHidden(.stats) && isHidden(.claude) && !isHidden(.clock) == !Prefs.d.bool(forKey: "hidden.clock"))
+    assert(!Feature.shows(Feature.of(SettingsPage.cpu)) && Feature.shows(Feature.of(SettingsPage.home)) && Feature.shows(Feature.of(SettingsPage.features)))
+    Prefs.d.set(false, forKey: Feature.widgets.key)
+    assert(Kind.allCases.allSatisfy(isHidden), "widgets off hides all")
+    for f in [Feature.claude, .mixer, .stats, .widgets] { Prefs.d.removeObject(forKey: f.key) }
+    assert(IslandModule.shown == [.nowPlaying, .claude, .mixer] && !isHidden(.stats) == !Prefs.d.bool(forKey: "hidden.stats"), "back on")
+    IslandModule.enabled = savedModules; QuickTile.saved = savedTiles
     print("feature tests ok")
 }
 

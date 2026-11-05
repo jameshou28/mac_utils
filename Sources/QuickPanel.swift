@@ -131,7 +131,7 @@ final class QuickPanel: NSObject, ObservableObject {
 
     func toggle(at p: NSPoint) {
         if panel?.isVisible == true { return hide() }
-        let tiles = QuickTile.saved
+        let tiles = QuickTile.saved.filter { Feature.shows(Feature.of($0)) }
         let r = CGFloat(QuickPanel.radius), side = 2 * (r + 50)
         let p0 = NSRect(x: p.x - side / 2, y: p.y - side / 2, width: side, height: side)
         let pan = panel ?? RingPanel()

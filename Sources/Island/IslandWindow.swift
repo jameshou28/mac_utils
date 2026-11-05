@@ -124,7 +124,7 @@ final class IslandVM: ObservableObject {
     let screenFrame: NSRect, closed: CGSize, hasNotch: Bool
     @Published var open = false
     @Published var hovering = false
-    @Published var modules = IslandModule.enabled
+    @Published var modules = IslandModule.shown
     let state = IslandState.shared
     var openSettings: () -> Void = {}
 
@@ -179,12 +179,12 @@ final class Island {
         self.openSettings = openSettings
         Mixer.shared.viewers.append { [weak self] in self?.islands.contains { $0.vm.open && $0.vm.modules.contains(.mixer) } ?? false }
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in self?.rebuild() }
-        func layoutKey() -> String { IslandModule.enabled.map { $0.rawValue + ($0.small ? "s" : "") }.joined(separator: ",") }
+        func layoutKey() -> String { IslandModule.shown.map { $0.rawValue + ($0.small ? "s" : "") }.joined(separator: ",") }
         var last = (Island.enabled, Island.allScreens, layoutKey())
         NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
             let now = (Island.enabled, Island.allScreens, layoutKey())
             if now.0 != last.0 || now.1 != last.1 { self?.rebuild() }
-            else if now.2 != last.2 { self?.islands.forEach { $0.vm.modules = IslandModule.enabled } }  // sizes are read live; reassigning redraws
+            else if now.2 != last.2 { self?.islands.forEach { $0.vm.modules = IslandModule.shown } }  // sizes are read live; reassigning redraws
             last = now
         }
         rebuild()

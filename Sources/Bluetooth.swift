@@ -82,8 +82,10 @@ final class Bluetooth: ObservableObject {
         refresh()
     }
 
+    func stop() { timer?.invalidate(); timer = nil }
+
     func refresh() {
-        guard !loading else { return }
+        guard !loading, Feature.bluetooth.on else { return }
         loading = true
         DispatchQueue.global(qos: .userInitiated).async {
             let r = parseBluetooth(Data(output("/usr/sbin/system_profiler", ["SPBluetoothDataType", "-json"]).utf8))

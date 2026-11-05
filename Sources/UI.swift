@@ -317,13 +317,13 @@ func hexBinding(_ hex: Binding<String>, fallback: NSColor) -> Binding<Color> {
 // MARK: Pages
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case home = "Home", menuBarItems = "Menu Bar", notifications = "Notifications", dropdown = "Dropdown", menuBar = "Claude Icon", keepAwake = "Keep Awake", notepad = "Notepad", clipboard = "Clipboard", wifi = "Wi-Fi", battery = "Battery", bluetooth = "Bluetooth", mixer = "Volume Mixer", island = "Island", quickPanel = "Quick Panel", dictation = "Dictation", textGrab = "Text Grab"
+    case home = "Home", features = "Features", menuBarItems = "Menu Bar", notifications = "Notifications", dropdown = "Dropdown", menuBar = "Claude Icon", keepAwake = "Keep Awake", notepad = "Notepad", clipboard = "Clipboard", wifi = "Wi-Fi", battery = "Battery", bluetooth = "Bluetooth", mixer = "Volume Mixer", island = "Island", quickPanel = "Quick Panel", dictation = "Dictation", textGrab = "Text Grab"
     case cpu = "CPU", gpu = "GPU", memory = "Memory", disk = "Disk", network = "Network"
     case widgets = "Widgets", widgetAppearance = "Appearance"
     var id: String { rawValue }
     /// Sidebar groups; nil title = top, ungrouped.
     static let groups: [(title: String?, pages: [SettingsPage])] = [
-        (nil, [.home, .menuBarItems, .notifications]),
+        (nil, [.home, .features, .menuBarItems, .notifications]),
         ("Claude & Codex", [.dropdown, .menuBar]),
         ("Keep Awake", [.keepAwake]),
         ("Notepad", [.notepad]),
@@ -344,6 +344,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .home: return "house"
+        case .features: return "switch.2"
         case .notifications: return "bell.badge"
         case .widgets: return "square.grid.2x2"
         case .widgetAppearance: return "paintpalette"
@@ -370,12 +371,14 @@ struct SettingsView: View {
     @AppStorage("settingsPage") private var page = SettingsPage.home  // remembered; Keep Awake menu jumps here
     @AppStorage("accent") private var accentHex = accentPresets[0].hex
     @State private var query = ""
+    @State private var tick = 0  // a feature switched on/off: re-filter the sidebar
 
     var body: some View {
+        let _ = tick
         NavigationSplitView {
             List(selection: Binding<SettingsPage?>(get: { page }, set: { if let p = $0 { page = p } })) {
                 ForEach(SettingsPage.groups, id: \.pages) { g in
-                    let pages = g.pages.filter { $0.matches(query, group: g.title) }
+                    let pages = g.pages.filter { $0.matches(query, group: g.title) && Feature.shows(Feature.of($0)) }
                     if !pages.isEmpty {
                         if let title = g.title {
                             Section(title) { ForEach(pages) { p in Label(p.rawValue, systemImage: p.icon).tag(p) } }
@@ -394,6 +397,7 @@ struct SettingsView: View {
             SettingsDetail(page: page).toolbar(removing: .title)
         }
         .frame(width: 900, height: 660)
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in tick += 1 }
         .tint(Color(nsColor: NSColor(hex: accentHex) ?? accentNS))  // switches, sliders, selection follow the app accent
     }
 }
@@ -432,6 +436,7 @@ extension SettingsPage {
         case .bluetooth: return "airpods mouse keyboard trackpad headphones devices battery connect"
         case .mixer: return "volume audio sound output speaker microphone mic per-app"
         case .island: return "notch dynamic boring now playing music calendar modules"
+        case .features: return "enable disable turn on off hide features"
         case .quickPanel: return "radial ring three finger click trackpad tiles apps"
         case .widgets: return "desktop desklets clock weather"
         case .widgetAppearance: return "accent glass color"
@@ -453,6 +458,7 @@ struct SettingsPageView: View {
     var body: some View {
         switch page {
         case .home: HomePage()
+        case .features: FeaturesPage()
         case .notifications: NotificationsPage()
         case .widgets: DeskWidgetsPage()
         case .widgetAppearance: DeskAppearancePage()
