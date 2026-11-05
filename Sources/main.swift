@@ -155,6 +155,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         TextGrab.setUp()  // screen region → on-device OCR → clipboard, see TextGrab.swift
         if Feature.mixer.on { Mixer.shared.start() }  // per-app volume/output, see Mixer.swift
         Island.shared.setUp(openSettings: { [weak self] in self?.openSettings() })  // notch island, see Sources/Island
+        FileDropWheel.shared.start()
         QuickPanel.shared.setUp(openSettings: { [weak self] in self?.openSettings() })  // three-finger click ring, see QuickPanel.swift
         if Wifi.hotspotOn { Wifi.shared.start() }  // hotspot fallback watches link changes, see Wifi.swift
         BatteryMonitor.shared.registerMenuBar()  // see Battery.swift
@@ -663,6 +664,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--agent-hook"), i + 1 < Command
     AgentBridge.runHook(provider); exit(0)
 }
 if CommandLine.arguments.contains("--agent-selftest") { agentSelftests(); exit(0) }
+if CommandLine.arguments.contains("--files-selftest") { fileToolSelftests(); exit(0) }
 if CommandLine.arguments.contains("--terminal-control-selftest") {
     let pure = NSAppleScript(source: "on controlterminal(theTTY, operation, inputText)\nreturn inputText\nend controlterminal")!
     var pureError: NSDictionary?

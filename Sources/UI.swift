@@ -317,13 +317,13 @@ func hexBinding(_ hex: Binding<String>, fallback: NSColor) -> Binding<Color> {
 // MARK: Pages
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case agents = "Agents", home = "Home", features = "Features", menuBarItems = "Menu Bar", notifications = "Notifications", dropdown = "Dropdown", menuBar = "Claude Icon", keepAwake = "Keep Awake", notepad = "Notepad", clipboard = "Clipboard", wifi = "Wi-Fi", battery = "Battery", bluetooth = "Bluetooth", mixer = "Volume Mixer", island = "Island", quickPanel = "Quick Panel", dictation = "Dictation", textGrab = "OCR"
+    case agents = "Agents", fileTools = "File tools", home = "Home", features = "Features", menuBarItems = "Menu Bar", notifications = "Notifications", dropdown = "Dropdown", menuBar = "Claude Icon", keepAwake = "Keep Awake", notepad = "Notepad", clipboard = "Clipboard", wifi = "Wi-Fi", battery = "Battery", bluetooth = "Bluetooth", mixer = "Volume Mixer", island = "Island", quickPanel = "Quick Panel", dictation = "Dictation", textGrab = "OCR"
     case cpu = "CPU", gpu = "GPU", memory = "Memory", disk = "Disk", network = "Network"
     case widgets = "Widgets"
     var id: String { rawValue }
     /// Sidebar groups; nil title = top, ungrouped.
     static let groups: [(title: String?, pages: [SettingsPage])] = [
-        (nil, [.agents, .home, .features, .menuBarItems, .notifications]),
+        (nil, [.agents, .fileTools, .home, .features, .menuBarItems, .notifications]),
         ("Agent display", [.dropdown, .menuBar]),
         ("Keep Awake", [.keepAwake]),
         ("Notepad", [.notepad]),
@@ -343,6 +343,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     var metric: Metric? { Metric(rawValue: rawValue.lowercased()) }
     var icon: String {
         switch self {
+        case .fileTools: return "doc.on.doc"
         case .agents: return "terminal"
         case .home: return "house"
         case .features: return "switch.2"
@@ -421,6 +422,7 @@ extension SettingsPage {
     /// Extra words each page answers to in the sidebar search.
     var keywords: String {
         switch self {
+        case .fileTools: return "convert images png jpeg heic tiff pdf merge export compress resize file drag drop"
         case .agents: return "agent sessions monitor permissions approval questions plan connections hooks claude codex gemini"
         case .home: return "login launch accounts sign in claude codex appearance system light dark theme glass widgets tinted clear"
         case .notifications: return "alerts ready needs you sound"
@@ -457,6 +459,7 @@ struct SettingsPageView: View {
     let page: SettingsPage
     var body: some View {
         switch page {
+        case .fileTools: FileToolsView()
         case .agents: AgentWorkspace()
         case .home: HomePage()
         case .features: FeaturesPage()

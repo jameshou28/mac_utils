@@ -1,7 +1,12 @@
-# TODO: Agents live in the hover notch; keep this checklist current.
+# TODO: Agents lead the hover notch; ship local image/PDF tools and stable signed updates.
 
 - [x] Inspect Mac Utils and public Vibe Island / CrewNotch behavior.
 - [x] Jake uses notch-only mode: all Mac Utils menu bar icons and desktop widgets disabled in his preferences; existing optional icons remain available.
+- [x] Disable Jake's closed-notch agent icon/count using its existing preference.
+- [x] Use the valid Apple Development identity and a fixed installed path; verify signing requirements remain stable across code changes.
+- [x] Add local image conversion/resize, ordered image/PDF merging, page rasterization, selectable-text extraction, and Shift-drag format targets; preserve originals.
+- [x] Verify converter logic with synthetic files and review empty/ready/error/success native light/dark fixtures.
+- [ ] Verify the global Shift-drag wheel and export-folder picker with real Finder dragging; rendered fixtures are not this check.
 - [x] Put agents first in navigation and the default notch layout; prioritize attention over music.
 - [x] Detect existing Claude/Codex terminal processes automatically; hooks remain optional for detailed state and controls.
 - [x] Implement direct Terminal/iTerm2 output, replies, navigation keys, keyboard notch toggle and VoiceOver labels; revalidate PID/TTY/start time before input.
@@ -40,3 +45,5 @@ Use BrowserOS neo for browser work. Prefer purpose-built service connectors when
 Use public behavior and documented integration protocols as references. Keep implementation original unless deliberately importing licensed code with attribution. Never silently approve requests or overwrite unrelated CLI configuration. Keep hook setup reversible, local, and fail back to the agent's own prompt when the app is unavailable.
 
 Build and test with a scratch path under `/tmp` if the environment restricts cache writes. Do not install hooks into the developer's real CLI configuration during automated tests.
+
+For Jake's installed app, use his valid Apple Development signing identity and `~/Applications/Mac Utils.app`. Do not replace it with an ad-hoc build, change the bundle ID, silently grant permissions, or alter the macOS privacy database. The first switch from ad-hoc signing can require a new user grant; persistence across updates depends on macOS policy and the same signing identity.

@@ -19,6 +19,8 @@ No setup or session restart is required to discover existing Claude/Codex termin
 
 See [agent integration details and parity checklist](docs/agents.md) for tested behavior and remaining gaps.
 
+**Image and PDF tools:** open **Files** in the notch, or **File tools** in Settings. Convert images to PNG/JPEG/HEIC/TIFF, resize or adjust JPEG/HEIC quality, combine images and PDFs into one PDF, export PDF pages as images, or extract selectable PDF text. Drag files and hold **Shift** for format targets. Choose an export folder once; each batch creates a new folder and preserves originals. Everything runs locally. See [file tools](docs/file-tools.md) for limits and checks.
+
 The menu bar shows a symbol (✳ by default) colored by the most urgent session state:
 
 | Default | Meaning |

@@ -132,6 +132,7 @@ final class IslandVM: ObservableObject {
     let screenFrame: NSRect, closed: CGSize, hasNotch: Bool
     @Published var open = false
     @Published var hovering = false
+    @Published var filesMode = false
     @Published var modules = IslandModule.active
     let state = IslandState.shared
     var openSettings: () -> Void = {}
@@ -149,6 +150,7 @@ final class IslandVM: ObservableObject {
 
     /// The drawn shape's size, flares included.
     var size: CGSize {
+        if open && filesMode { return CGSize(width: min(760, screenFrame.width - 40), height: min(620, screenFrame.height - 60)) }
         if open { return CGSize(width: islandOpenWidth(modules, closedWidth: closed.width, screenWidth: screenFrame.width), height: TerminalConsole.shared.session != nil ? min(620, screenFrame.height - 60) : modules.contains(.claude) ? 420 : IslandMetrics.openHeight) }
         if let b = state.banner { return islandBannerSize(closed: closed, subtitle: b.subtitle != nil) }
         // closed content (boringNotch): an empty closedW − 20 spacer, or the live activity, plus 14 pt padding each side
@@ -264,6 +266,7 @@ final class Island {
                 if !inside && panel?.isKeyWindow == true { return }
                 if inside && (!Island.hoverOpen || IslandState.shared.banner != nil) { return }  // hovering a banner keeps it, doesn't open
                 vm.open = inside  // the view's own .animation(value: open) springs it, like boringNotch
+                if !inside { vm.filesMode = false }
             }
             pending[key] = work
             DispatchQueue.main.asyncAfter(deadline: .now() + (inside ? Island.hoverDelay : 0.1), execute: work)
@@ -271,6 +274,14 @@ final class Island {
     }
 
     var hovering: Bool { islands.contains { $0.vm.hovering } }
+    func openFiles() {
+        guard Feature.fileTools.on else { return }
+        guard let (panel, vm) = islands.first(where: { $0.vm.screenFrame.contains(NSEvent.mouseLocation) }) ?? islands.first else {
+            openSettingsPage(.fileTools); return
+        }
+        vm.filesMode = true; vm.open = true
+        panel.makeKey()
+    }
     func toggleAgents() {
         guard let (panel, vm) = islands.first(where: { $0.vm.screenFrame.contains(NSEvent.mouseLocation) }) ?? islands.first else {
             openSettingsPage(.agents); return
@@ -280,6 +291,7 @@ final class Island {
             finishInput()
         } else {
             vm.open = true
+            vm.filesMode = false
             panel.makeKey()
         }
     }
@@ -290,6 +302,7 @@ final class Island {
         for (panel, vm) in islands where panel.isKeyWindow {
             panel.resignKey()
             vm.open = false
+            vm.filesMode = false
         }
     }
 

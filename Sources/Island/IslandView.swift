@@ -250,7 +250,8 @@ struct OpenIsland: View {
         }
         .foregroundStyle(.white)
         return Group {
-            if need > have + 0.5 { ScrollView(.horizontal, showsIndicators: false) { hs }.frame(width: have) }
+            if vm.filesMode, Feature.fileTools.on { FileToolsView().frame(width: have) }
+            else if need > have + 0.5 { ScrollView(.horizontal, showsIndicators: false) { hs }.frame(width: have) }
             else { hs.frame(width: have) }
         }
         .frame(maxHeight: .infinity, alignment: .top)
@@ -265,6 +266,11 @@ struct OpenIsland: View {
             Spacer()
             Rectangle().fill(.black).frame(width: vm.hasNotch ? vm.closed.width : 0)
             Spacer()
+            if Feature.fileTools.on {
+                Button(vm.filesMode ? "Agents" : "Files") {
+                    if vm.filesMode { vm.filesMode = false } else { vm.filesMode = true; Island.shared.focusForInput() }
+                }.font(.caption).help(vm.filesMode ? "Return to agent sessions" : "Convert images and PDFs")
+            }
             headerButton("gearshape") { Prefs.d.set(SettingsPage.island.rawValue, forKey: "settingsPage"); vm.openSettings() }
                 .help("Island settings")
         }
@@ -723,7 +729,7 @@ struct IslandPage: View {
             }
             Section {
                 Toggle("Music (album art and bars)", isOn: $liveMusic)
-                Toggle("Agents working (indicator and count)", isOn: $liveClaude)
+                Toggle("Agent indicator and count", isOn: $liveClaude)
                 Toggle("Keep Awake on", isOn: $liveAwake)
             } header: { Text("Closed island shows") } footer: { Text("Shown around the closed notch. Music hides when playback pauses or stops.") }
         }

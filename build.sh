@@ -5,6 +5,7 @@ cd "$(dirname "$0")"
 # Build outside the project: iCloud's file provider can block reads under ~/Desktop (.build/manifest.pif hung swift-build).
 B="$HOME/Library/Caches/menubarai-build"
 swift run --scratch-path "$B" -c debug MacUtils --selftest
+"$B/debug/MacUtils" --files-selftest
 swift build --scratch-path "$B" -c release
 APP="Mac Utils.app"
 rm -rf "Mac Utils.app"
@@ -43,12 +44,17 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>LSUIElement</key><true/>
 </dict></plist>
 PLIST
-# A stable signing identity keeps macOS permissions (Documents for the Notepad, Accessibility) across rebuilds; ad-hoc changes every build.
-SIGN_ID=$(security find-identity -v -p codesigning | awk -F'"' '/Apple Development/ {print $2; exit}')
+# Reuse a stable identity so macOS can recognize updates; macOS still controls permission grants.
+SIGN_ID=$(security find-identity -v -p codesigning | awk '/Apple Development/ {print $2; exit}')
+if [ "${1:-}" = install ] && [ -z "$SIGN_ID" ]; then
+  echo "Install requires an Apple Development signing identity so updates can retain macOS permission grants." >&2
+  exit 1
+fi
 xattr -cr "$APP"  # iCloud Desktop adds xattrs that codesign rejects
 codesign --force --sign "${SIGN_ID:--}" "$APP/Contents/Frameworks/MediaRemoteAdapter.framework"
 # iCloud can re-add Finder info between steps; clear and retry once
 for i in 1 2 3 4 5; do codesign --force --sign "${SIGN_ID:--}" "$APP" && break; [ $i = 5 ] && exit 1; sleep 1; xattr -cr "$APP"; done
+codesign --verify --deep --strict "$APP"
 echo "built $PWD/$APP"
 if [ "${1:-}" = install ]; then
   pkill -x MacUtils || true

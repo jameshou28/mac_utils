@@ -6,12 +6,13 @@ import SwiftUI
 /// its own work, but leaves its settings alone, so turning it back on restores everything as it was.
 /// Features that already had a switch keep their key.
 enum Feature: String, CaseIterable, Identifiable {
-    case claude, keepAwake, notepad, clipboard, textGrab, dictation, island, quickPanel, mixer, wifi, bluetooth, battery, stats, widgets
+    case claude, fileTools, keepAwake, notepad, clipboard, textGrab, dictation, island, quickPanel, mixer, wifi, bluetooth, battery, stats, widgets
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .claude: return "Agent workspace"
+        case .fileTools: return "File tools"
         case .keepAwake: return "Keep Awake"
         case .notepad: return "Notepad"
         case .clipboard: return "Clipboard"
@@ -30,6 +31,7 @@ enum Feature: String, CaseIterable, Identifiable {
     var detail: String {
         switch self {
         case .claude: return "Live sessions, permissions, questions and usage"
+        case .fileTools: return "Local image and PDF conversion with drag targets"
         case .keepAwake: return "Stop the Mac from sleeping"
         case .notepad: return "Markdown notes from a shortcut"
         case .clipboard: return "Clipboard history"
@@ -70,6 +72,7 @@ enum Feature: String, CaseIterable, Identifiable {
     var pages: [SettingsPage] {
         switch self {
         case .claude: return [.agents, .dropdown, .menuBar]
+        case .fileTools: return [.fileTools]
         case .keepAwake: return [.keepAwake]
         case .notepad: return [.notepad]
         case .clipboard: return [.clipboard]
@@ -147,6 +150,7 @@ enum Feature: String, CaseIterable, Identifiable {
 
     private func apply() {
         switch self {
+        case .fileTools: if !on { FileDropWheel.shared.hide() }
         case .keepAwake: if !on { KeepAwake.shared.stop() }
         case .notepad: on ? HotKey.notepad.registerSaved() : HotKey.notepad.register(.none)
         case .mixer: if on { Mixer.shared.start(); Mixer.shared.refresh() } else { Mixer.shared.stopAll() }  // listeners stay; refresh no-ops while off

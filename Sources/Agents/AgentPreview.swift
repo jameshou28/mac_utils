@@ -14,13 +14,13 @@ func agentPreview(directory: String) {
         Usage(source: "Claude", limits: [Limit(label: "5-hour", pct: 37, resetsAt: Date().addingTimeInterval(9300)), Limit(label: "Weekly", pct: 18, resetsAt: Date().addingTimeInterval(234000))], updated: .now),
         Usage(source: "Codex", limits: [Limit(label: "5-hour", pct: 56, resetsAt: Date().addingTimeInterval(4400)), Limit(label: "Weekly", pct: 13, resetsAt: Date().addingTimeInterval(310000))], updated: .now)
     ]
-    func shot<V: View>(_ content: V, _ name: String, dark: Bool) {
+    func shot<V: View>(_ content: V, _ name: String, dark: Bool, width: CGFloat = 900, height: CGFloat = 660) {
         let host = NSHostingView(rootView: content)
         host.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 660), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: height), styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.contentView = host
-        window.setContentSize(NSSize(width: 900, height: 660))
-        host.frame = NSRect(x: 0, y: 0, width: 900, height: 660)
+        window.setContentSize(NSSize(width: width, height: height))
+        host.frame = NSRect(x: 0, y: 0, width: width, height: height)
         host.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.2))
         let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
@@ -29,6 +29,16 @@ func agentPreview(directory: String) {
         window.orderOut(nil)
     }
     for dark in [false, true] {
+        let files = FileTools.shared
+        files.files = []; files.error = nil; files.message = ""; files.output = nil
+        shot(FileToolsView().background(Color(nsColor: .windowBackgroundColor)), "files-empty", dark: dark, width: 760, height: 570)
+        files.files = [URL(fileURLWithPath: "/tmp/Invoice November.pdf"), URL(fileURLWithPath: "/tmp/Design reference with a long descriptive filename for testing truncation.pdf")]
+        files.format = .png; files.destination = URL(fileURLWithPath: "/tmp/Exports")
+        shot(FileToolsView().background(Color(nsColor: .windowBackgroundColor)), "files-ready", dark: dark, width: 760, height: 570)
+        files.error = "Invoice November.pdf is locked or restricts copying. Use an authorized, unlocked copy."
+        shot(FileToolsView().background(Color(nsColor: .windowBackgroundColor)), "files-error", dark: dark, width: 760, height: 570)
+        files.error = nil; files.message = "Exported 2 files. Originals unchanged."; files.output = URL(fileURLWithPath: "/tmp/Exports/Mac Utils Export Preview")
+        shot(FileToolsView().background(Color(nsColor: .windowBackgroundColor)), "files-success", dark: dark, width: 760, height: 570)
         hub.records = []; hub.requests = []
         shot(AgentWorkspace().background(Color(nsColor: .windowBackgroundColor)), "agents-empty", dark: dark)
         shot(AgentWorkspace(tab: "Connections").background(Color(nsColor: .windowBackgroundColor)), "agents-connections", dark: dark)
