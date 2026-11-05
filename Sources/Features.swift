@@ -170,7 +170,7 @@ struct FeaturesPage: View {
                                 Text(f.title)
                                 Text(f.detail).font(.caption).foregroundStyle(.secondary)
                             }
-                        } icon: { Image(systemName: f.icon) }
+                        } icon: { Image(systemName: f.icon).frame(width: 22) }
                     }
                 }
             } footer: {
