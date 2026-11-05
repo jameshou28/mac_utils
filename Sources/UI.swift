@@ -317,7 +317,7 @@ func hexBinding(_ hex: Binding<String>, fallback: NSColor) -> Binding<Color> {
 // MARK: Pages
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case home = "Home", features = "Features", menuBarItems = "Menu Bar", notifications = "Notifications", dropdown = "Dropdown", menuBar = "Claude Icon", keepAwake = "Keep Awake", notepad = "Notepad", clipboard = "Clipboard", wifi = "Wi-Fi", battery = "Battery", bluetooth = "Bluetooth", mixer = "Volume Mixer", island = "Island", quickPanel = "Quick Panel", dictation = "Dictation", textGrab = "Text Grab"
+    case home = "Home", features = "Features", menuBarItems = "Menu Bar", notifications = "Notifications", dropdown = "Dropdown", menuBar = "Claude Icon", keepAwake = "Keep Awake", notepad = "Notepad", clipboard = "Clipboard", wifi = "Wi-Fi", battery = "Battery", bluetooth = "Bluetooth", mixer = "Volume Mixer", island = "Island", quickPanel = "Quick Panel", dictation = "Dictation", textGrab = "OCR"
     case cpu = "CPU", gpu = "GPU", memory = "Memory", disk = "Disk", network = "Network"
     case widgets = "Widgets"
     var id: String { rawValue }
@@ -328,7 +328,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         ("Keep Awake", [.keepAwake]),
         ("Notepad", [.notepad]),
         ("Dictation", [.dictation]),
-        ("Text Grab", [.textGrab]),
+        ("OCR", [.textGrab]),
         ("Island", [.island]),
         ("Quick Panel", [.quickPanel]),
         ("Volume Mixer", [.mixer]),
@@ -428,7 +428,7 @@ extension SettingsPage {
         case .keepAwake: return "caffeinate sleep lid display agent sessions claude amphetamine"
         case .notepad: return "notes scratchpad markdown obsidian shortcut"
         case .dictation: return "speech to text voice transcribe microphone fn globe whisper"
-        case .textGrab: return "ocr screen text copy capture recognize"
+        case .textGrab: return "ocr text grab screen copy capture recognize"
         case .clipboard: return "paste history copy shortcut"
         case .wifi: return "network wireless ssid internet"
         case .battery: return "power energy low power mode charge health cycles"

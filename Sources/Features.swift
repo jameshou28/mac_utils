@@ -15,7 +15,7 @@ enum Feature: String, CaseIterable, Identifiable {
         case .keepAwake: return "Keep Awake"
         case .notepad: return "Notepad"
         case .clipboard: return "Clipboard"
-        case .textGrab: return "Text Grab"
+        case .textGrab: return "OCR"
         case .dictation: return "Dictation"
         case .island: return "Island"
         case .quickPanel: return "Quick Panel"
