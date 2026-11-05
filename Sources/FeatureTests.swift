@@ -259,6 +259,33 @@ func featureSelftests() {
     _ = fh.fn(down: true, at: t1); _ = fh.otherKey(); assert(fh.tick(t1 + 0.3) == nil, "Fn+key is a shortcut")
     assert(fh.fn(down: false, at: t1 + 0.4) == nil)
     _ = fh.fn(down: true, at: t1); _ = fh.tick(t1 + 0.3); assert(fh.otherKey() == .cancel && fh.fn(down: false, at: t1 + 1) == nil, "key mid-recording cancels")
+    // Text Grab OCR: a rendered line reads back
+    let ocrImg = NSImage(size: NSSize(width: 520, height: 90), flipped: false) { r in
+        NSColor.white.setFill(); r.fill()
+        ("Mac Utils Text Grab 42" as NSString).draw(at: NSPoint(x: 20, y: 25), withAttributes: [.font: NSFont.systemFont(ofSize: 36)])
+        return true
+    }
+    let png = FileManager.default.temporaryDirectory.appendingPathComponent("textgrab-test.png")
+    try? NSBitmapImageRep(data: ocrImg.tiffRepresentation!)!.representation(using: .png, properties: [:])!.write(to: png)
+    var ocr: [String]?
+    Task { ocr = try? await TextGrab.recognize(png) }
+    let deadline = Date().addingTimeInterval(10)
+    while ocr == nil, Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+    assert(ocr == ["Mac Utils Text Grab 42"], "OCR read \(ocr ?? [])")
+    // island ornaments: Core Animation loops, attached once the view is in a window
+    func loopLayer<V: View>(_ v: V) -> CALayer? {
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 40, height: 40), styleMask: .borderless, backing: .buffered, defer: false)
+        w.contentView = NSHostingView(rootView: v.frame(width: 40, height: 40))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        func find(_ v: NSView) -> SymbolLoop.LoopView? { (v as? SymbolLoop.LoopView) ?? v.subviews.lazy.compactMap(find).first }
+        return w.contentView.flatMap(find)?.sym
+    }
+    let spin = loopLayer(StepSpin(size: 20)), spinAnim = spin?.animation(forKey: "loop") as? CAKeyframeAnimation
+    assert(spin?.contents != nil && spinAnim?.keyPath == "transform.rotation.z" && spinAnim?.values?.count == 8, "sparkle spins in 8 steps")
+    assert(spinAnim?.duration == 4 && spinAnim?.calculationMode == .discrete, "45° every 0.5 s, stepped")
+    assert(((spinAnim?.values?[1] as? Double) ?? 0) < 0, "clockwise")
+    let bars = loopLayer(MusicBars(playing: true)), barsAnim = bars?.animation(forKey: "loop") as? CAKeyframeAnimation
+    assert(barsAnim?.keyPath == "contents" && barsAnim?.values?.count == 4, "waveform steps through 4 levels")
     print("feature tests ok")
 }
 

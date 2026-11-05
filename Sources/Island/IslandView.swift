@@ -148,18 +148,16 @@ struct ClosedArt: View {
     }
 }
 
-// Live-activity motion is stepped a few times a second, never continuous: any continuous animation in the island
-// (a repeating symbol effect, per-frame bars) re-lays out the whole full-width island window every display frame,
-// on every screen. The repeating sparkle spin alone cost ~25% CPU whenever a Claude session was working.
+// Live-activity motion is a Core Animation keyframe loop on one small layer: the render server plays it, so SwiftUI
+// never re-evaluates or re-lays out the full-width island for it. (A TimelineView here re-rendered the whole island
+// 2–3×/s; a repeating SwiftUI symbol effect did it every frame, ~25% CPU.)
 
 /// Claude working: the sparkle turns in 45° steps, twice a second.
 struct StepSpin: View {
     let size: CGFloat
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 0.5)) { ctx in
-            Image(systemName: "sparkle").font(.system(size: size, weight: .semibold)).foregroundStyle(.orange)
-                .rotationEffect(.degrees(Double(Int(ctx.date.timeIntervalSinceReferenceDate * 2) % 8) * 45))
-        }
+        SymbolLoop(frames: [symbolImage("sparkle", size: size, color: .orange)], rotationSteps: 8, step: 0.5)
+            .frame(width: size * 1.2, height: size * 1.2)
     }
 }
 
@@ -168,14 +166,68 @@ struct MusicBars: View {
     let playing: Bool
     var body: some View {
         if playing {
-            TimelineView(.periodic(from: .now, by: 0.33)) { ctx in
-                let v = [0.25, 0.6, 1.0, 0.6][Int(ctx.date.timeIntervalSinceReferenceDate * 3) % 4]
-                Image(systemName: "waveform", variableValue: v).font(.system(size: 12, weight: .semibold)).foregroundStyle(accent)
-            }
+            SymbolLoop(frames: [0.25, 0.6, 1.0, 0.6].map { symbolImage("waveform", size: 12, color: accentNS, value: $0) }, step: 0.33)
         } else {
             Image(systemName: "waveform").font(.system(size: 12, weight: .semibold)).foregroundStyle(.gray)
         }
     }
+}
+
+func symbolImage(_ name: String, size: CGFloat, color: NSColor, value: Double? = nil) -> NSImage? {
+    let cfg = NSImage.SymbolConfiguration(pointSize: size, weight: .semibold).applying(.init(paletteColors: [color]))
+    let img = value.map { NSImage(systemSymbolName: name, variableValue: $0, accessibilityDescription: nil) }
+        ?? NSImage(systemSymbolName: name, accessibilityDescription: nil)
+    return img?.withSymbolConfiguration(cfg)
+}
+
+/// Steps through `frames` (or turns one frame in 360°/rotationSteps steps), one step per `step` seconds, forever.
+struct SymbolLoop: NSViewRepresentable {
+    let frames: [NSImage?]
+    var rotationSteps = 0
+    let step: Double
+
+    final class LoopView: NSView {
+        var loop: SymbolLoop?
+        let sym = CALayer()
+        override init(frame: NSRect) {
+            super.init(frame: frame)
+            wantsLayer = true
+            sym.contentsGravity = .center
+            layer?.addSublayer(sym)
+        }
+        required init?(coder: NSCoder) { nil }
+        override func layout() { super.layout(); CATransaction.setDisableActions(true); sym.frame = bounds }
+        // a layer's animations are dropped when its window changes; re-add whenever it lands in one
+        override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); start() }
+        func start() {
+            guard let loop, let w = window else { return }
+            let scale = w.backingScaleFactor
+            let imgs = loop.frames.compactMap { i -> CGImage? in
+                guard let i else { return nil }
+                var r = NSRect(origin: .zero, size: i.size)
+                return i.cgImage(forProposedRect: &r, context: nil, hints: [.ctm: AffineTransform(scale: scale)])
+            }
+            sym.contentsScale = scale
+            sym.contents = imgs.first
+            sym.removeAllAnimations()
+            let a: CAKeyframeAnimation
+            if loop.rotationSteps > 0 {
+                a = CAKeyframeAnimation(keyPath: "transform.rotation.z")
+                a.values = (0..<loop.rotationSteps).map { -Double($0) * 2 * .pi / Double(loop.rotationSteps) }  // negative: clockwise
+            } else if imgs.count > 1 {
+                a = CAKeyframeAnimation(keyPath: "contents")
+                a.values = imgs
+            } else { return }
+            a.calculationMode = .discrete
+            a.duration = loop.step * Double(a.values!.count)
+            a.repeatCount = .infinity
+            a.isRemovedOnCompletion = false
+            sym.add(a, forKey: "loop")
+        }
+    }
+
+    func makeNSView(context: Context) -> LoopView { let v = LoopView(); v.loop = self; return v }
+    func updateNSView(_ v: LoopView, context: Context) { v.loop = self }  // frames are fixed per instance; no restart
 }
 
 // MARK: - Open

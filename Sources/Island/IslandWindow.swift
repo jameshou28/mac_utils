@@ -217,7 +217,9 @@ final class Island {
             p.appearance = NSAppearance(named: .darkAqua)
             p.ignoresMouseEvents = true
             p.acceptsMouseMovedEvents = true
-            p.contentView = NSHostingView(rootView: IslandView(vm: vm))
+            let host = NSHostingView(rootView: IslandView(vm: vm))
+            host.sizingOptions = []  // fixed full-width frame: no per-update size measuring
+            p.contentView = host
             p.setFrame(NSRect(x: s.frame.minX, y: s.frame.maxY - IslandMetrics.windowHeight, width: s.frame.width, height: IslandMetrics.windowHeight), display: true)
             p.orderFrontRegardless()
             islands.append((p, vm))
