@@ -349,7 +349,7 @@ struct DictationPage: View {
                 Toggle("Hold Fn to dictate", isOn: $enabled)
                     .onChange(of: enabled) { on in if on { askPermissions() } }
             } footer: {
-                Text("Hold Fn (🌐) and speak; let go to type it into the app in front. Transcribed on this Mac; nothing leaves it. A quick tap or Fn shortcuts (Fn+arrows, Fn+F) don't trigger it.")
+                Text("Hold Fn (\(Image(systemName: "globe"))) and speak; let go to type it into the app in front. Transcribed on this Mac; nothing leaves it. A quick tap or Fn shortcuts (Fn+arrows, Fn+F) don't trigger it.")
             }
             Section {
                 LabeledContent("Microphone") {
@@ -367,17 +367,17 @@ struct DictationPage: View {
                     else if model != nil { Button("Install") { install() } }
                     else { ProgressView().controlSize(.small) }
                 }
-                LabeledContent("🌐 key") {
+                LabeledContent {
                     if globe == 0 { Label("Does nothing (good)", systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
                     else {
                         Button("Open Keyboard Settings") {
                             NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension")!)
                         }
                     }
-                }
+                } label: { Text("\(Image(systemName: "globe")) key") }
                 if let error { Text(error).foregroundStyle(.red).font(.caption) }
             } header: { Text("Setup") } footer: {
-                if globe != 0 { Text("Set Keyboard › “Press 🌐 key to” → Do Nothing, otherwise macOS also opens emoji or dictation when you let go of Fn.") }
+                if globe != 0 { Text("Set Keyboard › “Press \(Image(systemName: "globe")) key to” → Do Nothing, otherwise macOS also opens emoji or dictation when you let go of Fn.") }
             }
         }
         .formStyle(.grouped)
