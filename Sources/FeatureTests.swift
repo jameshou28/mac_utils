@@ -250,6 +250,19 @@ func featureSelftests() {
     RunLoop.main.run(until: Date().addingTimeInterval(0.6))
     assert(st.banner != nil, "until-clicked banner stays")
     st.dismissBanner()
+    // Text Grab OCR: a rendered line reads back
+    let ocrImg = NSImage(size: NSSize(width: 520, height: 90), flipped: false) { r in
+        NSColor.white.setFill(); r.fill()
+        ("Mac Utils Text Grab 42" as NSString).draw(at: NSPoint(x: 20, y: 25), withAttributes: [.font: NSFont.systemFont(ofSize: 36)])
+        return true
+    }
+    let png = FileManager.default.temporaryDirectory.appendingPathComponent("textgrab-test.png")
+    try? NSBitmapImageRep(data: ocrImg.tiffRepresentation!)!.representation(using: .png, properties: [:])!.write(to: png)
+    var ocr: [String]?
+    Task { ocr = try? await TextGrab.recognize(png) }
+    let deadline = Date().addingTimeInterval(10)
+    while ocr == nil, Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+    assert(ocr == ["Mac Utils Text Grab 42"], "OCR read \(ocr ?? [])")
     // island ornaments: Core Animation loops, attached once the view is in a window
     func loopLayer<V: View>(_ v: V) -> CALayer? {
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 40, height: 40), styleMask: .borderless, backing: .buffered, defer: false)
