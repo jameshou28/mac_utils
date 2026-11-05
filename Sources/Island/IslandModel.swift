@@ -58,6 +58,8 @@ enum IslandModule: String, CaseIterable, Identifiable {
     }
 
     static let defaults: [IslandModule] = [.nowPlaying, .calendar, .claude]
+    /// The user's modules minus those whose feature is off.
+    static var shown: [IslandModule] { enabled.filter { Feature.shows(Feature.of($0)) } }
     static var enabled: [IslandModule] {
         get {
             guard let s = Prefs.d.string(forKey: "island.modules") else { return defaults }

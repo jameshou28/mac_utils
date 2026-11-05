@@ -106,7 +106,7 @@ final class MenuBar {
 
     /// Settings changed the list → rebuild; otherwise a ⌘-drag may have moved items → write the on-screen order back.
     private func sync() {
-        let want = MenuBar.order.filter { regs[$0] != nil }
+        let want = MenuBar.order.filter { regs[$0] != nil && Feature.shows(Feature.of($0)) }
         if want != applied { return rebuild() }
         guard Date().timeIntervalSince(rebuiltAt) > 2.5 else { return }  // positions settle (and may be fixed) after a rebuild
         // macOS rewrites an item's saved position only when you ⌘-drag it; anything else is layout, not your intent
@@ -116,7 +116,7 @@ final class MenuBar {
         let onScreen = self.onScreen()
         if onScreen != applied, !onScreen.contains(where: { x($0) == .infinity }) {
             applied = onScreen
-            let hidden = MenuBar.order.filter { regs[$0] == nil }  // keep entries for features not registered yet
+            let hidden = MenuBar.order.filter { !onScreen.contains($0) }  // keep entries for features not registered yet or turned off
             MenuBar.order = onScreen + hidden
         }
     }
@@ -132,10 +132,10 @@ final class MenuBar {
         for (b, it) in items {
             if let w = it.button?.window?.frame.width, w > 0 { widths[b] = Double(w) }
             NSStatusBar.system.removeStatusItem(it)
-            if !MenuBar.order.contains(b) { regs[b]?.remove() }
+            if !MenuBar.order.contains(b) || !Feature.shows(Feature.of(b)) { regs[b]?.remove() }
         }
         items = [:]
-        applied = MenuBar.order.filter { regs[$0] != nil }
+        applied = MenuBar.order.filter { regs[$0] != nil && Feature.shows(Feature.of($0)) }
         let pos = MenuBar.pos
         let base = barPositionBase(applied.compactMap { Prefs.d.object(forKey: pos + $0.autosave) as? Double })
         let rtl = Array(applied.reversed())

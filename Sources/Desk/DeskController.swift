@@ -17,7 +17,9 @@ func sizeOf(_ k: Kind) -> WSize {
 final class KeyWindow: NSWindow {
     override var canBecomeKey: Bool { true }
 }
-func isHidden(_ k: Kind) -> Bool { defaults.bool(forKey: "hidden.\(k.rawValue)") }
+func isHidden(_ k: Kind) -> Bool {
+    defaults.bool(forKey: "hidden.\(k.rawValue)") || !Feature.widgets.on || !Feature.shows(Feature.of(k))
+}
 var glassStyle: String { defaults.string(forKey: "glass") ?? "clear" }
 
 /// Hosts the widget. Only draggable while editing; snaps to the grid on release.

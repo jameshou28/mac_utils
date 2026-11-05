@@ -139,18 +139,19 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         Clipboard.shared.setUp()  // history + ⌃⌥⌘V, see Clipboard.swift
         Dictation.shared.setUp()  // hold Fn → on-device speech to text, see Dictation.swift
         TextGrab.setUp()  // screen region → on-device OCR → clipboard, see TextGrab.swift
-        Mixer.shared.start()  // per-app volume/output, see Mixer.swift
+        if Feature.mixer.on { Mixer.shared.start() }  // per-app volume/output, see Mixer.swift
         Island.shared.setUp(openSettings: { [weak self] in self?.openSettings() })  // notch island, see Sources/Island
         QuickPanel.shared.setUp(openSettings: { [weak self] in self?.openSettings() })  // three-finger click ring, see QuickPanel.swift
         if Wifi.hotspotOn { Wifi.shared.start() }  // hotspot fallback watches link changes, see Wifi.swift
         BatteryMonitor.shared.registerMenuBar()  // see Battery.swift
-        if Bluetooth.lowAlert > 0 { Bluetooth.shared.start() }  // low-battery notch alerts, see Bluetooth.swift
+        if Bluetooth.lowAlert > 0, Feature.bluetooth.on { Bluetooth.shared.start() }  // low-battery notch alerts, see Bluetooth.swift
         Bluetooth.shared.onLow = { d, pct in
             IslandState.shared.show(IslandBanner(icon: d.icon, tint: .red, title: "\(d.name) battery low", subtitle: "\(pct)% left"))
         }
         Mixer.shared.registerMenuBar()  // Sound icon → mixer panel, see Mixer.swift
         keepAwake = KeepAwakeItem(openSettings: { [weak self] in self?.openSettings() })  // second menu bar icon, see KeepAwake.swift
         statsItems = StatsItems(openSettings: { [weak self] in self?.openSettings() })  // CPU/GPU/Memory/Disk, see StatsUI.swift
+        Feature.observe()  // Settings › Features on/off, see Features.swift
         MenuBar.shared.start()  // creates every registered item in the user's order
         // Settings changes (symbols, colors, % toggle) show up immediately.
         var shownSources = Prefs.sources.filter(Prefs.shows)
@@ -175,6 +176,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
     func applicationWillTerminate(_ n: Notification) { KeepAwake.shared.stop(); Mixer.shared.stopAll() }  // release assertion, undo lid setting
 
     func refresh() {
+        guard Feature.claude.on else { return }
         sessions = readSessions()
         for (s, e) in events(previous: lastStatus, current: sessions) { notify(s, e) }
         lastStatus = Dictionary(sessions.map { ($0.id, $0.status) }, uniquingKeysWith: { a, _ in a })
@@ -183,7 +185,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
 
     /// Usage from `claude /usage` and the Codex app-server, off the main thread (each takes ~1s).
     func fetchUsage() {
-        guard !fetching else { return }
+        guard !fetching, Feature.claude.on else { return }
         fetching = true
         DispatchQueue.global().async {
             let fresh = [Prefs.shows("Claude") ? fetchClaudeUsage() : nil,

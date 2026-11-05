@@ -281,6 +281,7 @@ final class Mixer: ObservableObject {
     }
 
     func refresh() {
+        guard Feature.mixer.on else { return }  // off: no engines, no rebuilds from device events
         let d = audioDevices()
         if d != devices { devices = d }
         let o = defaultDevice(kAudioHardwarePropertyDefaultOutputDevice)
