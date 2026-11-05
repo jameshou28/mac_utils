@@ -304,7 +304,7 @@ struct BatteryPage: View {
                 BarToggle(item: .battery)
                 Toggle("Show percentage", isOn: $percent)
             } header: { Text("Menu bar") } footer: {
-                Text("Energy Mode asks once for an admin password to let Mac Utils run `pmset … powermode`.")
+                Text("Energy Mode asks for your admin password once.")
             }
         }
         .formStyle(.grouped)

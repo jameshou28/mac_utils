@@ -282,14 +282,14 @@ struct QuickPanelPage: View {
             Section {
                 Toggle("Open with a three-finger click", isOn: $enabled)
                 if !qp.touchOK {
-                    Text("No trackpad found (or macOS blocked the touch framework), so three-finger clicks can't be detected. Use the shortcut instead.")
+                    Text("No trackpad found. Use the shortcut instead.")
                         .font(.caption).foregroundStyle(.orange)
                 } else if enabled && !trusted {
                     LabeledContent("Accessibility") { Button("Grant Access…") { _ = accessibilityTrusted(prompt: true) } }
                 }
                 ShortcutRecorder(hotKey: HotKey.quickPanel, title: "Or open with a shortcut")
             } footer: {
-                Text("Press the trackpad with three fingers to open the ring around the pointer. Click a tile, click the centre or press Esc to close. Needs Accessibility to catch the click.")
+                Text("Three-finger click opens the ring at the pointer. Esc closes it. Needs Accessibility.")
             }
             Section("Preview") {
                 HStack { Spacer(); RingView(tiles: tiles, radius: radius, preview: true).scaleEffect(0.8).frame(height: 2 * (radius + 50) * 0.8); Spacer() }
@@ -326,7 +326,7 @@ struct QuickPanelPage: View {
                     TextField("Add a website (claude.ai)", text: $url).frame(width: 220).onSubmit(addURL)
                     Button("Add", action: addURL).disabled(url.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
-            } header: { Text("Tiles (\(tiles.count) of 12)") } footer: { Text("Drag to reorder. The first tile sits at the top of the ring, then clockwise.") }
+            } header: { Text("Tiles (\(tiles.count) of 12)") } footer: { Text("Drag to reorder. The first tile is at the top.") }
         }
         .formStyle(.grouped)
         .navigationTitle("Quick Panel")

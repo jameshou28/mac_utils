@@ -691,11 +691,11 @@ struct NotepadPage: View {
                 ShortcutRecorder(hotKey: HotKey.notepad)
                 Button("Open Notepad") { Notepad.shared.show() }
             } footer: {
-                Text("Opens or closes the notepad from any app. Use ⌘, ⌥ or ⌃ plus a key; Esc cancels recording.")
+                Text("Opens the notepad from any app.")
             }
             Section {
                 Toggle("Pinned (stays open when you click away)", isOn: $pinned)
-            } footer: { Text("Same as the pin button in the notepad. Unpinned, it hides when you click another window.") }
+            } footer: { Text("Unpinned, it hides when you click away.") }
             Section {
                 LabeledContent("Folder") {
                     Text(dir.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
@@ -719,8 +719,8 @@ struct NotepadPage: View {
                 }
             } header: { Text("Save location") } footer: {
                 Text(inVault != nil
-                     ? "Each tab is a .md file here. Edits made in Obsidian show up within 2 seconds. Double-click a tab to rename its file."
-                     : "Each tab is a plain .md file here, so any editor can open them. To sync with Obsidian, choose a folder inside a vault.")
+                     ? "Each tab is a .md file here. Double-click a tab to rename it."
+                     : "Each tab is a .md file here. Pick a folder in an Obsidian vault to sync.")
             }
         }
         .formStyle(.grouped)
@@ -735,7 +735,7 @@ struct NotepadPage: View {
         panel.canCreateDirectories = true
         panel.directoryURL = FileManager.default.fileExists(atPath: dir.path) ? dir : dir.deletingLastPathComponent()
         panel.prompt = "Use Folder"
-        panel.message = "Choose where Notepad notes are saved. Pick a folder inside an Obsidian vault to sync with Obsidian."
+        panel.message = "Choose where notes are saved."
         guard panel.runModal() == .OK, let url = panel.url else { return }
         setFolder(url)
     }

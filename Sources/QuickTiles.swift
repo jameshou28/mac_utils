@@ -19,7 +19,7 @@ enum QuickTile: Codable, Hashable, Identifiable {
             case .lock: return "Lock Screen"
             case .screenshot: return "Screenshot"
             case .missionControl: return "Mission Control"
-            case .textGrab: return "Text Grab"
+            case .textGrab: return "OCR"
             }
         }
         var icon: String {

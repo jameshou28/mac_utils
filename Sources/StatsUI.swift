@@ -435,8 +435,8 @@ struct StatsPage: View {
                 stats.tick()
             }))
         } footer: {
-            Text(tracked ? "Turn off to stop measuring \(metric.title) entirely and remove its menu bar item."
-                         : "Mac Utils isn't measuring \(metric.title). Turn it on to see live data and add it back to the menu bar.")
+            Text(tracked ? "Off stops measuring \(metric.title) and removes its menu bar item."
+                         : "\(metric.title) isn't being measured.")
         }
     }
 
@@ -480,8 +480,8 @@ struct StatsPage: View {
                         .labelsHidden().fixedSize()
                 }
             } footer: {
-                if metric == .disk { Text("Disk speed per process is only available for your own processes.") }
-                if metric == .network { Text("Counts Wi-Fi, Ethernet and cellular (not VPN tunnels, which would count traffic twice). Per-app speeds come from nettop and start a few seconds after this opens.") }
+                if metric == .disk { Text("Per-process disk speed covers only your own processes.") }
+                if metric == .network { Text("Counts Wi-Fi, Ethernet and cellular, not VPNs. Per-app speeds appear after a few seconds.") }
             }
             Section {
                 BarToggle(item: BarItem(rawValue: metric.rawValue)!)
@@ -514,7 +514,7 @@ struct StatsPage: View {
                 }
                 Button("Reset \(metric.title) menu bar settings") { Metric.prefKeys.forEach { Prefs.d.removeObject(forKey: metric.key($0)) } }
             } header: { Text("Menu bar") } footer: {
-                Text("Highlight colors the value and graph when \(metric == .disk ? "disk use" : "usage") reaches that %. Reorder in Settings › Menu Bar.")
+                Text("Highlight colors the value and graph when \(metric == .disk ? "disk use" : "usage") reaches that %.")
             }
             Section {
                 Picker("Update every", selection: $interval) { ForEach(statsIntervals, id: \.0) { Text($0.1).tag($0.0) } }

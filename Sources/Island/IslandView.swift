@@ -762,13 +762,13 @@ struct IslandPage: View {
                     .fixedSize()
                 }
             } header: { Text("Modules") } footer: {
-                Text("Drag to reorder. Each module can be Small or Full. The open island grows to fit its modules (no fixed width), up to the width of the screen.")
+                Text("Drag to reorder. Each module can be Small or Full.")
             }
             Section {
                 Toggle("Music (album art and bars)", isOn: $liveMusic)
                 Toggle("Claude working (spinner and count)", isOn: $liveClaude)
                 Toggle("Keep Awake on", isOn: $liveAwake)
-            } header: { Text("Closed island shows") } footer: { Text("The closed island widens around the notch for these. Music collapses 3 seconds after it stops.") }
+            } header: { Text("Closed island shows") } footer: { Text("Shown around the closed notch. Music hides 3 s after it stops.") }
         }
         .formStyle(.grouped)
         .navigationTitle("Island")

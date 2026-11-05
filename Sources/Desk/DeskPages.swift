@@ -13,7 +13,7 @@ struct DeskWidgetsPage: View {
             Section {
                 ForEach(Kind.allCases, id: \.self) { WidgetRow(kind: $0) }
             } header: { Text("On the desktop") } footer: {
-                Text("While Settings is open, drag widgets on the desktop to move them. They snap to the grid and push others out of the way. Every widget shows on every monitor, in the same spot. Right-click a widget for its size and options.")
+                Text("While Settings is open, drag widgets to move them. Right-click one for size and options.")
             }
             Section("Clock") {
                 Toggle("24-hour time", isOn: $h24)
@@ -23,7 +23,7 @@ struct DeskWidgetsPage: View {
                 TextField("City", text: $city, prompt: Text("Current location"))
                     .onSubmit { Weather.shared.relocate() }
             } header: { Text("Weather") } footer: {
-                Text("Leave blank to use your Mac's location. Press Return to apply.")
+                Text("Blank uses your location. Press Return to apply.")
             }
             Section {
                 LabeledContent("Folder") {
@@ -80,7 +80,7 @@ struct AccentSection: View {
             .padding(.vertical, 6)
             ColorPicker("Custom color", selection: Binding(get: { accent }, set: { accentHex = NSColor($0).hex; desk.layout() }), supportsOpacity: false)
         } header: { Text("Accent color") } footer: {
-            Text("Used everywhere: widgets, the island, stats graphs, menus, sliders and switches. A stats metric or Keep Awake only differs if you give it its own color on its page.")
+            Text("Used across Mac Utils. Stats and Keep Awake can set their own.")
         }
     }
 }

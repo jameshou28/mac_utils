@@ -86,7 +86,7 @@ final class Weather: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     func locationManagerDidChangeAuthorization(_ m: CLLocationManager) {
         switch m.authorizationStatus {
-        case .denied, .restricted: status = "Allow Location for Widgets in System Settings, or type a city in Settings."
+        case .denied, .restricted: status = "Allow Location, or type a city in Settings."
         case .notDetermined: break
         default: m.requestLocation()
         }
@@ -103,7 +103,7 @@ final class Weather: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     func locationManager(_ m: CLLocationManager, didFailWithError error: Error) {
         guard data == nil, m.authorizationStatus != .notDetermined else { return }
-        status = m.authorizationStatus == .denied ? "Allow Location for Widgets in System Settings, or type a city in Settings."
+        status = m.authorizationStatus == .denied ? "Allow Location, or type a city in Settings."
                                                   : "Location unavailable. Type a city in Settings."
     }
 
@@ -324,7 +324,7 @@ struct NotesWidget: View {
             }
             if on && notes.open.count > 1 {
                 Button { notes.close(name) } label: { Image(systemName: "xmark").font(.system(size: 8, weight: .bold)) }
-                    .buttonStyle(.plain).foregroundStyle(.secondary).help("Close tab (the note stays in Obsidian)")
+                    .buttonStyle(.plain).foregroundStyle(.secondary).help("Close tab (keeps the note)")
             }
         }
         .padding(.horizontal, 9).padding(.vertical, 4)

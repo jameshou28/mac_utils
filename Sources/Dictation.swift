@@ -349,7 +349,7 @@ struct DictationPage: View {
                 Toggle("Hold Fn to dictate", isOn: $enabled)
                     .onChange(of: enabled) { on in if on { askPermissions() } }
             } footer: {
-                Text("Hold Fn (\(Image(systemName: "globe"))) and speak; let go to type it into the app in front. Transcribed on this Mac; nothing leaves it. A quick tap or Fn shortcuts (Fn+arrows, Fn+F) don't trigger it.")
+                Text("Hold Fn (\(Image(systemName: "globe"))) and speak. Let go to type it. Runs on this Mac.")
             }
             Section {
                 LabeledContent("Microphone") {
@@ -377,7 +377,7 @@ struct DictationPage: View {
                 } label: { Text("\(Image(systemName: "globe")) key") }
                 if let error { Text(error).foregroundStyle(.red).font(.caption) }
             } header: { Text("Setup") } footer: {
-                if globe != 0 { Text("Set Keyboard › “Press \(Image(systemName: "globe")) key to” → Do Nothing, otherwise macOS also opens emoji or dictation when you let go of Fn.") }
+                if globe != 0 { Text("Set Keyboard › “Press \(Image(systemName: "globe")) key to” to Do Nothing so macOS ignores Fn.") }
             }
         }
         .formStyle(.grouped)

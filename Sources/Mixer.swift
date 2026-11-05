@@ -332,7 +332,7 @@ final class Mixer: ObservableObject {
             engines.removeValue(forKey: a.bundleID)?.stop()
             do { engines[a.bundleID] = try TapEngine(objects: a.objects, deviceUID: uid, gain: g) }
             catch {
-                self.error = "Couldn't control \(a.name)'s audio (\(error)). Allow Mac Utils under System Settings › Privacy & Security › Screen & System Audio Recording › System Audio Recording Only."
+                self.error = "Couldn't control \(a.name)'s audio (\(error)). Allow System Audio Recording for Mac Utils in Privacy & Security."
                 NSLog("mixer: \(a.name): \(error)")
             }
         }
@@ -508,14 +508,14 @@ struct MixerPage: View {
     var body: some View {
         Form {
             Section { MixerView(mixer: mixer) } header: { Text("Volume mixer") } footer: {
-                Text("Per-app volume and output use macOS audio taps. The first change asks for System Audio Recording permission. Apps at 100% on the default device are left untouched.")
+                Text("The first change asks for System Audio Recording permission. Apps at 100% on the default output are left alone.")
             }
             Section("Options") {
-                BarToggle(item: .sound, title: "Show a Sound icon in the menu bar (opens this mixer)")
+                BarToggle(item: .sound, title: "Sound icon in the menu bar")
                 Toggle("Hide inactive apps", isOn: $hideInactive)
                 Toggle(isOn: $headphoneDrop) {
                     Text("Lower volume when headphones disconnect")
-                    Text("Sets the new output to the level below if it's louder.")
+                    Text("Uses the level below if the new output is louder.")
                 }
                 if headphoneDrop {
                     LabeledContent("Lower to") {

@@ -175,7 +175,7 @@ final class Wifi: NSObject, ObservableObject, CLLocationManagerDelegate, CWEvent
             DispatchQueue.main.async {
                 guard let found else {
                     if self.joining == ssid { self.joining = nil }
-                    self.error = "\(ssid) isn't broadcasting. Open Settings › Personal Hotspot on the phone, then try again."
+                    self.error = "\(ssid) isn't broadcasting. Open Personal Hotspot on the phone and retry."
                     if fromMenu { IslandState.shared.show(IslandBanner(icon: "personalhotspot", tint: .orange, title: "\(ssid) not found",
                                                                         subtitle: "Open Personal Hotspot on the phone, then try again")) }
                     return
@@ -516,17 +516,17 @@ struct WifiPage: View {
             Section {
                 TileToggle(title: "Show in the quick panel", tile: QuickTile.builtin(.wifi))
             } header: { Text("Where it shows") } footer: {
-                Text("The menu bar uses Apple's Wi-Fi icon. The quick panel tile opens the same network list.")
+                Text("The Quick Panel tile opens this network list.")
             }
             Section {
-                Toggle("Switch to my hotspot when Wi-Fi drops during an agent session", isOn: $hotspotAuto)
+                Toggle("Join my hotspot if Wi-Fi drops while Claude works", isOn: $hotspotAuto)
                 HStack {
                     TextField("Hotspot name", text: $hotspotName, prompt: Text("e.g. James’s iPhone"))
                     Menu("Known") { ForEach(wifi.knownNetworks, id: \.self) { n in Button(n) { hotspotName = n } } }.fixedSize()
                 }
                 .disabled(!hotspotAuto)
             } header: { Text("Automatic hotspot") } footer: {
-                Text("While a Claude Code session is working or waiting, losing Wi-Fi for 5 s makes Mac Utils join this network (tries 4 times). Your iPhone's hotspot has to be in range; joining once by hand first saves its password.")
+                Text("Joins this network after 5 s without Wi-Fi during a Claude session. Join it by hand once to save the password.")
             }
         }
         .formStyle(.grouped)

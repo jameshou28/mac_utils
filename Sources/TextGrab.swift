@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import Vision
 
-/// Text Grab: drag over any part of the screen, the text in it is read on-device (Vision) and copied.
+/// OCR (Text Grab internally): drag over any part of the screen, the text in it is read on-device (Vision) and copied.
 /// The copy lands in Clipboard history through its normal pasteboard poll.
 enum TextGrab {
     static var enabled: Bool { Prefs.d.object(forKey: "grab.enabled") as? Bool ?? true }
@@ -41,7 +41,7 @@ enum TextGrab {
                 await MainActor.run { finish(lines) }
             }
         }
-        do { try p.run() } catch { running = false; report(false, "Text Grab failed", error.localizedDescription) }
+        do { try p.run() } catch { running = false; report(false, "OCR failed", error.localizedDescription) }
     }
 
     /// Recognized lines, top to bottom.
@@ -74,12 +74,12 @@ struct TextGrabPage: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Text Grab", isOn: $enabled)
+                Toggle("OCR", isOn: $enabled)
                 ShortcutRecorder(hotKey: HotKey.textGrab)
                 TileToggle(title: "Show in Quick Panel", tile: .builtin(.textGrab))
-                Button("Grab Text Now") { TextGrab.start() }
+                Button("Run OCR") { TextGrab.start() }
             } footer: {
-                Text("Drag over any part of the screen; the text in it is read on this Mac and copied (it also shows up in Clipboard history). Esc cancels. Needs Screen Recording permission.")
+                Text("Drag over the screen to copy its text. Runs on this Mac. Needs Screen Recording.")
             }
         }
         .formStyle(.grouped)
