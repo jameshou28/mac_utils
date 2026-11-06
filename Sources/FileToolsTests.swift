@@ -1,0 +1,84 @@
+import AppKit
+import ImageIO
+import PDFKit
+
+func fileToolSelftests() {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("mac-utils-file-tests-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    do {
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let destination = root.appendingPathComponent("exports")
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        let input = root.appendingPathComponent("photo.png")
+        let context = CGContext(data: nil, width: 100, height: 60, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        context.setFillColor(CGColor(red: 1, green: 0, blue: 0, alpha: 1)); context.fill(CGRect(x: 0, y: 0, width: 50, height: 60))
+        context.setFillColor(CGColor(red: 0, green: 0, blue: 1, alpha: 1)); context.fill(CGRect(x: 50, y: 0, width: 50, height: 60))
+        try FileConverter.writeImage(context.makeImage()!, to: input, options: FileExportOptions())
+        let original = try Data(contentsOf: input)
+        let jpeg = try FileConverter.convert([input], into: destination, options: FileExportOptions(format: .jpeg, maxEdge: 40))
+        let jpegFiles = try FileManager.default.contentsOfDirectory(at: jpeg, includingPropertiesForKeys: nil)
+        let resized = try FileConverter.image(jpegFiles[0], maxEdge: 0)
+        assert(resized.width == 40 && resized.height == 24)
+        for format in FileExport.available where format.type != nil {
+            let batch = try FileConverter.convert([input], into: destination, options: FileExportOptions(format: format, maxEdge: 40))
+            let path = try FileManager.default.contentsOfDirectory(at: batch, includingPropertiesForKeys: nil)[0]
+            let result = try FileConverter.image(path, maxEdge: 0)
+            assert(result.width == 40 && result.height == 24, "Native \(format.rawValue) encoder round trip")
+        }
+        let again = try FileConverter.convert([input], into: destination, options: FileExportOptions(format: .jpeg))
+        assert(jpeg != again, "Repeated exports never overwrite")
+        let pdfFolder = try FileConverter.convert([input, input], into: destination, options: FileExportOptions(format: .pdf))
+        let pdfURL = pdfFolder.appendingPathComponent("Combined.pdf")
+        let document = try FileConverter.pdf(pdfURL)
+        assert(document.pageCount == 2, "One image per PDF page, in order")
+        let lockedURL = root.appendingPathComponent("locked.pdf")
+        let lockedData = document.dataRepresentation(options: [PDFDocumentWriteOption.ownerPasswordOption: "test-owner", PDFDocumentWriteOption.userPasswordOption: "test-reader"])!
+        try lockedData.write(to: lockedURL)
+        do { _ = try FileConverter.pdf(lockedURL); assertionFailure("Locked PDFs must be refused") } catch { }
+        let page = document.page(at: 0)!
+        let normal = try FileConverter.render(page, dpi: 72, maxEdge: 0)
+        assert(normal.width == 100 && normal.height == 60, "PDF dimensions \(normal.width)x\(normal.height)")
+        page.rotation = 90
+        let rotated = try FileConverter.render(page, dpi: 72, maxEdge: 0)
+        assert(rotated.width == 60 && rotated.height == 100, "Rotated PDF dimensions \(rotated.width)x\(rotated.height)")
+        for rendered in [normal, rotated] {
+            let bitmap = NSBitmapImageRep(cgImage: rendered)
+            let colors = (0..<bitmap.pixelsHigh).flatMap { y in
+                (0..<bitmap.pixelsWide).compactMap { x in bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) }
+            }
+            assert(colors.contains { $0.redComponent > 0.8 && $0.blueComponent < 0.2 }, "PDF retains red image content")
+            assert(colors.contains { $0.blueComponent > 0.8 && $0.redComponent < 0.2 }, "PDF retains blue image content")
+        }
+        let merged = try FileConverter.convert([pdfURL, input], into: destination, options: FileExportOptions(format: .pdf))
+        let mergedDocument = try FileConverter.pdf(merged.appendingPathComponent("Combined.pdf"))
+        assert(mergedDocument.pageCount == 3)
+        let pages = try FileConverter.convert([pdfURL], into: destination, options: FileExportOptions(format: .png, maxEdge: 200, dpi: 300))
+        let pageFiles = try FileManager.default.contentsOfDirectory(at: pages, includingPropertiesForKeys: nil)
+        assert(pageFiles.count == 2 && Set(pageFiles.map(\.lastPathComponent)).count == 2)
+        let exported = try FileConverter.image(pageFiles[0], maxEdge: 0)
+        assert(exported.width == 200 && exported.height == 120)
+        let textPDF = root.appendingPathComponent("text.pdf")
+        var box = CGRect(x: 0, y: 0, width: 240, height: 100)
+        let consumer = CGDataConsumer(url: textPDF as CFURL)!
+        let pdfContext = CGContext(consumer: consumer, mediaBox: &box, nil)!
+        pdfContext.beginPDFPage(nil)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: pdfContext, flipped: false)
+        NSString(string: "Selectable text survives export").draw(at: NSPoint(x: 10, y: 30), withAttributes: [.font: NSFont.systemFont(ofSize: 12)])
+        NSGraphicsContext.restoreGraphicsState()
+        pdfContext.endPDFPage(); pdfContext.closePDF()
+        let textFolder = try FileConverter.convert([textPDF], into: destination, options: FileExportOptions(format: .text))
+        let textURL = try FileManager.default.contentsOfDirectory(at: textFolder, includingPropertiesForKeys: nil)[0]
+        let extractedText = try String(contentsOf: textURL, encoding: .utf8)
+        assert(extractedText.contains("Selectable text survives export"))
+        let before = try FileManager.default.contentsOfDirectory(atPath: destination.path).count
+        do { _ = try FileConverter.convert([input], into: destination, options: FileExportOptions(format: .text)); assertionFailure("Images must not masquerade as extracted text") } catch { }
+        let after = try FileManager.default.contentsOfDirectory(atPath: destination.path)
+        assert(after.count == before, "Failed batches don't publish partial output")
+        let unchanged = try Data(contentsOf: input)
+        assert(unchanged == original, "Original bytes remain unchanged")
+        assert(after.allSatisfy { !$0.hasPrefix(".mac-utils-export-") })
+        print("file tools selftests ok: image resize, unique exports, PDF merge/page rasterization/rotation, text extraction, failure cleanup, originals preserved")
+    } catch { fatalError("File tools selftest failed: \(error)") }
+}

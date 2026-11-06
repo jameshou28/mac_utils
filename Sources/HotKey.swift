@@ -8,6 +8,7 @@ final class HotKey {
     static let notepad = HotKey(id: 1, prefix: "scratch.key", fallback: .fallback)
     static let clipboard = HotKey(id: 2, prefix: "clip.key", fallback: Shortcut(code: kVK_ANSI_V, mods: controlKey | optionKey | cmdKey, label: "⌃⌥⌘V"))
     static let quickPanel = HotKey(id: 3, prefix: "quick.key", fallback: .none)
+    static let agents = HotKey(id: 5, prefix: "agents.key", fallback: Shortcut(code: kVK_ANSI_A, mods: controlKey | optionKey | cmdKey, label: "⌃⌥⌘A"))
     static let textGrab = HotKey(id: 4, prefix: "grab.key", fallback: .none)
 
     private static var all: [UInt32: HotKey] = [:]

@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import SwiftUI
 import UserNotifications
 
@@ -16,14 +17,19 @@ let accounts: [(name: String, dir: URL)] = ProcessInfo.processInfo.environment["
     ("Work", home.appendingPathComponent(".claude-work")),
 ]
 
-struct Session {
+struct Session: Equatable {
     let id: String, pid: pid_t, name: String, cwd: String, account: String
-    let status: String  // busy | idle | waiting
+    let status: String  // busy | idle | waiting | running (process detected, detailed state unknown)
     let waitingFor: String?
     let since: Date
+    var agent: String = "Claude Code"
+    var terminalTTY: String? = nil
 }
 
-struct Limit { let label: String, pct: Double, resetsAt: Date }
+struct Limit {
+    let label: String, pct: Double, resetsAt: Date
+    var remainingPercent: Double { pct.isFinite ? min(100, max(0, 100 - pct)) : 0 }
+}
 struct Usage { let source: String, limits: [Limit], updated: Date }
 
 func json(_ url: URL) -> [String: Any]? {
@@ -33,7 +39,9 @@ func json(_ url: URL) -> [String: Any]? {
 
 func alive(_ pid: pid_t) -> Bool { kill(pid, 0) == 0 || errno == EPERM }
 
-func readSessions() -> [Session] {
+func readSessions() -> [Session] { AgentHub.shared.sessions }
+
+func readNativeSessions() -> [Session] {
     var out: [Session] = []
     for acct in accounts {
         let dir = acct.dir.appendingPathComponent("sessions")
@@ -134,6 +142,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
             self?.openSettings()
         }
         desk.closeSettings = { [weak self] in self?.settingsWindow?.close() }
+        ClaudeStore.shared.refreshUsage = { [weak self] in self?.fetchUsage() }
+        AgentHub.shared.start()
         desk.start()  // desktop widgets, see Sources/Desk
         Notepad.shared.setUp()  // global shortcut, see Notepad.swift
         Clipboard.shared.setUp()  // history + ⌃⌥⌘V, see Clipboard.swift
@@ -141,6 +151,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         TextGrab.setUp()  // screen region → on-device OCR → clipboard, see TextGrab.swift
         if Feature.mixer.on { Mixer.shared.start() }  // per-app volume/output, see Mixer.swift
         Island.shared.setUp(openSettings: { [weak self] in self?.openSettings() })  // notch island, see Sources/Island
+        FileDropWheel.shared.start()
         QuickPanel.shared.setUp(openSettings: { [weak self] in self?.openSettings() })  // three-finger click ring, see QuickPanel.swift
         if Wifi.hotspotOn { Wifi.shared.start() }  // hotspot fallback watches link changes, see Wifi.swift
         BatteryMonitor.shared.registerMenuBar()  // see Battery.swift
@@ -173,7 +184,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         }
     }
 
-    func applicationWillTerminate(_ n: Notification) { KeepAwake.shared.stop(); Mixer.shared.stopAll() }  // release assertion, undo lid setting
+    func applicationWillTerminate(_ n: Notification) { EmbeddedTerminals.shared.stopAll(); KeepAwake.shared.stop(); Mixer.shared.stopAll() }  // release assertion, undo lid setting
 
     func refresh() {
         guard Feature.claude.on else { return }
@@ -187,18 +198,29 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
     func fetchUsage() {
         guard !fetching, Feature.claude.on else { return }
         fetching = true
-        DispatchQueue.global().async {
-            let fresh = [Prefs.shows("Claude") ? fetchClaudeUsage() : nil,
-                         Prefs.shows("Codex") ? fetchCodex()?.usage : nil].compactMap { $0 }
-            DispatchQueue.main.async {
-                self.fetching = false
-                self.lastFetch = Date()
-                // keep the last good numbers for a source that failed this round
-                self.usage = Prefs.sources.filter(Prefs.shows).compactMap { src in fresh.first { $0.source == src } ?? self.usage.first { $0.source == src } }
-                ClaudeStore.shared.usage = self.usage  // the Claude desktop widget shows the same numbers
-                ClaudeStore.shared.loading = false
-                self.updateTitle()
+        ClaudeStore.shared.loading = true
+        let group = DispatchGroup()
+        for source in Prefs.sources.filter(Prefs.shows) {
+            group.enter()
+            DispatchQueue.global().async {
+                let fresh = source == "Claude" ? fetchClaudeUsage() : fetchCodex()?.usage
+                DispatchQueue.main.async {
+                    // Publish each account as it arrives; retain the last good limits on a failed refresh.
+                    if let fresh {
+                        self.usage.removeAll { $0.source == source }
+                        self.usage.append(fresh)
+                    }
+                    self.usage = Prefs.sources.filter(Prefs.shows).compactMap { src in self.usage.first { $0.source == src } }
+                    ClaudeStore.shared.usage = self.usage
+                    self.updateTitle()
+                    group.leave()
+                }
             }
+        }
+        group.notify(queue: .main) {
+            self.fetching = false
+            self.lastFetch = Date()
+            ClaudeStore.shared.loading = false
         }
     }
 
@@ -247,17 +269,17 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
             for u in shown { menu.addItem(view(UsageSection(usage: u, style: style, now: now))) }
             menu.addItem(.separator())
         }
-        menu.addItem(view(SectionHeader(title: sessions.isEmpty ? "No Claude Code sessions" : "Sessions")))
+        menu.addItem(view(SectionHeader(title: sessions.isEmpty ? "No agent sessions" : "Sessions")))
         for s in sessions {
             let (glyph, text): (String, String) = switch s.status {
             case "busy": ("◐", "working \(duration(now.timeIntervalSince(s.since)))")
             case "waiting": ("●", "needs you — \(s.waitingFor ?? "input")")
+            case "running": ("◯", "running in terminal")
             default: ("✳", "ready")
             }
             let acct = accounts.count > 1 && s.account != "Personal" ? s.account : nil
-            let pid = s.pid
             // drawn at the menu's fixed width (long names truncate in the middle) so it's as wide as the other menus
-            let row = HoverRow(action: { [weak self] in self?.menu.cancelTracking(); hostApp(pid)?.activate() }) {
+            let row = HoverRow(action: { [weak self] in self?.menu.cancelTracking(); AgentHub.shared.focus(s) }) {
                 HStack(spacing: 8) {
                     Text(glyph).font(.system(size: 13)).frame(width: 14)
                     VStack(alignment: .leading, spacing: 1) {
@@ -274,7 +296,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
             menu.addItem(mi)
         }
         menu.addItem(.separator())
-        let settings = NSMenuItem(title: "Claude & Codex Settings…", action: #selector(openClaudeSettings), keyEquivalent: "")
+        let settings = NSMenuItem(title: "Agent workspace…", action: #selector(openClaudeSettings), keyEquivalent: "")
         settings.target = self
         menu.addItem(settings)
     }
@@ -291,7 +313,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         return mi
     }
 
-    @objc func openClaudeSettings() { openSettingsPage(.dropdown) }
+    @objc func openClaudeSettings() { openSettingsPage(.agents) }
+
 
     @objc func openSettings() {
         if settingsWindow == nil {
@@ -328,14 +351,19 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         if Prefs.muteWhenFocused, let app, app.isActive { return }
         let to = notifyTargets(style: Prefs.notifyStyle, islandOn: Island.enabled)
         if to.notch {
-            let pid = s.pid
             var b: IslandBanner
             switch e {
             case .done: b = IslandBanner(icon: "sparkle", tint: .orange, title: "\(s.name) is ready", subtitle: s.account)
             case .needsInput(let why):
                 b = IslandBanner(icon: "exclamationmark.bubble.fill", tint: .red, title: "\(s.name) needs you", subtitle: why.isEmpty ? s.account : why)
             }
-            b.action = { hostApp(pid)?.activate() }
+            b.action = {
+                if AgentHub.shared.requests.contains(where: { $0.sessionID == s.id }) {
+                    AgentHub.shared.selection = s.id
+                    AgentHub.shared.filter = "All"
+                    openSettingsPage(.agents)
+                } else { AgentHub.shared.focus(s) }
+            }
             IslandState.shared.show(b)
         }
         guard to.system else { return }
@@ -404,6 +432,7 @@ func migrateFromMenubarAI() {
 // MARK: - Self-test & entry
 
 func selftest() {
+    agentSelftests()
     func s(_ id: String, _ st: String, _ w: String? = nil) -> Session {
         Session(id: id, pid: 1, name: id, cwd: "", account: "Personal", status: st, waitingFor: w, since: Date())
     }
@@ -620,6 +649,59 @@ func selftest() {
     print("selftest ok")
 }
 
+if let i = CommandLine.arguments.firstIndex(of: "--agent-hook"), i + 1 < CommandLine.arguments.count,
+   let provider = AgentProvider(rawValue: CommandLine.arguments[i + 1]) {
+    AgentBridge.runHook(provider); exit(0)
+}
+if CommandLine.arguments.contains("--embedded-terminal-selftest") {
+    do { try MainActor.assumeIsolated { try embeddedTerminalSelftest() } } catch { print(error.localizedDescription); exit(1) }; exit(0)
+}
+if CommandLine.arguments.contains("--agent-selftest") { agentSelftests(); exit(0) }
+if CommandLine.arguments.contains("--files-selftest") { fileToolSelftests(); exit(0) }
+if CommandLine.arguments.contains("--terminal-control-selftest") {
+    let pure = NSAppleScript(source: "on controlterminal(theTTY, operation, inputText)\nreturn inputText\nend controlterminal")!
+    var pureError: NSDictionary?
+    _ = pure.compileAndReturnError(&pureError)
+    let event = NSAppleEventDescriptor(eventClass: AEEventClass(kASAppleScriptSuite), eventID: AEEventID(kASSubroutineEvent), targetDescriptor: nil,
+                                      returnID: AEReturnID(kAutoGenerateReturnID), transactionID: AETransactionID(kAnyTransactionID))
+    event.setParam(NSAppleEventDescriptor(string: "controlterminal"), forKeyword: AEKeyword(keyASSubroutineName))
+    event.setParam(TerminalControl.arguments(tty: "test", operation: "test", text: "roundtrip"), forKeyword: AEKeyword(keyDirectObject))
+    let reply = pure.executeAppleEvent(event, error: &pureError)
+    guard reply.stringValue == "roundtrip", pureError == nil else { print("Terminal argument round-trip failed"); exit(1) }
+    var error: NSDictionary?
+    guard NSAppleScript(source: TerminalControl.script(bundleID: "com.apple.Terminal"))?.compileAndReturnError(&error) == true else {
+        print("Terminal script failed: \(String(describing: error))"); exit(1)
+    }
+    if CommandLine.arguments.contains("--live-fixture") {
+        do { try terminalFixtureTest() } catch { print(error.localizedDescription); exit(1) }
+    }
+    print("Terminal native control script compiles"); exit(0)
+}
+if let i = CommandLine.arguments.firstIndex(of: "--terminal-read-check"), i + 1 < CommandLine.arguments.count,
+   let pid = Int32(CommandLine.arguments[i + 1]) {
+    do {
+        guard let session = TerminalAgents.read().first(where: { $0.pid == pid }) else { throw AgentBridge.failure("No matching existing terminal agent.") }
+        let text = try TerminalControl.perform("read", target: TerminalControl.target(session))
+        print("Read selected TTY \(session.terminalTTY ?? ""): \(text.count) characters (content not printed)")
+    } catch { print(error.localizedDescription); exit(1) }
+    exit(0)
+}
+if CommandLine.arguments.contains("--agent-usage-diagnostics") {
+    for source in Prefs.sources {
+        let usage = source == "Claude" ? fetchClaudeUsage() : fetchCodex()?.usage
+        print(source + ": " + (usage.map { $0.limits.map { "\($0.label) \(Int($0.remainingPercent))% left" }.joined(separator: ", ") } ?? "unavailable"))
+    }
+    exit(0)
+}
+if CommandLine.arguments.contains("--agent-list-terminals") {
+    for session in TerminalAgents.read() {
+        print("\(session.agent) · pid \(session.pid) · \(session.terminalTTY ?? "unknown terminal") · \(session.name)")
+    }
+    exit(0)
+}
+if let i = CommandLine.arguments.firstIndex(of: "--agent-preview"), i + 1 < CommandLine.arguments.count {
+    agentPreview(directory: CommandLine.arguments[i + 1]); exit(0)
+}
 if CommandLine.arguments.contains("--selftest") { selftest(); exit(0) }
 // `--dictate-test <seconds>`: record from the mic, transcribe, print (checks the dictation pipeline without Fn)
 if let i = CommandLine.arguments.firstIndex(of: "--dictate-test") {

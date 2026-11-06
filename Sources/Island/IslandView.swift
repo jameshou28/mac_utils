@@ -29,6 +29,7 @@ struct IslandShape: Shape {
 struct IslandView: View {
     @ObservedObject var vm: IslandVM
     @ObservedObject var state = IslandState.shared
+    @ObservedObject var console = TerminalConsole.shared
     @AppStorage("accent") private var accentHex = accentPresets[0].hex  // redraw when the accent changes
 
     /// Same construction and animations as boringNotch's ContentView: the content's own size drives the shape
@@ -43,7 +44,7 @@ struct IslandView: View {
                 .clipShape(IslandShape(top: r.top, bottom: r.bottom))
                 .overlay(alignment: .top) { Rectangle().fill(.black).frame(height: 1).padding(.horizontal, r.top) }
                 .shadow(color: vm.open || vm.hovering ? .black.opacity(0.7) : .clear, radius: 6)
-                .frame(height: vm.open ? IslandMetrics.openHeight : nil)
+                .frame(height: vm.open ? vm.size.height : nil)
                 .animation(vm.open ? .spring(response: 0.42, dampingFraction: 0.8, blendDuration: 0)
                                    : .spring(response: 0.45, dampingFraction: 1.0, blendDuration: 0), value: vm.open)
                 .contentShape(Rectangle())
@@ -56,6 +57,7 @@ struct IslandView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .compositingGroup()
         .preferredColorScheme(.dark)
+        .onExitCommand { if !console.busy { console.close(); Island.shared.finishInput() } }
     }
 
     var layout: some View {
@@ -113,6 +115,8 @@ struct IslandView: View {
                     switch a {
                     case .music: ClosedArt(side: item)
                     case .claude: StepSpin(size: item * 0.75)
+                    case .agentsWaiting: Image(systemName: "exclamationmark.bubble").font(.system(size: item * 0.7)).foregroundStyle(.orange).accessibilityLabel("An agent needs you")
+                    case .agentsRunning: Image(systemName: "terminal").font(.system(size: item * 0.7)).foregroundStyle(.gray).accessibilityLabel("An agent is running in a terminal")
                     case .awake: Image(systemName: Awake.icon + ".fill").font(.system(size: item * 0.7)).foregroundStyle(awakeTint)
                     case .dictation(let rec): Image(systemName: rec ? "mic.fill" : "waveform").font(.system(size: item * 0.6, weight: .semibold)).foregroundStyle(rec ? .red : .gray)
                     }
@@ -123,6 +127,8 @@ struct IslandView: View {
                     switch a {
                     case .music: MusicBars(playing: NowPlaying.shared.track?.playing == true).frame(width: 16, height: 12)
                     case .claude(let n): Text("\(n)").font(.system(size: item * 0.7, weight: .bold, design: .rounded)).foregroundStyle(.orange)
+                    case .agentsWaiting(let n): Text("\(n)").font(.system(size: item * 0.7, weight: .bold, design: .rounded)).foregroundStyle(.orange)
+                    case .agentsRunning(let n): Text("\(n)").font(.system(size: item * 0.7, weight: .bold, design: .rounded)).foregroundStyle(.gray)
                     case .awake: Text("on").font(.system(size: item * 0.55, weight: .semibold)).foregroundStyle(awakeTint)
                     case .dictation(let rec):
                         if rec { MicMeter() } else { ProgressView().controlSize(.mini).tint(.gray) }
@@ -244,7 +250,8 @@ struct OpenIsland: View {
         }
         .foregroundStyle(.white)
         return Group {
-            if need > have + 0.5 { ScrollView(.horizontal, showsIndicators: false) { hs }.frame(width: have) }
+            if vm.filesMode, Feature.fileTools.on { FileToolsView().frame(width: have) }
+            else if need > have + 0.5 { ScrollView(.horizontal, showsIndicators: false) { hs }.frame(width: have) }
             else { hs.frame(width: have) }
         }
         .frame(maxHeight: .infinity, alignment: .top)
@@ -259,6 +266,11 @@ struct OpenIsland: View {
             Spacer()
             Rectangle().fill(.black).frame(width: vm.hasNotch ? vm.closed.width : 0)
             Spacer()
+            if Feature.fileTools.on {
+                Button(vm.filesMode ? "Agents" : "Files") {
+                    if vm.filesMode { vm.filesMode = false } else { vm.filesMode = true; Island.shared.focusForInput() }
+                }.font(.caption).help(vm.filesMode ? "Return to agent sessions" : "Convert images and PDFs")
+            }
             headerButton("gearshape") { Prefs.d.set(SettingsPage.island.rawValue, forKey: "settingsPage"); vm.openSettings() }
                 .help("Island settings")
         }
@@ -276,7 +288,7 @@ struct OpenIsland: View {
         switch m {
         case .nowPlaying: IslandMusic(small: m.small)
         case .calendar: IslandCalendar(small: m.small)
-        case .claude: IslandClaude(small: m.small)
+        case .claude: if Island.agentMode { IslandAgents(small: m.small) } else { IslandClaude(small: m.small) }
         case .keepAwake: IslandAwake(small: m.small)
         case .weather: IslandWeather(small: m.small)
         case .mixer: IslandVolume(small: m.small)
@@ -503,7 +515,7 @@ struct IslandClaude: View {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(c.sessions, id: \.id) { s in
-                        Button { hostApp(s.pid)?.activate() } label: {
+                        Button { AgentHub.shared.focus(s) } label: {
                             HStack(spacing: 6) {
                                 Circle().fill(s.status == "busy" ? Color.blue : s.status == "waiting" ? .red : .orange).frame(width: 7, height: 7)
                                 Text(s.name).font(.system(size: 12)).lineLimit(1)
@@ -716,6 +728,9 @@ struct IslandPage: View {
     @AppStorage("island.live.music") private var liveMusic = true
     @AppStorage("island.live.claude") private var liveClaude = true
     @AppStorage("island.live.awake") private var liveAwake = false
+    @AppStorage("island.agentMode") private var agentMode = false
+    @AppStorage("island.height") private var height = Double(IslandMetrics.openHeight)
+    @AppStorage("island.agentHeight") private var agentHeight = 560.0
     @AppStorage("island.modules") private var raw = IslandModule.defaults.map(\.rawValue).joined(separator: ",")
 
     var modules: [IslandModule] { raw.split(separator: ",").compactMap { IslandModule(rawValue: String($0)) } }
@@ -736,6 +751,14 @@ struct IslandPage: View {
                     }
                 }
             } footer: { Text(hoverOpen ? "Move the pointer onto the notch to open it." : "Click the notch to open it.") }
+            Section {
+                heightSlider("Height", value: $height, in: IslandMetrics.heightRange)
+                Toggle("Full agent notch", isOn: $agentMode)
+                if agentMode { heightSlider("Agent notch height", value: $agentHeight, in: IslandMetrics.agentHeightRange) }
+            } header: { Text("Size") } footer: {
+                Text(agentMode ? "Agents becomes a terminal workspace: sessions, permissions and a built-in terminal. It opens from the top edge, takes the keyboard, and puts agents ahead of music."
+                               : "Full agent notch turns Agents into a taller terminal workspace.")
+            }
             Section {
                 List {
                     ForEach(modules) { m in
@@ -766,11 +789,18 @@ struct IslandPage: View {
             }
             Section {
                 Toggle("Music (album art and bars)", isOn: $liveMusic)
-                Toggle("Claude working (spinner and count)", isOn: $liveClaude)
+                Toggle("Agent indicator and count", isOn: $liveClaude)
                 Toggle("Keep Awake on", isOn: $liveAwake)
-            } header: { Text("Closed island shows") } footer: { Text("Shown around the closed notch. Music hides 3 s after it stops.") }
+            } header: { Text("Closed island shows") } footer: { Text(agentMode ? "Shown around the closed notch. Agents come first; music hides when playback pauses." : "Shown around the closed notch. Music hides 3 s after it stops.") }
         }
         .formStyle(.grouped)
         .navigationTitle("Island")
+    }
+
+    func heightSlider(_ title: String, value: Binding<Double>, in range: ClosedRange<Double>) -> some View {
+        LabeledContent(title) {
+            Slider(value: value, in: range, step: 10)
+            Text("\(Int(value.wrappedValue)) pt").monospacedDigit().foregroundStyle(.secondary).frame(width: 50, alignment: .trailing)
+        }
     }
 }
