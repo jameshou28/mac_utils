@@ -296,7 +296,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
             menu.addItem(mi)
         }
         menu.addItem(.separator())
-        let settings = NSMenuItem(title: "Agent workspace…", action: #selector(openClaudeSettings), keyEquivalent: "")
+        let settings = NSMenuItem(title: "Agents Settings…", action: #selector(openClaudeSettings), keyEquivalent: "")
         settings.target = self
         menu.addItem(settings)
     }

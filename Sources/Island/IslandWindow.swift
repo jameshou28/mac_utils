@@ -44,12 +44,6 @@ enum IslandMetrics {
     static var windowHeight: CGFloat { max(Island.agentMode ? agentHeight : height, Feature.fileTools.on ? 620 : 0) + 70 }
 }
 
-/// A collapsed island opens only at the screen's top edge; the expanded panel retains its full hit area.
-func islandHoverRect(hitRect: NSRect, screenTop: CGFloat, expanded: Bool) -> NSRect {
-    if expanded { return hitRect }
-    return NSRect(x: hitRect.minX, y: screenTop - 6, width: hitRect.width, height: 14)
-}
-
 /// Open width: as wide as its modules need (no fixed cap), at least room for the header, at most the screen − 40.
 func islandOpenWidth(_ modules: [IslandModule], closedWidth: CGFloat, screenWidth: CGFloat) -> CGFloat {
     let content = modules.map(\.width).reduce(0, +) + CGFloat(max(0, modules.count - 1)) * IslandMetrics.spacing
@@ -203,7 +197,7 @@ final class Island {
     static var allScreens: Bool { Prefs.d.object(forKey: "island.allScreens") as? Bool ?? true }
     static var hoverOpen: Bool { Prefs.d.object(forKey: "island.hoverOpen") as? Bool ?? true }
     static var hoverDelay: Double { Prefs.d.object(forKey: "island.hoverDelay") as? Double ?? 0.1 }
-    /// Full agent notch: the Agents module becomes a terminal workspace, opens only from the screen's top edge,
+    /// Full agent notch: the Agents module becomes a terminal workspace that
     /// takes the keyboard, ranks agents above music and hides paused music. Off = the regular small island.
     static var agentMode: Bool { Prefs.d.bool(forKey: "island.agentMode") }
     /// Modules to show: agent mode hides Now Playing while nothing plays.
@@ -290,10 +284,8 @@ final class Island {
     /// Hover in → take the mouse (and open after the delay); hover out → let clicks through and close shortly after.
     func track(_ p: NSPoint) {
         for (panel, vm) in islands {
-            // agent mode opens only from the screen's top edge, so the tall panel never grabs the pointer by accident
             let dragging = NSEvent.pressedMouseButtons & 1 != 0
-            let inside = islandHoverRect(hitRect: vm.hitRect, screenTop: vm.screenFrame.maxY,
-                                         expanded: !Island.agentMode || vm.open || dragging || IslandState.shared.banner != nil || !Island.hoverOpen).contains(p)
+            let inside = vm.hitRect.contains(p)
             panel.ignoresMouseEvents = !inside
             // dragging images/PDFs onto the island opens it straight into Files; dropping anywhere there adds them
             if inside, dragging, !vm.filesMode, Feature.fileTools.on, FileDropWheel.shared.dragHasFiles() {

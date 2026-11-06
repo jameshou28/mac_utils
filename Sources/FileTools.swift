@@ -29,7 +29,7 @@ enum FileConverter {
         guard !urls.isEmpty else { throw failure("Choose at least one image or PDF.") }
         for url in urls {
             guard url.isFileURL, let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isReadableKey]),
-                  values.isRegularFile == true, values.isReadable == true else { throw failure("\(url.lastPathComponent) is not a readable file. Choose images or PDFs, not folders.") }
+                  values.isRegularFile == true, values.isReadable == true else { throw failure("Can't read \(url.lastPathComponent).") }
             guard isPDF(url) || CGImageSourceCreateWithURL(url as CFURL, nil) != nil else { throw failure("\(url.lastPathComponent) isn't a supported image or PDF.") }
         }
     }
@@ -39,7 +39,7 @@ enum FileConverter {
               let width = props[kCGImagePropertyPixelWidth] as? Int, let height = props[kCGImagePropertyPixelHeight] as? Int else { throw failure("Couldn't read \(url.lastPathComponent).") }
         let edge = maxEdge > 0 ? min(maxEdge, max(width, height)) : max(width, height)
         let scale = Double(edge) / Double(max(1, max(width, height)))
-        guard width > 0, height > 0, Double(width) * Double(height) * scale * scale <= 40_000_000 else { throw failure("\(url.lastPathComponent) is too large to export at original size. Choose a smaller maximum edge.") }
+        guard width > 0, height > 0, Double(width) * Double(height) * scale * scale <= 40_000_000 else { throw failure("\(url.lastPathComponent) is too big at full size. Pick a smaller max size.") }
         let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
                                       kCGImageSourceThumbnailMaxPixelSize: edge, kCGImageSourceShouldCacheImmediately: true]
         guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { throw failure("Couldn't decode \(url.lastPathComponent).") }
@@ -47,7 +47,7 @@ enum FileConverter {
     }
     static func pdf(_ url: URL) throws -> PDFDocument {
         guard let document = PDFDocument(url: url), document.pageCount > 0 else { throw failure("Couldn't read \(url.lastPathComponent).") }
-        guard !document.isLocked, document.allowsCopying else { throw failure("\(url.lastPathComponent) is locked or restricts copying. Use an authorized, unlocked copy.") }
+        guard !document.isLocked, document.allowsCopying else { throw failure("\(url.lastPathComponent) is locked.") }
         return document
     }
     static func render(_ page: PDFPage, dpi: Int, maxEdge: Int) throws -> CGImage {
@@ -58,7 +58,7 @@ enum FileConverter {
         var scale = CGFloat(dpi) / 72
         if maxEdge > 0 { scale = min(scale, CGFloat(maxEdge) / max(size.width, size.height)) }
         let w = ceil(size.width * scale), h = ceil(size.height * scale)
-        guard w > 0, h > 0, w * h <= 40_000_000 else { throw failure("A PDF page is too large at this resolution. Choose a lower DPI or maximum edge.") }
+        guard w > 0, h > 0, w * h <= 40_000_000 else { throw failure("A page is too big at this resolution. Lower the DPI or max size.") }
         guard let context = CGContext(data: nil, width: Int(w), height: Int(h), bitsPerComponent: 8, bytesPerRow: 0,
                                       space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { throw failure("Couldn't allocate the PDF page image.") }
         context.setFillColor(CGColor.white); context.fill(CGRect(x: 0, y: 0, width: w, height: h))
@@ -78,9 +78,9 @@ enum FileConverter {
             guard let flattened = context.makeImage() else { throw failure("Couldn't create the JPEG image.") }
             image = flattened
         }
-        guard let destination = CGImageDestinationCreateWithURL(url as CFURL, type.identifier as CFString, 1, nil) else { throw failure("Couldn't create \(url.lastPathComponent). Check the output folder permissions.") }
+        guard let destination = CGImageDestinationCreateWithURL(url as CFURL, type.identifier as CFString, 1, nil) else { throw failure("Couldn't write \(url.lastPathComponent).") }
         CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: options.quality] as CFDictionary)
-        guard CGImageDestinationFinalize(destination) else { throw failure("Couldn't finish \(url.lastPathComponent). Check disk space or try a different output format.") }
+        guard CGImageDestinationFinalize(destination) else { throw failure("Couldn't save \(url.lastPathComponent). Check disk space.") }
     }
     /// Write to a private staging directory; publish only a complete batch and never replace originals.
     static func convert(_ urls: [URL], into folder: URL, options: FileExportOptions, progress: (String) -> Void = { _ in }) throws -> URL {
@@ -88,7 +88,7 @@ enum FileConverter {
         defer { scope.forEach { $0.stopAccessingSecurityScopedResource() } }
         try validate(urls)
         guard options.maxEdge >= 0, options.maxEdge <= 8192, [72, 150, 300].contains(options.dpi),
-              options.quality.isFinite, (0...1).contains(options.quality), FileExport.available.contains(options.format) else { throw failure("Choose a supported format, size, quality and DPI.") }
+              options.quality.isFinite, (0...1).contains(options.quality), FileExport.available.contains(options.format) else { throw failure("Those export settings aren't supported.") }
         let staging = folder.appendingPathComponent(".mac-utils-export-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? FileManager.default.removeItem(at: staging) }
@@ -118,7 +118,7 @@ enum FileConverter {
                 if isPDF(url) {
                     let document = try pdf(url)
                     if options.format == .text {
-                        guard let text = document.string, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw failure("\(url.lastPathComponent) has no selectable text. Scanned PDFs need OCR, which isn't included yet.") }
+                        guard let text = document.string, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw failure("\(url.lastPathComponent) has no text to copy. Scanned PDFs need OCR.") }
                         try text.write(to: staging.appendingPathComponent(name + ".txt"), atomically: true, encoding: .utf8)
                     } else {
                         for n in 0..<document.pageCount {
@@ -130,7 +130,7 @@ enum FileConverter {
                         }
                     }
                 } else {
-                    guard options.format != .text else { throw failure("Text export requires PDFs with selectable text.") }
+                    guard options.format != .text else { throw failure("Text export only works on PDFs.") }
                     try autoreleasepool {
                         progress("Converting \(index + 1) of \(urls.count): \(url.lastPathComponent)")
                         try writeImage(image(url, maxEdge: options.maxEdge), to: staging.appendingPathComponent(name + "." + options.format.ext), options: options)
@@ -175,7 +175,7 @@ final class FileTools: ObservableObject {
     }
     func chooseDestination(then convert: Bool = false) {
         let panel = NSOpenPanel()
-        panel.title = "Choose a folder for exported copies"
+        panel.title = "Choose an export folder"
         panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.canCreateDirectories = true
         panel.begin { if $0 == .OK { self.destination = panel.url; if convert { self.run() } } }
     }
@@ -183,7 +183,7 @@ final class FileTools: ObservableObject {
         guard !busy, !files.isEmpty else { return }
         guard let destination else { chooseDestination(then: true); return }
         let inputs = files, options = FileExportOptions(format: format, maxEdge: maxEdge, quality: quality, dpi: dpi)
-        busy = true; error = nil; output = nil; message = "Preparing export…"
+        busy = true; error = nil; output = nil; message = "Starting…"
         DispatchQueue.global(qos: .userInitiated).async {
             let result = Result { try FileConverter.convert(inputs, into: destination, options: options) { text in DispatchQueue.main.async { self.message = text } } }
             DispatchQueue.main.async {
@@ -209,7 +209,7 @@ final class FileTools: ObservableObject {
         group.notify(queue: .main) {
             guard !self.busy else { return }
             let urls = loaded.keys.sorted().compactMap { loaded[$0] }
-            guard !urls.isEmpty else { self.error = "Couldn't read the dropped files. Try Choose files."; return }
+            guard !urls.isEmpty else { self.error = "Couldn't read those files."; return }
             if let format { self.files = []; self.format = format }
             self.add(urls)
             if format != nil, self.error == nil { self.run() }

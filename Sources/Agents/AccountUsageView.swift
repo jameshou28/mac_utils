@@ -21,26 +21,26 @@ struct AccountUsageView: View {
                                 Text("\(Int(limit.remainingPercent))% left").font(.callout.weight(.semibold)).monospacedDigit()
                                 Text(limit.label).font(.caption).foregroundStyle(.secondary)
                                 if !compact {
-                                    Text(limit.resetsAt == .distantFuture ? "Reset time unavailable" : "Resets in \(duration(limit.resetsAt.timeIntervalSinceNow))")
+                                    Text(limit.resetsAt == .distantFuture ? "Reset time unknown" : "Resets in \(duration(limit.resetsAt.timeIntervalSinceNow))")
                                         .font(.caption).foregroundStyle(.secondary)
                                 }
                             }.frame(maxWidth: .infinity, alignment: .leading)
                             .accessibilityElement(children: .combine)
                             .accessibilityLabel("\(source), \(limit.label), \(Int(limit.remainingPercent)) percent remaining")
-                            .accessibilityValue(limit.resetsAt == .distantFuture ? "Reset time unavailable" : "Resets in \(duration(limit.resetsAt.timeIntervalSinceNow))")
+                            .accessibilityValue(limit.resetsAt == .distantFuture ? "Reset time unknown" : "Resets in \(duration(limit.resetsAt.timeIntervalSinceNow))")
                         }
                         if Date().timeIntervalSince(usage.updated) > 240 {
                             Text("Stale").font(.caption).foregroundStyle(.orange).help("Last updated \(usage.updated.formatted())")
                         }
                     } else {
-                        Text(store.loading ? "Reading account limits…" : "Usage unavailable").font(.caption).foregroundStyle(.secondary)
+                        Text(store.loading ? "Loading…" : "Usage unavailable").font(.caption).foregroundStyle(.secondary)
                         Spacer(minLength: 0)
                         if !store.loading { Button("Accounts") { openSettingsPage(.home) }.font(.caption) }
                     }
                 }
             }
             if !compact, !store.loading, store.usage.isEmpty {
-                Text("Sign in to the CLI account in Accounts, then refresh. Unavailable limits are never shown as zero.")
+                Text("Sign in under Home › Accounts, then refresh.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }

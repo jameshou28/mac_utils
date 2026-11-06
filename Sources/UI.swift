@@ -317,18 +317,19 @@ func hexBinding(_ hex: Binding<String>, fallback: NSColor) -> Binding<Color> {
 // MARK: Pages
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case agents = "Agents", fileTools = "File tools", home = "Home", features = "Features", menuBarItems = "Menu Bar", notifications = "Notifications", dropdown = "Dropdown", menuBar = "Claude Icon", keepAwake = "Keep Awake", notepad = "Notepad", clipboard = "Clipboard", wifi = "Wi-Fi", battery = "Battery", bluetooth = "Bluetooth", mixer = "Volume Mixer", island = "Island", quickPanel = "Quick Panel", dictation = "Dictation", textGrab = "OCR"
+    case agents = "Agents", fileTools = "File Tools", home = "Home", features = "Features", menuBarItems = "Menu Bar", notifications = "Notifications", dropdown = "Dropdown", menuBar = "Claude Icon", keepAwake = "Keep Awake", notepad = "Notepad", clipboard = "Clipboard", wifi = "Wi-Fi", battery = "Battery", bluetooth = "Bluetooth", mixer = "Volume Mixer", island = "Island", quickPanel = "Quick Panel", dictation = "Dictation", textGrab = "OCR"
     case cpu = "CPU", gpu = "GPU", memory = "Memory", disk = "Disk", network = "Network"
     case widgets = "Widgets"
     var id: String { rawValue }
     /// Sidebar groups; nil title = top, ungrouped.
     static let groups: [(title: String?, pages: [SettingsPage])] = [
-        (nil, [.agents, .fileTools, .home, .features, .menuBarItems, .notifications]),
-        ("Agent display", [.dropdown, .menuBar]),
+        (nil, [.home, .features, .menuBarItems, .notifications]),
+        ("Agents", [.agents, .dropdown, .menuBar]),
         ("Keep Awake", [.keepAwake]),
         ("Notepad", [.notepad]),
         ("Dictation", [.dictation]),
         ("OCR", [.textGrab]),
+        ("File Tools", [.fileTools]),
         ("Island", [.island]),
         ("Quick Panel", [.quickPanel]),
         ("Volume Mixer", [.mixer]),
@@ -369,7 +370,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
 }
 
 struct SettingsView: View {
-    @AppStorage("settingsPage") private var page = SettingsPage.agents  // remembered; Keep Awake menu jumps here
+    @AppStorage("settingsPage") private var page = SettingsPage.home  // remembered; Keep Awake menu jumps here
     @AppStorage("accent") private var accentHex = accentPresets[0].hex
     @State private var query = ""
     @State private var tick = 0  // a feature switched on/off: re-filter the sidebar

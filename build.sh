@@ -36,7 +36,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>LSMinimumSystemVersion</key><string>26.0</string>
   <key>NSCalendarsFullAccessUsageDescription</key><string>Mac Utils shows your upcoming events.</string>
   <key>NSAudioCaptureUsageDescription</key><string>Mac Utils changes per-app volume and output.</string>
-  <key>NSAppleEventsUsageDescription</key><string>Mac Utils reads and controls your selected terminal sessions and media playback.</string>
+  <key>NSAppleEventsUsageDescription</key><string>Mac Utils controls your terminal and what's playing.</string>
   <key>NSLocationUsageDescription</key><string>Mac Utils shows the weather where you are.</string>
   <key>NSLocationWhenInUseUsageDescription</key><string>Mac Utils shows the weather where you are.</string>
   <key>NSBluetoothAlwaysUsageDescription</key><string>Mac Utils connects your Bluetooth devices.</string>
