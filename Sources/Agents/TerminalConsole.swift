@@ -184,6 +184,8 @@ final class TerminalConsole: ObservableObject {
     private var drafts: [String: String] = [:]
     private var timer: Timer?
     private var reading = false
+    private var viewers = 0
+    var frozen = false
     private let queue = DispatchQueue(label: "MacUtils.terminal-control", qos: .userInitiated)
     init(session: Session? = nil, output: String = "") {
         self.session = session
@@ -198,9 +200,19 @@ final class TerminalConsole: ObservableObject {
         draft = drafts[session.id] ?? ""
         error = nil; notice = nil; output = ""
         refresh()
+        if viewers > 0 { startRefreshing() }
+        Island.shared.focusForInput()
+    }
+    func watch(_ visible: Bool) {
+        viewers = max(0, viewers + (visible ? 1 : -1))
+        if viewers > 0 { startRefreshing() }
+        else { timer?.invalidate(); timer = nil }
+    }
+    private func startRefreshing() {
+        guard !frozen, session != nil, timer == nil else { return }
+        refresh()
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.refresh() }
         timer?.tolerance = 0.5
-        Island.shared.focusForInput()
     }
     func close() {
         timer?.invalidate(); timer = nil
@@ -220,7 +232,11 @@ final class TerminalConsole: ObservableObject {
                 self.reading = false
                 guard self.session?.id == session.id else { return }
                 switch result {
-                case .success(let (target, text)): self.target = target; self.output = text; self.error = nil; self.ready = true
+                case .success(let (target, text)):
+                    self.target = target
+                    if self.output != text { self.output = text }
+                    if self.error != nil { self.error = nil }
+                    if !self.ready { self.ready = true }
                 case .failure(let error): self.error = error.localizedDescription; self.ready = false; self.timer?.invalidate(); self.timer = nil
                 }
             }
@@ -309,6 +325,8 @@ struct TerminalConsoleView: View {
                 }
             }
         }
+        .onAppear { console.watch(true) }
+        .onDisappear { console.watch(false) }
         .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in trusted = accessibilityTrusted() }
         .onExitCommand { if !console.busy { console.close(); Island.shared.finishInput() } }
     }

@@ -187,10 +187,11 @@ final class IslandPanel: NSPanel {
 
 final class Island {
     static let shared = Island()
-    private var islands: [(panel: IslandPanel, vm: IslandVM)] = []
+    fileprivate var islands: [(panel: IslandPanel, vm: IslandVM)] = []
     private var monitors: [Any] = []
     private var pending: [ObjectIdentifier: DispatchWorkItem] = [:]
     private var bag = Set<AnyCancellable>()
+    private(set) var presentingPanel = false
     var openSettings: () -> Void = {}
 
     static var enabled: Bool { Prefs.d.object(forKey: "island.enabled") as? Bool ?? true }
@@ -283,6 +284,7 @@ final class Island {
 
     /// Hover in → take the mouse (and open after the delay); hover out → let clicks through and close shortly after.
     func track(_ p: NSPoint) {
+        guard !presentingPanel else { return }
         for (panel, vm) in islands {
             let dragging = NSEvent.pressedMouseButtons & 1 != 0
             let inside = vm.hitRect.contains(p)
@@ -308,6 +310,23 @@ final class Island {
             }
             pending[key] = work
             DispatchQueue.main.asyncAfter(deadline: .now() + (inside ? Island.hoverDelay : 0.1), execute: work)
+        }
+    }
+
+    /// Hide the floating notch while a picker is open, keeping its view and selection intact.
+    func present(_ picker: NSOpenPanel, completion: @escaping (NSApplication.ModalResponse) -> Void) {
+        guard !presentingPanel else { return }
+        presentingPanel = true
+        pending.values.forEach { $0.cancel() }; pending.removeAll()
+        let visible = islands.filter { $0.panel.isVisible }
+        let returnWindow = NSApp.keyWindow ?? visible.first(where: { $0.vm.open })?.panel
+        visible.forEach { $0.panel.orderOut(nil) }
+        NSApp.activate()
+        picker.begin { response in
+            completion(response)
+            self.presentingPanel = false
+            visible.forEach { $0.panel.orderFrontRegardless() }
+            if let returnWindow { returnWindow.makeKeyAndOrderFront(nil) }
         }
     }
 
@@ -348,4 +367,40 @@ final class Island {
     func open(_ vm: IslandVM) {
         withAnimation(.interactiveSpring(response: 0.38, dampingFraction: 0.8, blendDuration: 0)) { vm.open = true }
     }
+}
+
+@MainActor
+func pickerSelftest() throws {
+    _ = NSApplication.shared
+    NSApp.setActivationPolicy(.regular)
+    NSApp.finishLaunching()
+    guard let screen = NSScreen.main else { throw AgentBridge.failure("No screen available for the picker check.") }
+    let island = Island(), vm = IslandVM(screen: screen)
+    let panel = IslandPanel(contentRect: Island.frame(screen.frame), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    panel.vm = vm
+    panel.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 3)
+    island.islands = [(panel, vm)]
+    defer { panel.orderOut(nil) }
+    let interactive = CommandLine.arguments.contains("--interactive")
+    for accept in (interactive ? [false, true] : [false]) {
+        vm.open = true; vm.filesMode = true
+        panel.makeKeyAndOrderFront(nil)
+        let picker = NSOpenPanel()
+        picker.title = "Mac Utils picker check"
+        picker.canChooseFiles = false; picker.canChooseDirectories = true
+        picker.directoryURL = URL(fileURLWithPath: "/tmp", isDirectory: true)
+        var result: NSApplication.ModalResponse?
+        island.present(picker) { result = $0 }
+        guard island.presentingPanel, !panel.isVisible else { throw AgentBridge.failure("The notch covered its picker.") }
+        island.track(NSPoint(x: -1000, y: -1000))
+        guard vm.open, vm.filesMode else { throw AgentBridge.failure("The picker reset the notch view.") }
+        if !accept { DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { picker.cancel(nil) } }
+        else { print("Choose /tmp in the native picker to finish the accept check"); fflush(stdout) }
+        let deadline = Date().addingTimeInterval(accept ? 120 : 5)
+        while result == nil, Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.02)) }
+        guard result != nil else { picker.cancel(nil); throw AgentBridge.failure("Picker check timed out before a folder was chosen.") }
+        guard result == (accept ? .OK : .cancel), !island.presentingPanel,
+              panel.isVisible, vm.open, vm.filesMode else { throw AgentBridge.failure("The picker didn't restore the Files view.") }
+    }
+    print("Native folder picker checks passed: hidden notch, paused hover, \(interactive ? "accept/cancel" : "cancel"), Files view restored")
 }

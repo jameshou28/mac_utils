@@ -1,6 +1,7 @@
 import Foundation
 import AppKit
 import SwiftUI
+import SwiftTerm
 
 /// A disposable echo process verifies native input without touching real agent sessions.
 func terminalFixtureTest() throws {
@@ -221,25 +222,96 @@ func embeddedTerminalSelftest() throws {
     session.terminal.sendKeyUp()
     session.terminal.send(txt: "\r")
     try waitFor { occurrences() == 2 }
-    let terminals = EmbeddedTerminals()
+    let suite = "MacUtils.TerminalTests.\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let terminals = EmbeddedTerminals(defaults: defaults)
+    assert(terminals.sessions.isEmpty, "Opening the terminal view must not start a process")
+    defaults.set("/tmp", forKey: "terminal.defaultFolder")
+    assert(EmbeddedTerminals(defaults: defaults).defaultFolder.path == "/tmp", "Remember the default folder")
+    defaults.set("/tmp/nonexistent-\(UUID().uuidString)", forKey: "terminal.defaultFolder")
+    assert(terminals.start() == nil && terminals.sessions.isEmpty && terminals.error != nil, "Refuse unavailable folders without launching")
+    defaults.set("/tmp", forKey: "terminal.defaultFolder"); terminals.error = nil
     terminals.sessions = [session]; terminals.selection = session.id
-    for dark in [false, true] {
-        let host = NSHostingView(rootView: EmbeddedTerminalsView(terminals: terminals).padding(20)
+    let viewerID = UUID()
+    assert(session.viewerID == nil, "Existing sessions stay detached until Open terminal is pressed")
+    session.viewerID = viewerID
+    for (dark, width, height) in [(false, CGFloat(620), CGFloat(600)), (true, CGFloat(620), CGFloat(600)), (true, CGFloat(420), CGFloat(300))] {
+        session.viewerID = viewerID
+        let host = NSHostingView(rootView: EmbeddedTerminalsView(terminals: terminals, viewerID: viewerID).padding(20)
             .background(Color(nsColor: .windowBackgroundColor)).environment(\.colorScheme, dark ? .dark : .light))
+        host.sizingOptions = []
         host.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: height), styleMask: [.titled], backing: .buffered, defer: false)
         window.contentView = host
-        host.frame = NSRect(x: 0, y: 0, width: 900, height: 600)
+        window.setContentSize(NSSize(width: width, height: height))
+        host.frame = NSRect(x: 0, y: 0, width: width, height: height)
         host.layoutSubtreeIfNeeded()
         RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        let terminalRect = session.terminal.convert(session.terminal.bounds, to: host)
+        assert(host.bounds.contains(terminalRect), "The terminal must fit inside its host without shifting the controls")
         let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
         host.cacheDisplay(in: host.bounds, to: bitmap)
-        try bitmap.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: "/tmp/mac-utils-embedded-\(dark ? "dark" : "light").png"))
+        try bitmap.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: "/tmp/mac-utils-embedded-\(dark ? "dark" : "light")\(width < 600 ? "-compact" : "").png"))
         window.orderOut(nil)
     }
+    let otherViewerID = UUID()
+    let otherHost = NSHostingView(rootView: EmbeddedTerminalPane(session: session, viewerID: otherViewerID, close: {}))
+    let otherWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
+    otherWindow.contentView = otherHost
+    otherHost.layoutSubtreeIfNeeded()
+    RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+    assert(session.terminal.window !== otherWindow, "Another view must not take a running terminal automatically")
+    session.viewerID = otherViewerID
+    RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+    assert(session.terminal.window === otherWindow, "Open terminal transfers the single viewer")
+    otherWindow.orderOut(nil)
     session.terminal.frame.size = NSSize(width: 640, height: 360)
     session.terminal.send(txt: "exit 0\r")
     try waitFor { !session.running }
     assert(session.status == "Exited (0)")
     print("Embedded PTY checks passed: shell launch, Unicode output, Enter, Up/history, resize and exit")
+}
+
+@MainActor
+func terminalRenderSelftest() throws {
+    _ = NSApplication.shared
+    NSApp.setActivationPolicy(.regular)
+    NSApp.finishLaunching()
+    func cpuTime() -> Double {
+        var usage = rusage()
+        getrusage(RUSAGE_SELF, &usage)
+        return Double(usage.ru_utime.tv_sec + usage.ru_stime.tv_sec) + Double(usage.ru_utime.tv_usec + usage.ru_stime.tv_usec) / 1_000_000
+    }
+    func measure(_ view: LocalProcessTerminalView, name: String) -> Int {
+        let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = view
+        window.center(); window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        view.suspendsRenderingWhenNotVisible = false
+        view.feed(text: (0..<24).map { "Row \($0): " + String(repeating: "terminal output ", count: 5) }.joined(separator: "\r\n"))
+        RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+        view.resetDiagnostics()
+        let cpu = cpuTime(), start = Date()
+        for _ in 0..<60 {
+            view.setFrameSize(view.frame.size)
+            RunLoop.current.run(until: Date().addingTimeInterval(1.0 / 30))
+        }
+        let percent = 100 * (cpuTime() - cpu) / Date().timeIntervalSince(start)
+        let draws = view.diagnostics.renders
+        print(String(format: "%@ repeated layout: %.1f%% CPU, %d draws", name, percent, draws))
+        view.suspendsRenderingWhenNotVisible = true
+        window.orderOut(nil)
+        return draws
+    }
+    let size = NSRect(x: 0, y: 0, width: 620, height: 480)
+    let before = measure(LocalProcessTerminalView(frame: size), name: "Original")
+    let view = EmbeddedTerminalView(frame: size)
+    let after = measure(view, name: "Fixed")
+    guard before > 0, after < before else { throw AgentBridge.failure("Redundant terminal redraws weren't reduced.") }
+    RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+    view.resetDiagnostics()
+    RunLoop.current.run(until: Date().addingTimeInterval(0.6))
+    guard view.diagnostics.frames <= 2 else { throw AgentBridge.failure("Hidden terminal kept rendering.") }
+    print("Redundant redraw check passed; hidden terminal rendering stopped")
 }

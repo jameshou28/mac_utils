@@ -653,6 +653,12 @@ if let i = CommandLine.arguments.firstIndex(of: "--agent-hook"), i + 1 < Command
    let provider = AgentProvider(rawValue: CommandLine.arguments[i + 1]) {
     AgentBridge.runHook(provider); exit(0)
 }
+if CommandLine.arguments.contains("--picker-selftest") {
+    do { try MainActor.assumeIsolated { try pickerSelftest() } } catch { print(error.localizedDescription); exit(1) }; exit(0)
+}
+if CommandLine.arguments.contains("--terminal-render-selftest") {
+    do { try MainActor.assumeIsolated { try terminalRenderSelftest() } } catch { print(error.localizedDescription); exit(1) }; exit(0)
+}
 if CommandLine.arguments.contains("--embedded-terminal-selftest") {
     do { try MainActor.assumeIsolated { try embeddedTerminalSelftest() } } catch { print(error.localizedDescription); exit(1) }; exit(0)
 }

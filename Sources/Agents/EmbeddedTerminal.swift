@@ -2,11 +2,20 @@ import AppKit
 import SwiftUI
 import SwiftTerm
 
+final class EmbeddedTerminalView: LocalProcessTerminalView {
+    override func setFrameSize(_ newSize: NSSize) {
+        // SwiftTerm repaints and recalculates the terminal even when SwiftUI repeats the same size.
+        guard frame.size != newSize else { return }
+        super.setFrameSize(newSize)
+    }
+}
+
 final class EmbeddedSession: NSObject, ObservableObject, Identifiable, LocalProcessTerminalViewDelegate {
     let id = UUID()
     let name: String
     let directory: URL
-    let terminal = LocalProcessTerminalView(frame: NSRect(x: 0, y: 0, width: 800, height: 480))
+    let terminal = EmbeddedTerminalView(frame: NSRect(x: 0, y: 0, width: 800, height: 480))
+    @Published var viewerID: UUID?
     @Published private(set) var status = "Running"
     @Published private(set) var running = true
 
@@ -42,24 +51,47 @@ final class EmbeddedTerminals: ObservableObject {
     static let shared = EmbeddedTerminals()
     @Published var sessions: [EmbeddedSession] = []
     @Published var selection: UUID?
-    func start(_ provider: AgentProvider? = nil) {
+    @Published var error: String?
+    let defaults: UserDefaults
+    init(defaults: UserDefaults = Prefs.d) { self.defaults = defaults }
+    var defaultFolder: URL {
+        URL(fileURLWithPath: defaults.string(forKey: "terminal.defaultFolder") ?? home.path, isDirectory: true)
+    }
+    func chooseDefaultFolder() {
+        let picker = NSOpenPanel()
+        picker.title = "Default terminal folder"
+        picker.directoryURL = defaultFolder
+        picker.canChooseFiles = false; picker.canChooseDirectories = true
+        picker.prompt = "Use folder"
+        Island.shared.present(picker) { response in
+            guard response == .OK, let folder = picker.url else { return }
+            self.defaults.set(folder.path, forKey: "terminal.defaultFolder")
+            self.error = nil
+            self.objectWillChange.send()
+        }
+    }
+    @discardableResult func start(_ provider: AgentProvider? = nil, viewerID: UUID? = nil) -> EmbeddedSession? {
         let executable: String
         if let provider {
             guard let path = findTool(provider.rawValue) else {
-                AgentHub.shared.error = "\(provider.title) isn't installed."
-                return
+                error = "Install \(provider.title), then try again."
+                return nil
             }
             executable = path
         } else { executable = "/bin/zsh" }
-        let picker = NSOpenPanel()
-        picker.title = "Choose a folder"
-        picker.canChooseFiles = false; picker.canChooseDirectories = true
-        picker.prompt = "Start"
-        NSApp.activate()  // accessory app: bring the folder picker to the front (also when started from the notch)
-        guard picker.runModal() == .OK, let directory = picker.url else { return }
+        let directory = defaultFolder
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: directory.path, isDirectory: &isDirectory), isDirectory.boolValue,
+              FileManager.default.isReadableFile(atPath: directory.path) else {
+            error = "That folder isn't available. Choose another default folder."
+            return nil
+        }
+        error = nil
         let session = EmbeddedSession(name: provider?.title ?? "Shell", executable: executable, args: provider == nil ? ["-l"] : [], directory: directory)
+        session.viewerID = viewerID
         sessions.append(session)
         selection = session.id
+        return session
     }
     func close(_ session: EmbeddedSession) {
         session.terminal.terminate()
@@ -71,55 +103,104 @@ final class EmbeddedTerminals: ObservableObject {
 
 struct EmbeddedTerminalSurface: NSViewRepresentable {
     let session: EmbeddedSession
-    func makeNSView(context: Context) -> NSView { session.terminal }
+    func makeNSView(context: Context) -> NSView {
+        let container = NSView()
+        container.wantsLayer = true
+        container.layer?.masksToBounds = true
+        session.terminal.removeFromSuperview()
+        session.terminal.frame = container.bounds
+        session.terminal.autoresizingMask = [.width, .height]
+        container.addSubview(session.terminal)
+        DispatchQueue.main.async {
+            if session.terminal.superview === container { container.window?.makeFirstResponder(session.terminal) }
+        }
+        return container
+    }
     func updateNSView(_ view: NSView, context: Context) {}
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSView, context: Context) -> CGSize? {
+        CGSize(width: proposal.width ?? 400, height: proposal.height ?? 240)
+    }
+    static func dismantleNSView(_ view: NSView, coordinator: ()) {
+        view.subviews.forEach { $0.removeFromSuperview() }
+    }
 }
 
 struct EmbeddedTerminalPane: View {
     @ObservedObject var session: EmbeddedSession
+    let viewerID: UUID
+    var close: () -> Void
     @State private var confirmClose = false
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text(session.directory.path).font(.caption).lineLimit(1).truncationMode(.middle).help(session.directory.path)
                 Spacer()
-                Text(session.status).font(.caption).foregroundStyle(.secondary)
+                Text(session.status).font(.caption).foregroundStyle(.secondary).fixedSize()
                 Button("Close") {
-                    if session.running { confirmClose = true } else { EmbeddedTerminals.shared.close(session) }
-                }
+                    if session.running { confirmClose = true } else { close() }
+                }.fixedSize()
             }
-            EmbeddedTerminalSurface(session: session).id(session.id)
+            if session.viewerID == viewerID {
+                EmbeddedTerminalSurface(session: session).id(session.id)
+                    .frame(maxWidth: .infinity, minHeight: 60, maxHeight: .infinity)
+            } else {
+                VStack(spacing: 12) {
+                    Text(session.running ? "Your terminal is running." : "This terminal has stopped.")
+                    Button("Open terminal") { session.viewerID = viewerID }
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .onDisappear {
+            if !Island.shared.presentingPanel && session.viewerID == viewerID { session.viewerID = nil }
         }
         .confirmationDialog("Stop \(session.name) in \(session.directory.lastPathComponent)?", isPresented: $confirmClose) {
-            Button("Stop", role: .destructive) { EmbeddedTerminals.shared.close(session) }
-        } message: { Text("Anything running in it stops.") }
+            Button("Stop terminal", role: .destructive) { close() }
+        } message: { Text("Anything running in it will stop.") }
     }
 }
 
+@MainActor
 struct EmbeddedTerminalsView: View {
     @ObservedObject var terminals = EmbeddedTerminals.shared
+    @State private var provider: AgentProvider?
+    @State private var viewerID: UUID
+    init(terminals: EmbeddedTerminals? = nil, viewerID: UUID = UUID()) {
+        self.terminals = terminals ?? .shared
+        _viewerID = State(initialValue: viewerID)
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Menu("New terminal") {
-                    Button("Shell…") { terminals.start() }
-                    Button("Claude Code…") { terminals.start(.claude) }
-                    Button("Codex…") { terminals.start(.codex) }
-                }.fixedSize()
-                if !terminals.sessions.isEmpty {
-                    Picker("Terminal", selection: $terminals.selection) {
-                        ForEach(terminals.sessions) { session in
-                            Text(session.name + " · " + session.directory.lastPathComponent).tag(Optional(session.id))
-                        }
-                    }.labelsHidden().fixedSize()
-                }
-                Spacer()
+            HStack(spacing: 8) {
+                Picker("New terminal", selection: $provider) {
+                    Text("Shell").tag(Optional<AgentProvider>.none)
+                    Text("Claude Code").tag(Optional(AgentProvider.claude))
+                    Text("Codex").tag(Optional(AgentProvider.codex))
+                }.labelsHidden().frame(width: 120)
+                Button("Start terminal") { terminals.start(provider, viewerID: viewerID) }.fixedSize()
+                Spacer(minLength: 0)
+            }
+            HStack(spacing: 8) {
+                Text("Default folder").font(.caption).foregroundStyle(.secondary).fixedSize()
+                Text(terminals.defaultFolder.path).font(.caption).lineLimit(1).truncationMode(.middle).help(terminals.defaultFolder.path)
+                Spacer(minLength: 0)
+                Button("Choose…") { terminals.chooseDefaultFolder() }.fixedSize().accessibilityLabel("Choose default terminal folder")
+            }
+            if let error = terminals.error { Text(error).font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
+            if !terminals.sessions.isEmpty {
+                Picker("Terminal", selection: $terminals.selection) {
+                    ForEach(terminals.sessions) { session in
+                        Text(session.name + " · " + session.directory.lastPathComponent).tag(Optional(session.id))
+                    }
+                }.labelsHidden().frame(maxWidth: .infinity, alignment: .leading)
             }
             if let session = terminals.sessions.first(where: { $0.id == terminals.selection }) {
-                EmbeddedTerminalPane(session: session)
+                EmbeddedTerminalPane(session: session, viewerID: viewerID) { terminals.close(session) }
             } else {
-                ContentUnavailableView("No terminals", systemImage: "terminal", description: Text("Start a shell, Claude Code or Codex from New terminal. Quitting Mac Utils stops them."))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)  // centered in the space below, not in its own ideal width
+                VStack(spacing: 8) {
+                    Text("No terminals yet").font(.headline)
+                    Text("Choose an agent or shell, then click Start terminal. Quitting Mac Utils stops its terminals.")
+                        .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
