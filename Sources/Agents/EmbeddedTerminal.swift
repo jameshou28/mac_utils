@@ -46,15 +46,15 @@ final class EmbeddedTerminals: ObservableObject {
         let executable: String
         if let provider {
             guard let path = findTool(provider.rawValue) else {
-                AgentHub.shared.error = "Install \(provider.title)'s CLI, then retry New terminal."
+                AgentHub.shared.error = "\(provider.title) isn't installed."
                 return
             }
             executable = path
         } else { executable = "/bin/zsh" }
         let picker = NSOpenPanel()
-        picker.title = "Choose the terminal's project folder"
+        picker.title = "Choose a folder"
         picker.canChooseFiles = false; picker.canChooseDirectories = true
-        picker.prompt = "Start terminal"
+        picker.prompt = "Start"
         NSApp.activate()  // accessory app: bring the folder picker to the front (also when started from the notch)
         guard picker.runModal() == .OK, let directory = picker.url else { return }
         let session = EmbeddedSession(name: provider?.title ?? "Shell", executable: executable, args: provider == nil ? ["-l"] : [], directory: directory)
@@ -84,15 +84,15 @@ struct EmbeddedTerminalPane: View {
                 Text(session.directory.path).font(.caption).lineLimit(1).truncationMode(.middle).help(session.directory.path)
                 Spacer()
                 Text(session.status).font(.caption).foregroundStyle(.secondary)
-                Button("Close terminal") {
+                Button("Close") {
                     if session.running { confirmClose = true } else { EmbeddedTerminals.shared.close(session) }
                 }
             }
             EmbeddedTerminalSurface(session: session).id(session.id)
         }
         .confirmationDialog("Stop \(session.name) in \(session.directory.lastPathComponent)?", isPresented: $confirmClose) {
-            Button("Stop and close terminal", role: .destructive) { EmbeddedTerminals.shared.close(session) }
-        } message: { Text("The running terminal process will be stopped. Any unsaved work in it may be lost.") }
+            Button("Stop", role: .destructive) { EmbeddedTerminals.shared.close(session) }
+        } message: { Text("Anything running in it stops.") }
     }
 }
 

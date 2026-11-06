@@ -269,7 +269,7 @@ struct OpenIsland: View {
             if Feature.fileTools.on {
                 Button(vm.filesMode ? "Agents" : "Files") {
                     if vm.filesMode { vm.filesMode = false } else { vm.filesMode = true; Island.shared.focusForInput() }
-                }.font(.caption).help(vm.filesMode ? "Return to agent sessions" : "Convert images and PDFs")
+                }.font(.caption).help(vm.filesMode ? "Back to agents" : "Convert images and PDFs")
             }
             headerButton("gearshape") { Prefs.d.set(SettingsPage.island.rawValue, forKey: "settingsPage"); vm.openSettings() }
                 .help("Island settings")
@@ -756,8 +756,7 @@ struct IslandPage: View {
                 Toggle("Full agent notch", isOn: $agentMode)
                 if agentMode { heightSlider("Agent notch height", value: $agentHeight, in: IslandMetrics.agentHeightRange) }
             } header: { Text("Size") } footer: {
-                Text(agentMode ? "Agents becomes a terminal workspace: sessions, permissions and a built-in terminal. It opens from the top edge, takes the keyboard, and puts agents ahead of music."
-                               : "Full agent notch turns Agents into a taller terminal workspace.")
+                Text(agentMode ? "Agents gets a built-in terminal and shows ahead of music." : "A bigger Agents module with a built-in terminal.")
             }
             Section {
                 List {

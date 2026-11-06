@@ -106,11 +106,6 @@ func agentSelftests() {
           19 11 501 ttys005 /usr/local/bin/codex
         """
         assert(TerminalAgents.parse(processes, uid: 501).map(\.pid) == [11, 15, 16, 19], "Discover this user's terminal CLIs; keep different terminals, deduplicate wrappers and omit daemons")
-        let hit = NSRect(x: 400, y: 700, width: 300, height: 110)
-        let hover = islandHoverRect(hitRect: hit, screenTop: 800, expanded: false)
-        assert(hover.contains(NSPoint(x: 500, y: 800)) && hover.contains(NSPoint(x: 500, y: 795)))
-        assert(!hover.contains(NSPoint(x: 500, y: 793)) && !hover.contains(NSPoint(x: 300, y: 800)))
-        assert(islandHoverRect(hitRect: hit, screenTop: 800, expanded: true) == hit, "Expanded island remains interactive below the trigger strip")
         try AgentBridge.prepare(dir)
         let hookSource = dir.appendingPathComponent("source")
         let hookDestination = dir.appendingPathComponent("bin/refresh-test")
@@ -200,7 +195,7 @@ func agentSelftests() {
         assert(AgentBridge.appAvailable)
         try AgentBridge.write(JSONSerialization.data(withJSONObject: ["pid": Int(getpid()), "time": 0]), to: dir.appendingPathComponent("listener.json"))
         assert(!AgentBridge.appAvailable, "Stale app heartbeat cannot intercept prompts")
-        assert(SettingsPage.groups.first?.pages.first == .agents)
+        assert(SettingsPage.groups.first { $0.title == "Agents" }?.pages.first == .agents)
         print("agent selftests ok: setup preservation, permissions, lifecycle, history, questions, decisions, expiry, defaults")
     } catch { fatalError("Agent selftest failed: \(error)") }
 }

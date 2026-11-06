@@ -11,8 +11,8 @@ enum Feature: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .claude: return "Agent workspace"
-        case .fileTools: return "File tools"
+        case .claude: return "Agents"
+        case .fileTools: return "File Tools"
         case .keepAwake: return "Keep Awake"
         case .notepad: return "Notepad"
         case .clipboard: return "Clipboard"
@@ -30,8 +30,8 @@ enum Feature: String, CaseIterable, Identifiable {
     }
     var detail: String {
         switch self {
-        case .claude: return "Live sessions, permissions, questions and usage"
-        case .fileTools: return "Local image and PDF conversion with drag targets"
+        case .claude: return "Sessions, permissions and usage"
+        case .fileTools: return "Convert images and PDFs"
         case .keepAwake: return "Stop the Mac from sleeping"
         case .notepad: return "Markdown notes from a shortcut"
         case .clipboard: return "Clipboard history"

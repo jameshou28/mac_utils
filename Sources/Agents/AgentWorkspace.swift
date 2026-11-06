@@ -19,10 +19,9 @@ struct AgentWorkspace: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Picker("Agent workspace", selection: $tab) { Text("Sessions").tag("Sessions"); Text("Terminals").tag("Terminals"); Text("Connections").tag("Connections") }
+                Picker("View", selection: $tab) { Text("Sessions").tag("Sessions"); Text("Terminals").tag("Terminals"); Text("Connections").tag("Connections") }
                     .pickerStyle(.segmented).labelsHidden().fixedSize()
                 Spacer()
-                if tab == "Sessions" { Text("Activity every 2s · discovery every 10s").font(.caption).foregroundStyle(.secondary) }
             }
             if let error = hub.error {
                 HStack(alignment: .top) {
@@ -35,30 +34,30 @@ struct AgentWorkspace: View {
             }
             if !Feature.claude.on {
                 ContentUnavailableView {
-                    Label("Agent workspace is off", systemImage: "terminal")
-                } description: { Text("Turn it on to monitor sessions and answer requests.") }
-                actions: { Button("Enable agent workspace") { Prefs.d.set(true, forKey: Feature.claude.key); hub.tick() } }
+                    Label("Agents are off", systemImage: "terminal")
+                } description: { Text("Turn them on to see sessions and answer requests.") }
+                actions: { Button("Turn On") { Prefs.d.set(true, forKey: Feature.claude.key); hub.tick() } }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if tab == "Connections" { connections }
             else if tab == "Terminals" { EmbeddedTerminalsView() }
             else {
                 HStack {
-                    TextField("Search projects or agents", text: $query).textFieldStyle(.roundedBorder)
-                        .accessibilityLabel("Search projects or agents")
+                    TextField("Search sessions", text: $query).textFieldStyle(.roundedBorder)
+                        .accessibilityLabel("Search sessions")
                     Picker("Session status", selection: $hub.filter) {
                         ForEach(["All", "Needs you", "Working"], id: \.self) { Text($0).tag($0) }
                     }.frame(width: 160)
                 }
                 if hub.sessions.isEmpty {
                     ContentUnavailableView {
-                        Label("Your agents appear here", systemImage: "terminal")
-                    } description: { Text("Claude Code and Codex sessions already running in your terminals appear automatically.") }
-                    actions: { Button("Refresh sessions") { hub.discoverTerminals() } }
+                        Label("No sessions", systemImage: "terminal")
+                    } description: { Text("Claude Code and Codex sessions show up here on their own.") }
+                    actions: { Button("Refresh") { hub.discoverTerminals() } }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if visible.isEmpty {
                     ContentUnavailableView {
                         Label("No matching sessions", systemImage: "magnifyingglass")
-                    } description: { Text(query.isEmpty ? "No sessions are \(hub.filter.lowercased())." : "No projects or agents match “\(query)”.") }
+                    } description: { Text(query.isEmpty ? "Nothing matches this filter." : "Nothing matches “\(query)”.") }
                     actions: { Button("Clear filters") { query = ""; hub.filter = "All" } }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
@@ -95,24 +94,24 @@ struct AgentWorkspace: View {
                     HStack(alignment: .top) {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(provider.title).font(.headline)
-                            Text(installed ? "Optional hooks connected; restart sessions to load changes." : provider == .gemini ? "Not connected" : "Terminal monitoring is automatic. Extra controls are off.").foregroundStyle(.secondary)
-                            Text(provider == .gemini ? "Live status and activity. Answer requests in Gemini's terminal." : provider == .claude ? "Status, permissions, questions and plan review." : "Status, activity and permission decisions. Requires a Codex version with hooks enabled and trusted.")
+                            Text(installed ? "Connected. Restart sessions to apply." : provider == .gemini ? "Not connected" : "Not connected").foregroundStyle(.secondary)
+                            Text(provider == .gemini ? "Status and activity. Answer requests in its terminal." : provider == .claude ? "Status, permissions, questions and plans." : "Status, activity and permissions. Needs Codex hooks turned on.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
                         Button(installed ? "Disconnect" : "Connect") { hub.connect(provider, on: !installed) }
                     }.padding(.vertical, 6)
                 }
-            } header: { Text("Optional hook controls") } footer: {
-                Text("Existing Claude/Codex terminals are detected without setup. Connect enables extra controls using Mac Utils hooks and saves a config backup. Disconnect removes those hooks. No account or API key is needed.")
+            } header: { Text("Hooks") } footer: {
+                Text("Sessions show up without hooks. Hooks add permissions and questions. Connecting backs up the CLI's settings first; Disconnect removes the hooks.")
             }
             Section("Controls") {
                 ShortcutRecorder(hotKey: .agents)
-                Button("Open notification settings") { openSettingsPage(.notifications) }
+                Button("Notifications…") { openSettingsPage(.notifications) }
             }
             Section("Local data") {
-                Text("Recent tool activity is stored locally. Session histories keep the latest 40 events. Requests expire after two minutes and return to the terminal.").font(.callout).foregroundStyle(.secondary)
-                Button("Show agent data in Finder") {
+                Text("Activity stays on this Mac. Each session keeps its last 40 events. Unanswered requests go back to the terminal after 2 minutes.").font(.callout).foregroundStyle(.secondary)
+                Button("Show in Finder") {
                     do { try AgentBridge.prepare(AgentBridge.root); NSWorkspace.shared.open(AgentBridge.root) }
                     catch { hub.error = error.localizedDescription }
                 }
@@ -138,7 +137,7 @@ struct AgentWorkspace: View {
                     AgentRequestView(request: request)
                 }
                 if session.status == "waiting", !hub.requests.contains(where: { $0.sessionID == session.id }) {
-                    Text("This prompt needs a response in the terminal.").font(.callout).foregroundStyle(.secondary)
+                    Text("Answer this one in the terminal.").font(.callout).foregroundStyle(.secondary)
                 }
                 Divider()
                 Text("Recent activity").font(.headline)
@@ -157,7 +156,7 @@ struct AgentWorkspace: View {
                         }.frame(maxWidth: .infinity, alignment: .leading)
                     }
                 } else {
-                    Text("Connect \(session.agent) to see tool activity here. Live status is available from its session file.")
+                    Text("Connect \(session.agent) in Connections to see its activity.")
                         .font(.callout).foregroundStyle(.secondary)
                 }
             }
@@ -229,7 +228,7 @@ struct AgentRequestView: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label(request.tool == "ExitPlanMode" ? "Review plan" : request.questions.isEmpty ? "Permission request: \(request.tool)" : "Answer \(request.provider.title)", systemImage: "exclamationmark.bubble")
+            Label(request.tool == "ExitPlanMode" ? "Review plan" : request.questions.isEmpty ? "Allow \(request.tool)?" : "Answer \(request.provider.title)", systemImage: "exclamationmark.bubble")
                 .font(.headline)
             if compact {
                 DisclosureGroup("Full request", isExpanded: $showInput) {
@@ -244,7 +243,7 @@ struct AgentRequestView: View {
                         Button("Allow once") { hub.respond(request, allow: true) }.disabled(!showInput)
                     }
                 }
-                if !showInput && request.questions.isEmpty { Text("Expand the full request before allowing it.").font(.caption).foregroundStyle(.secondary) }
+                if !showInput && request.questions.isEmpty { Text("Open the full request to allow it.").font(.caption).foregroundStyle(.secondary) }
             } else {
                 if let plan = request.plan {
                     AgentPlanView(text: plan).frame(height: 220)
@@ -279,18 +278,18 @@ struct AgentRequestView: View {
                     }
                 }
                 if request.tool == "ExitPlanMode" {
-                    Text("Feedback for the agent (optional)").font(.callout)
-                    TextField("Describe the revision", text: $feedback).textFieldStyle(.roundedBorder).accessibilityLabel("Plan feedback")
+                    Text("Feedback (optional)").font(.callout)
+                    TextField("What should change?", text: $feedback).textFieldStyle(.roundedBorder).accessibilityLabel("Plan feedback")
                 }
                 HStack {
-                    Button(request.tool == "ExitPlanMode" ? "Request revision" : "Deny") { hub.respond(request, allow: false, feedback: feedback) }
+                    Button(request.tool == "ExitPlanMode" ? "Request Changes" : "Deny") { hub.respond(request, allow: false, feedback: feedback) }
                     Spacer()
                     Button(request.tool == "ExitPlanMode" ? "Approve plan" : request.questions.isEmpty ? "Allow once" : "Send answers") {
                         hub.respond(request, allow: true, answers: answers)
                     }.buttonStyle(.borderedProminent).disabled(!canAnswer)
                 }
-                if !canAnswer { Text(request.tool == "ExitPlanMode" ? "Plan text was not supplied. Review and approve it in the terminal." : "Answer each question to continue.").font(.caption).foregroundStyle(.secondary) }
-                Text("Applies only to this request. The agent's permission rules still apply.").font(.caption).foregroundStyle(.secondary)
+                if !canAnswer { Text(request.tool == "ExitPlanMode" ? "No plan text. Review it in the terminal." : "Answer every question first.").font(.caption).foregroundStyle(.secondary) }
+                Text("Only this request. Your permission rules still apply.").font(.caption).foregroundStyle(.secondary)
             }
         }
         .padding(12)
@@ -314,7 +313,7 @@ struct IslandAgents: View {
                         .pickerStyle(.segmented).labelsHidden().fixedSize()
                 }
                 Spacer()
-                Button("Open workspace") { openSettingsPage(.agents) }.font(.caption)
+                Button("All Sessions") { openSettingsPage(.agents) }.font(.caption)
             }
             if !small && tab == "Terminal" {
                 EmbeddedTerminalsView()  // a real terminal (SwiftTerm) running in the notch
@@ -332,13 +331,13 @@ struct IslandAgents: View {
             TerminalConsoleView()
         } else if let request = hub.requests.first {
             if small {
-                Label("A request needs your review", systemImage: "exclamationmark.bubble").font(.callout)
+                Label("A request needs you", systemImage: "exclamationmark.bubble").font(.callout)
                 Button("Review request") { hub.selection = request.sessionID; hub.filter = "All"; openSettingsPage(.agents) }
             } else { AgentRequestView(request: request, compact: true) }
         }
         if console.session == nil, hub.sessions.isEmpty {
-            Text("Existing Claude Code and Codex terminals appear here automatically.").font(.callout).foregroundStyle(.secondary)
-            Button("Refresh sessions") { hub.discoverTerminals() }
+            Text("Claude Code and Codex sessions show up here.").font(.callout).foregroundStyle(.secondary)
+            Button("Refresh") { hub.discoverTerminals() }
         } else if console.session == nil {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {

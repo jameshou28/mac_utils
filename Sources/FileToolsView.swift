@@ -8,7 +8,7 @@ struct FileToolsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("File tools").font(.title3.weight(.semibold))
+                Text("File Tools").font(.title3.weight(.semibold))
                 Spacer()
                 Button("Choose files") { model.choose() }.disabled(model.busy)
                 if !model.files.isEmpty { Button("Clear") { model.files = []; model.error = nil; model.message = ""; model.output = nil }.disabled(model.busy) }
@@ -19,7 +19,7 @@ struct FileToolsView: View {
                     VStack(spacing: 8) {
                         Image(systemName: "doc.on.doc").font(.system(size: 24)).foregroundStyle(.secondary)
                         Text("Drop images or PDFs here").font(.headline)
-                        Text("Or drag files anywhere and hold Shift to reveal format targets.").font(.callout).foregroundStyle(.secondary)
+                        Text("Or hold Shift while dragging anywhere.").font(.callout).foregroundStyle(.secondary)
                     }.frame(maxWidth: .infinity, minHeight: 120)
                 } else {
                     List {
@@ -39,10 +39,10 @@ struct FileToolsView: View {
             .background(targeted ? accent.opacity(0.12) : Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(targeted ? accent : .secondary.opacity(0.3)))
             HStack {
-                Picker("Output format", selection: $model.format) {
+                Picker("Format", selection: $model.format) {
                     ForEach(model.formats) { Text($0.rawValue).tag($0) }
                 }
-                Picker("Maximum edge", selection: $model.maxEdge) {
+                Picker("Max size", selection: $model.maxEdge) {
                     Text("Original size").tag(0)
                     ForEach([1024, 1920, 2560, 4096, 8192], id: \.self) { Text("\($0) px").tag($0) }
                 }
@@ -55,29 +55,29 @@ struct FileToolsView: View {
                 }.disabled(model.busy)
             }
             if model.files.contains(where: FileConverter.isPDF), model.format.type != nil {
-                Picker("PDF page resolution", selection: $model.dpi) {
+                Picker("PDF resolution", selection: $model.dpi) {
                     ForEach([72, 150, 300], id: \.self) { Text("\($0) DPI").tag($0) }
                 }.disabled(model.busy)
             }
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Export folder").font(.caption).foregroundStyle(.secondary)
-                    Text(model.destination?.path ?? "Choose a folder before the first export").font(.callout).lineLimit(1).truncationMode(.middle)
-                        .help(model.destination?.path ?? "The app never overwrites originals.")
+                    Text(model.destination?.path ?? "Not set").font(.callout).lineLimit(1).truncationMode(.middle)
+                        .help(model.destination?.path ?? "Originals are never changed.")
                 }
                 Spacer()
-                Button("Choose folder") { model.chooseDestination() }.disabled(model.busy)
+                Button("Choose…") { model.chooseDestination() }.disabled(model.busy)
             }
             if !model.files.isEmpty {
                 HStack {
                     Button("Copy paths") {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(model.files.map(\.path).joined(separator: "\n"), forType: .string)
-                        model.message = "Copied file paths."
+                        model.message = "Copied."
                     }
                     Button("Add to shelf") {
                         for url in model.files where !IslandState.shared.shelf.contains(url) { IslandState.shared.shelf.append(url) }
-                        model.message = "Added to the file shelf."
+                        model.message = "Added to the shelf."
                     }
                     Spacer()
                     Button(model.busy ? "Exporting…" : model.format == .pdf ? "Create PDF" : "Convert files") { model.run() }
@@ -86,8 +86,8 @@ struct FileToolsView: View {
             }
             if model.busy { ProgressView().progressViewStyle(.linear).accessibilityLabel("Export in progress") }
             if !model.message.isEmpty { Text(model.message).font(.callout).textSelection(.enabled) }
-            if let output = model.output { Button("Open exported folder") { NSWorkspace.shared.open(output) } }
-            Text("Local processing. Originals stay untouched. Images export their first frame without source metadata; JPEG transparency becomes white. PDF combines files in the order above.")
+            if let output = model.output { Button("Show in Finder") { NSWorkspace.shared.open(output) } }
+            Text("Runs on this Mac and never touches the originals. Exports drop metadata, use an image's first frame and fill JPEG transparency with white. PDFs follow the order above.")
                 .font(.caption).foregroundStyle(.secondary)
             Spacer(minLength: 0)
         }

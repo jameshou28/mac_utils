@@ -37,7 +37,7 @@ final class AgentHub: ObservableObject {
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.tick() }
         timer?.tolerance = 0.5
         HotKey.agents.action = { Island.shared.toggleAgents() }
-        if Feature.claude.on && !HotKey.agents.registerSaved() { notice = "The agent shortcut is in use. Choose another in Connections." }
+        if Feature.claude.on && !HotKey.agents.registerSaved() { notice = "The agents shortcut is taken. Pick another in Connections." }
     }
     func tick() {
         guard !frozen else { return }
@@ -75,9 +75,9 @@ final class AgentHub: ObservableObject {
     }
     func respond(_ request: AgentRequest, allow: Bool, answers: [String: String] = [:], feedback: String = "") {
         do {
-            guard request.pending else { throw AgentBridge.failure("This request expired. Continue in the agent's terminal.") }
+            guard request.pending else { throw AgentBridge.failure("This request expired. Answer it in the terminal.") }
             try AgentBridge.write(AgentBridge.decision(request, allow: allow, answers: answers, feedback: feedback), to: AgentBridge.responseURL(request.id))
-            notice = allow ? "Response sent to \(request.provider.title)." : "Request denied."
+            notice = allow ? "Sent to \(request.provider.title)." : "Denied."
             error = nil
             requests.removeAll { $0.id == request.id }
         } catch { self.error = error.localizedDescription }
@@ -88,14 +88,14 @@ final class AgentHub: ObservableObject {
             hooksConnected = AgentProvider.allCases.contains { AgentSetup.installed($0) }
             if !hooksConnected { try? FileManager.default.removeItem(at: AgentBridge.root.appendingPathComponent("listener.json")) }
             tick()
-            notice = on ? "\(provider.title) connected. Restart its sessions to load hooks.\(provider == .codex ? " Review and trust the hooks in Codex; enable features.hooks if your version requires it." : "")" : "Mac Utils hooks removed from \(provider.title). Restart its sessions."
+            notice = on ? "\(provider.title) connected. Restart its sessions.\(provider == .codex ? " Then trust the hooks in Codex." : "")" : "\(provider.title) disconnected. Restart its sessions."
             error = nil
         } catch { self.error = "Couldn't update \(provider.title): \(error.localizedDescription)" }
         objectWillChange.send()
     }
     func focus(_ session: Session) {
         guard alive(session.pid), let app = hostApp(session.pid) else {
-            error = "The terminal for \(session.name) is no longer available. Open the project in your terminal."
+            error = "\(session.name)'s terminal is gone."
             return
         }
         let record = records.first { $0.id == session.id }
@@ -158,12 +158,12 @@ final class AgentHub: ObservableObject {
                 } catch { }
                 DispatchQueue.main.async {
                     app.activate()
-                    if !succeeded { self.notice = "Opened \(app.localizedName ?? "terminal"). Select the session tab; exact jump may need Automation permission." }
+                    if !succeeded { self.notice = "Opened \(app.localizedName ?? "terminal"). Allow Automation to jump straight to the tab." }
                 }
             }
         } else {
             app.activate()
-            notice = "Opened \(app.localizedName ?? "terminal"). Select the \(session.name) session if it has multiple tabs."
+            notice = "Opened \(app.localizedName ?? "terminal")."
         }
     }
 }

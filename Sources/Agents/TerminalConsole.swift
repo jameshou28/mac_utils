@@ -38,7 +38,7 @@ enum TerminalControl {
               !session.id.hasPrefix("terminal:") || current.since == session.since,
               let identity = TerminalAgents.identity(session.pid), identity.started == current.since, let app = hostApp(session.pid),
               let bundle = app.bundleIdentifier, ["com.apple.Terminal", "com.googlecode.iterm2"].contains(bundle) else {
-            throw AgentBridge.failure("Direct controls require an existing Claude/Codex session in Terminal or iTerm2. Use Open terminal for other hosts.")
+            throw AgentBridge.failure("Control works with Claude Code or Codex in Terminal or iTerm2. Use Open for other apps.")
         }
         let target = Target(pid: session.pid, tty: identity.tty, started: identity.started, appPID: app.processIdentifier, bundleID: bundle)
         try validate(target)
@@ -51,7 +51,7 @@ enum TerminalControl {
         guard Feature.claude.on, let identity = TerminalAgents.identity(target.pid),
               identity.tty == target.tty, identity.started == target.started,
               hostApp(target.pid)?.processIdentifier == target.appPID else {
-            throw AgentBridge.failure("This agent session ended or changed. Select its current session before sending input.")
+            throw AgentBridge.failure("This session ended or changed. Pick it again.")
         }
     }
     static func script(bundleID: String) -> String {
@@ -127,7 +127,7 @@ enum TerminalControl {
         !text.unicodeScalars.contains { ($0.value < 32 && $0.value != 9 && $0.value != 10) || $0.value == 127 }
     }
     static func perform(_ operation: String, text: String = "", target: Target) throws -> String {
-        if operation == "send", !validReply(text) { throw AgentBridge.failure("Use a nonempty reply under 1 MB without hidden control characters. Use the key buttons for navigation.") }
+        if operation == "send", !validReply(text) { throw AgentBridge.failure("Replies can't be empty or contain control characters. Use the key buttons to navigate.") }
         try validate(target)
         scriptLock.lock()
         defer { scriptLock.unlock() }
@@ -151,16 +151,16 @@ enum TerminalControl {
         let result = script.executeAppleEvent(event, error: &error)
         if let error {
             let number = error[NSAppleScript.errorNumber] as? Int ?? 0
-            if number == -1743 { throw AgentBridge.failure("Allow Mac Utils to control your terminal in System Settings → Privacy & Security → Automation, then retry.") }
-            throw AgentBridge.failure(error[NSAppleScript.errorMessage] as? String ?? "The terminal didn't respond. Retry or open it directly.")
+            if number == -1743 { throw AgentBridge.failure("Allow Mac Utils in System Settings › Privacy & Security › Automation, then try again.") }
+            throw AgentBridge.failure(error[NSAppleScript.errorMessage] as? String ?? "The terminal didn't respond. Try again.")
         }
         guard let value = result.stringValue else {
-            throw AgentBridge.failure("Couldn't read the terminal response. Retry or open the terminal directly.")
+            throw AgentBridge.failure("Couldn't read the terminal. Try again.")
         }
         return value
     }
     static func press(_ key: TerminalKey, target: Target) throws {
-        guard accessibilityTrusted() else { throw AgentBridge.failure("Navigation keys need Accessibility permission for Mac Utils. Text replies use Automation only.") }
+        guard accessibilityTrusted() else { throw AgentBridge.failure("Key buttons need Accessibility access.") }
         _ = try perform("select", target: target)
         try validate(target)
         guard let down = CGEvent(keyboardEventSource: nil, virtualKey: key.code, keyDown: true),
@@ -231,7 +231,7 @@ final class TerminalConsole: ObservableObject {
         let text = draft
         act { target in _ = try TerminalControl.perform("send", text: text, target: target) } completion: {
             if self.draft == text { self.draft = "" }
-            self.notice = "Sent to the selected terminal."
+            self.notice = "Sent."
         }
     }
     func press(_ key: TerminalKey) {
@@ -272,15 +272,15 @@ struct TerminalConsoleView: View {
                     Button("Done") { console.close(); Island.shared.finishInput() }.disabled(console.busy)
                 }
                 ScrollView([.horizontal, .vertical]) {
-                    Text(console.output.isEmpty ? "Reading the selected terminal…" : console.output)
+                    Text(console.output.isEmpty ? "Reading terminal…" : console.output)
                         .font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading).accessibilityLabel("Selected terminal output").accessibilityValue(console.output)
                 }.frame(minHeight: 100, maxHeight: .infinity)
                 if let error = console.error {
                     Text(error).font(.caption).foregroundStyle(.red).textSelection(.enabled)
-                    Button("Retry terminal access") { console.refresh() }
+                    Button("Try Again") { console.refresh() }
                 }
-                Text("Reply to this terminal").font(.caption)
+                Text("Reply").font(.caption)
                 TextEditor(text: $console.draft).font(.system(size: 13)).frame(height: 54)
                     .accessibilityLabel("Reply to \(session.name)").overlay(RoundedRectangle(cornerRadius: 4).stroke(.secondary.opacity(0.4)))
                 HStack {
@@ -295,15 +295,15 @@ struct TerminalConsoleView: View {
                 }
                 if !trusted {
                     HStack {
-                        Text("Navigation keys need Accessibility access.").font(.caption).foregroundStyle(.secondary)
-                        Button("Allow keys") { _ = accessibilityTrusted(prompt: true); trusted = accessibilityTrusted() }
+                        Text("Key buttons need Accessibility access.").font(.caption).foregroundStyle(.secondary)
+                        Button("Allow") { _ = accessibilityTrusted(prompt: true); trusted = accessibilityTrusted() }
                     }
                 }
-                if !console.ready { Text("Read access to the selected terminal is required before input is enabled.").font(.caption).foregroundStyle(.secondary) }
+                if !console.ready { Text("Replies turn on once the terminal can be read.").font(.caption).foregroundStyle(.secondary) }
                 HStack {
-                    Text(console.busy ? "Sending…" : console.notice ?? (console.draft.isEmpty ? "Type a reply, then Send reply." : "Input goes only to this existing session.")).font(.caption).foregroundStyle(.secondary)
+                    Text(console.busy ? "Sending…" : console.notice ?? (console.draft.isEmpty ? "Type a reply." : "Goes only to this session.")).font(.caption).foregroundStyle(.secondary)
                     Spacer()
-                    Button("Send reply") { console.send() }.buttonStyle(.borderedProminent)
+                    Button("Send") { console.send() }.buttonStyle(.borderedProminent)
                         .disabled(console.busy || !console.ready || console.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         .keyboardShortcut(.return, modifiers: .command)
                 }
