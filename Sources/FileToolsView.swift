@@ -11,7 +11,6 @@ struct FileToolsView: View {
             HStack {
                 Text("File Tools").font(.title3.weight(.semibold))
                 Spacer()
-                Button("Choose files") { model.choose() }.disabled(model.busy)
                 if !model.files.isEmpty { Button("Clear") { model.files = []; model.error = nil; model.message = ""; model.output = nil }.disabled(model.busy) }
             }
             if let error = model.error { Label(error, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.red).textSelection(.enabled) }

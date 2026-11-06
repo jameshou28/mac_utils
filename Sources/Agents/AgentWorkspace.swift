@@ -5,6 +5,7 @@ struct AgentWorkspace: View {
     @ObservedObject var hub = AgentHub.shared
     @ObservedObject var console = TerminalConsole.shared
     @ObservedObject var usage = ClaudeStore.shared
+    @StateObject private var accounts = AccountStatus()  // sign-in state, same as Home › Accounts
     @State private var tab = "Sessions"
     @State private var query = ""
     init(tab: String = "Sessions") { _tab = State(initialValue: tab) }
@@ -20,7 +21,7 @@ struct AgentWorkspace: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Picker("View", selection: $tab) { Text("Sessions").tag("Sessions"); Text("Terminals").tag("Terminals"); Text("Connections").tag("Connections") }
-                    .pickerStyle(.segmented).labelsHidden().fixedSize()
+                    .pickerStyle(.segmented).labelsHidden().fixedSize().tint(.gray)  // a view switcher: neutral, not the accent
                 Spacer()
             }
             if let error = hub.error {
@@ -94,16 +95,17 @@ struct AgentWorkspace: View {
                     HStack(alignment: .top) {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(provider.title).font(.headline)
-                            Text(installed ? "Connected. Restart sessions to apply." : "Not connected").foregroundStyle(.secondary)
+                            if provider != .gemini { Text(provider == .claude ? accounts.claude : accounts.codex).foregroundStyle(.secondary) }
+                            Text("Notch controls: " + (installed ? "On. Restart its sessions to apply." : "Off")).foregroundStyle(.secondary)
                             Text(provider == .gemini ? "Status and activity. Answer requests in its terminal." : provider == .claude ? "Status, permissions, questions and plans." : "Status, activity and permissions. Needs Codex hooks turned on.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Button(installed ? "Disconnect" : "Connect") { hub.connect(provider, on: !installed) }
+                        Button(installed ? "Turn Off" : "Turn On") { hub.connect(provider, on: !installed) }
                     }.padding(.vertical, 6)
                 }
-            } header: { Text("Hooks") } footer: {
-                Text("Sessions show up without hooks. Hooks add permissions and questions. Connecting backs up the CLI's settings first; Disconnect removes the hooks.")
+            } header: { Text("Notch controls") } footer: {
+                Text("Sessions show up without these. Turning them on lets you answer permissions, questions and plans from the notch; Mac Utils backs up the CLI's settings first.")
             }
             Section("Controls") {
                 ShortcutRecorder(hotKey: .agents)
@@ -117,6 +119,7 @@ struct AgentWorkspace: View {
                 }
             }
         }.formStyle(.grouped)
+        .onAppear { accounts.refresh() }
     }
 
     func detail(_ session: Session) -> some View {
@@ -156,7 +159,7 @@ struct AgentWorkspace: View {
                         }.frame(maxWidth: .infinity, alignment: .leading)
                     }
                 } else {
-                    Text("Connect \(session.agent) in Connections to see its activity.")
+                    Text("Turn on notch controls for \(session.agent) in Connections to see its activity.")
                         .font(.callout).foregroundStyle(.secondary)
                 }
             }
@@ -310,7 +313,7 @@ struct IslandAgents: View {
                 Text("Agents").font(.headline)
                 if !small {
                     Picker("View", selection: $tab) { Text("Sessions").tag("Sessions"); Text("Terminal").tag("Terminal") }
-                        .pickerStyle(.segmented).labelsHidden().fixedSize()
+                        .pickerStyle(.segmented).labelsHidden().fixedSize().tint(.gray)  // a view switcher: neutral, not the accent
                 }
                 Spacer()
                 Button("All Sessions") { openSettingsPage(.agents) }.font(.caption)

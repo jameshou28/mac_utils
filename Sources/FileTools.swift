@@ -167,12 +167,6 @@ final class FileTools: ObservableObject {
             error = nil; output = nil; message = ""
         } catch { self.error = error.localizedDescription }
     }
-    func choose() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.image, .pdf]; panel.allowsMultipleSelection = true
-        panel.canChooseDirectories = false
-        Island.shared.present(panel) { if $0 == .OK { self.add(panel.urls) } }
-    }
     func chooseDestination(then convert: Bool = false) {
         let panel = NSOpenPanel()
         panel.title = "Choose an export folder"
