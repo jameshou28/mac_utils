@@ -201,12 +201,6 @@ func agentSelftests() {
         try AgentBridge.write(JSONSerialization.data(withJSONObject: ["pid": Int(getpid()), "time": 0]), to: dir.appendingPathComponent("listener.json"))
         assert(!AgentBridge.appAvailable, "Stale app heartbeat cannot intercept prompts")
         assert(SettingsPage.groups.first?.pages.first == .agents)
-        let voiceSetting = Prefs.d.object(forKey: "dictation.enabled")
-        Prefs.d.set(false, forKey: "dictation.enabled")
-        Dictation.shared.start()
-        assert(Dictation.shared.phase == nil, "Disabled voice typing cannot start microphone capture")
-        if let voiceSetting { Prefs.d.set(voiceSetting, forKey: "dictation.enabled") }
-        else { Prefs.d.removeObject(forKey: "dictation.enabled") }
         print("agent selftests ok: setup preservation, permissions, lifecycle, history, questions, decisions, expiry, defaults")
     } catch { fatalError("Agent selftest failed: \(error)") }
 }

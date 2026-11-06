@@ -491,14 +491,11 @@ struct HomePage: View {
     @StateObject private var accounts = AccountStatus()
     @State private var login: LoginSession?
     @State private var confirmCodexRelogin = false
-    @AppStorage("dictation.enabled") private var voiceTyping = false
 
     var body: some View {
         Form {
             AccentSection()
             Section("General") {
-                Toggle("Built-in voice typing (hold Fn)", isOn: $voiceTyping)
-                Text(voiceTyping ? "Turn off if you use Wispr Flow or another dictation app." : "Off. Fn and the microphone are available to Wispr Flow.").font(.caption).foregroundStyle(.secondary)
                 Toggle("Launch at login", isOn: $launchAtLogin)
                     .onChange(of: launchAtLogin) { on in
                         do { try on ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister() }

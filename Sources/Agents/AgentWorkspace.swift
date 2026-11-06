@@ -7,7 +7,6 @@ struct AgentWorkspace: View {
     @ObservedObject var usage = ClaudeStore.shared
     @State private var tab = "Sessions"
     @State private var query = ""
-    @AppStorage("dictation.enabled") private var voiceTyping = false
     init(tab: String = "Sessions") { _tab = State(initialValue: tab) }
     var visible: [Session] {
         hub.sessions.filter {
@@ -21,7 +20,7 @@ struct AgentWorkspace: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Picker("Agent workspace", selection: $tab) { Text("Sessions").tag("Sessions"); Text("Terminals").tag("Terminals"); Text("Connections").tag("Connections") }
-                    .pickerStyle(.segmented).labelsHidden().frame(width: 320)
+                    .pickerStyle(.segmented).labelsHidden().fixedSize()
                 Spacer()
                 if tab == "Sessions" { Text("Activity every 2s · discovery every 10s").font(.caption).foregroundStyle(.secondary) }
             }
@@ -39,6 +38,7 @@ struct AgentWorkspace: View {
                     Label("Agent workspace is off", systemImage: "terminal")
                 } description: { Text("Turn it on to monitor sessions and answer requests.") }
                 actions: { Button("Enable agent workspace") { Prefs.d.set(true, forKey: Feature.claude.key); hub.tick() } }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if tab == "Connections" { connections }
             else if tab == "Terminals" { EmbeddedTerminalsView() }
             else {
@@ -54,11 +54,13 @@ struct AgentWorkspace: View {
                         Label("Your agents appear here", systemImage: "terminal")
                     } description: { Text("Claude Code and Codex sessions already running in your terminals appear automatically.") }
                     actions: { Button("Refresh sessions") { hub.discoverTerminals() } }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if visible.isEmpty {
                     ContentUnavailableView {
                         Label("No matching sessions", systemImage: "magnifyingglass")
                     } description: { Text(query.isEmpty ? "No sessions are \(hub.filter.lowercased())." : "No projects or agents match “\(query)”.") }
                     actions: { Button("Clear filters") { query = ""; hub.filter = "All" } }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     HSplitView {
                         ScrollView {
@@ -80,7 +82,8 @@ struct AgentWorkspace: View {
 
             }
         }
-        .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding(.horizontal, 24).padding(.vertical, 20)  // 24 matches the settings header's inset
         .onAppear { hub.start(); usage.start() }
     }
 
@@ -105,8 +108,6 @@ struct AgentWorkspace: View {
             }
             Section("Controls") {
                 ShortcutRecorder(hotKey: .agents)
-                Toggle("Built-in voice typing (hold Fn)", isOn: $voiceTyping)
-                Text(voiceTyping ? "Turn off to use Wispr Flow without a second Fn listener." : "Voice typing is off. Mac Utils does not listen to Fn or record audio.").font(.caption).foregroundStyle(.secondary)
                 Button("Open notification settings") { openSettingsPage(.notifications) }
             }
             Section("Local data") {
@@ -310,7 +311,7 @@ struct IslandAgents: View {
                 Text("Agents").font(.headline)
                 if !small {
                     Picker("View", selection: $tab) { Text("Sessions").tag("Sessions"); Text("Terminal").tag("Terminal") }
-                        .pickerStyle(.segmented).labelsHidden().frame(width: 170)
+                        .pickerStyle(.segmented).labelsHidden().fixedSize()
                 }
                 Spacer()
                 Button("Open workspace") { openSettingsPage(.agents) }.font(.caption)
