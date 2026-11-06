@@ -65,7 +65,7 @@ struct AgentRequest: Codable, Identifiable, Equatable {
     var tool: String
     var input: String
     var created = Date()
-    var expires = Date().addingTimeInterval(120)
+    var expires = Date().addingTimeInterval(15)  // then the CLI shows its own prompt
     var questions: [AgentQuestion] {
         guard provider == .claude, tool == "AskUserQuestion",
               let data = input.data(using: .utf8), let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -78,7 +78,7 @@ struct AgentRequest: Codable, Identifiable, Equatable {
         return obj["plan"] as? String
     }
     var pending: Bool {
-        UUID(uuidString: id) != nil && hookPID > 1 && expires > Date() && expires.timeIntervalSince(created) <= 130 &&
+        UUID(uuidString: id) != nil && hookPID > 1 && expires > Date() && expires.timeIntervalSince(created) <= 20 &&
         alive(hookPID) && !FileManager.default.fileExists(atPath: AgentBridge.responseURL(id).path)
     }
 }
@@ -117,8 +117,15 @@ enum AgentBridge {
     static func files(_ name: String) -> [URL] {
         ((try? FileManager.default.contentsOfDirectory(at: root.appendingPathComponent(name), includingPropertiesForKeys: nil)) ?? []).filter { $0.pathExtension == "json" }
     }
+    /// Live sessions. Dead or day-old records (prompts and commands included) are deleted, not just hidden.
     static func records() -> [AgentRecord] {
-        files("sessions").compactMap { load(AgentRecord.self, from: $0) }.filter { alive($0.pid) && Date().timeIntervalSince($0.updated) < 86400 }
+        files("sessions").compactMap { url in
+            guard let record = load(AgentRecord.self, from: url) else { return nil }
+            if alive(record.pid) && Date().timeIntervalSince(record.updated) < 86400 { return record }
+            try? FileManager.default.removeItem(at: url)
+            try? FileManager.default.removeItem(atPath: url.path + ".lock")
+            return nil
+        }
     }
     static func tty(_ pid: Int32) -> String {
         let p = Process(), pipe = Pipe()
@@ -172,7 +179,7 @@ enum AgentBridge {
         let text = ["command", "file_path", "path", "prompt", "plan"].compactMap { details[$0] as? String }.first ?? record.summary
         record.history.append(AgentActivity(title: summary ?? (tool.map { "\(event): \($0)" } ?? event), detail: String(text.prefix(12000))))
         record.history = Array(record.history.suffix(40))
-        if event == "SessionEnd" { try? FileManager.default.removeItem(at: url) }
+        if event == "SessionEnd" { try? FileManager.default.removeItem(at: url); try? FileManager.default.removeItem(atPath: url.path + ".lock") }
         else { try save(record, to: url) }
         return record
     }

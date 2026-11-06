@@ -34,7 +34,7 @@ enum AgentSetup {
             }
             if connect {
                 // Gemini uses milliseconds; Claude and Codex use seconds. SessionEnd must finish quickly.
-                let seconds = event == "SessionEnd" || event == "Interrupt" ? 3 : 130
+                let seconds = event == "SessionEnd" || event == "Interrupt" ? 3 : 20  // requests wait 15 s, then fall back to the CLI
                 var handler: [String: Any] = ["type": "command", "command": command(provider), "timeout": provider == .gemini ? seconds * 1000 : seconds]
                 if provider == .gemini { handler["name"] = "mac-utils-" + event.lowercased() }
                 groups.append(["hooks": [handler]])
@@ -69,7 +69,7 @@ enum AgentSetup {
         let current = try config(at: url)
         guard NSDictionary(dictionary: current).isEqual(to: original) else { throw AgentBridge.failure("Settings changed during setup. Retry connecting.") }
         if FileManager.default.fileExists(atPath: url.path) {
-            let backup = url.deletingLastPathComponent().appendingPathComponent(url.lastPathComponent + ".mac-utils-\(UUID().uuidString).bak")
+            let backup = url.deletingLastPathComponent().appendingPathComponent(url.lastPathComponent + ".mac-utils.bak")  // one backup, replaced each time
             try AgentBridge.write(Data(contentsOf: url), to: backup)
         }
         try AgentBridge.write(data, to: url)
