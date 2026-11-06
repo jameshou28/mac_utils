@@ -141,6 +141,7 @@ final class IslandVM: ObservableObject {
     @Published var open = false
     @Published var hovering = false
     @Published var filesMode = false
+    @Published var filesHeight: CGFloat = 320  // measured from the Files view, so the notch hugs it
     @Published var modules = Island.modules()
     let state = IslandState.shared
     var openSettings: () -> Void = {}
@@ -158,7 +159,9 @@ final class IslandVM: ObservableObject {
 
     /// The drawn shape's size, flares included.
     var size: CGSize {
-        if open && filesMode { return CGSize(width: min(760, screenFrame.width - 40), height: min(620, screenFrame.height - 60)) }
+        if open && filesMode {  // header + spacing + the Files view + bottom inset
+            return CGSize(width: min(760, screenFrame.width - 40), height: min(max(24, closed.height) + 8 + filesHeight + IslandMetrics.inset, screenFrame.height - 60))
+        }
         if open {
             let h = Island.agentMode && modules.contains(.claude) ? IslandMetrics.agentHeight : IslandMetrics.height
             return CGSize(width: islandOpenWidth(modules, closedWidth: closed.width, screenWidth: screenFrame.width), height: min(h, screenFrame.height - 60))

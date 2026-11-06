@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 struct FileToolsView: View {
     @ObservedObject var model = FileTools.shared
+    var inset: CGFloat = 16  // 0 in the notch, which has its own padding
     @State private var targeted = false
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -33,7 +34,7 @@ struct FileToolsView: View {
                             }
                         }
                         .onMove { from, to in if !model.busy { model.files.move(fromOffsets: from, toOffset: to) } }
-                    }.frame(minHeight: 96, maxHeight: 160)
+                    }.frame(height: min(160, CGFloat(model.files.count) * 28 + 16))  // fixed so the notch can size to it
                 }
             }
             .background(targeted ? accent.opacity(0.12) : Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
@@ -87,13 +88,9 @@ struct FileToolsView: View {
             if model.busy { ProgressView().progressViewStyle(.linear).accessibilityLabel("Export in progress") }
             if !model.message.isEmpty { Text(model.message).font(.callout).textSelection(.enabled) }
             if let output = model.output { Button("Show in Finder") { NSWorkspace.shared.open(output) } }
-            DisclosureGroup("Export details") {
-                Text("Originals stay unchanged. Images use the first frame and omit metadata. JPEG fills transparency with white. PDFs follow the file order above.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }.font(.caption)
             Spacer(minLength: 0)
         }
-        .padding(16)
+        .padding(inset)
         .contentShape(Rectangle())
         .onDrop(of: [.fileURL], isTargeted: $targeted) { model.receive($0) }  // the whole view takes drops, not just the list
         .onChange(of: model.files) { _, _ in
