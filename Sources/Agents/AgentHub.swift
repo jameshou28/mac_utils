@@ -88,7 +88,7 @@ final class AgentHub: ObservableObject {
             hooksConnected = AgentProvider.allCases.contains { AgentSetup.installed($0) }
             if !hooksConnected { try? FileManager.default.removeItem(at: AgentBridge.root.appendingPathComponent("listener.json")) }
             tick()
-            notice = on ? "\(provider.title) connected. Restart its sessions.\(provider == .codex ? " Then trust the hooks in Codex." : "")" : "\(provider.title) disconnected. Restart its sessions."
+            notice = on ? "Notch controls on for \(provider.title). Restart its sessions.\(provider == .codex ? " Then trust the hooks in Codex." : "")" : "Notch controls off for \(provider.title). Restart its sessions."
             error = nil
         } catch { self.error = "Couldn't update \(provider.title): \(error.localizedDescription)" }
         objectWillChange.send()
