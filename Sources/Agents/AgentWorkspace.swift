@@ -313,7 +313,7 @@ struct IslandAgents: View {
                         .pickerStyle(.segmented).labelsHidden().fixedSize()
                 }
                 Spacer()
-                Button("All sessions") { openSettingsPage(.agents) }.font(.caption)
+                Button("All Sessions") { openSettingsPage(.agents) }.font(.caption)
             }
             if !small && tab == "Terminal" {
                 EmbeddedTerminalsView()  // a real terminal (SwiftTerm) running in the notch
