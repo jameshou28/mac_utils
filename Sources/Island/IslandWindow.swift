@@ -251,6 +251,7 @@ final class Island {
             vm.openSettings = openSettings
             let p = IslandPanel(contentRect: Island.frame(s.frame), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
             p.isFloatingPanel = true
+            p.becomesKeyOnlyIfNeeded = true  // buttons don't take the keyboard (or pin the notch open); text fields and the terminal do
             p.isOpaque = false
             p.backgroundColor = .clear
             p.hasShadow = false
