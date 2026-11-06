@@ -62,7 +62,7 @@ final class EmbeddedTerminals: ObservableObject {
         picker.title = "Default terminal folder"
         picker.directoryURL = defaultFolder
         picker.canChooseFiles = false; picker.canChooseDirectories = true
-        picker.prompt = "Use folder"
+        picker.prompt = "Choose"
         Island.shared.present(picker) { response in
             guard response == .OK, let folder = picker.url else { return }
             self.defaults.set(folder.path, forKey: "terminal.defaultFolder")
@@ -74,7 +74,7 @@ final class EmbeddedTerminals: ObservableObject {
         let executable: String
         if let provider {
             guard let path = findTool(provider.rawValue) else {
-                error = "Install \(provider.title), then try again."
+                error = "\(provider.title) isn't installed."
                 return nil
             }
             executable = path
@@ -83,7 +83,7 @@ final class EmbeddedTerminals: ObservableObject {
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: directory.path, isDirectory: &isDirectory), isDirectory.boolValue,
               FileManager.default.isReadableFile(atPath: directory.path) else {
-            error = "That folder isn't available. Choose another default folder."
+            error = "That folder isn't available. Pick another."
             return nil
         }
         error = nil
@@ -145,7 +145,7 @@ struct EmbeddedTerminalPane: View {
                     .frame(maxWidth: .infinity, minHeight: 60, maxHeight: .infinity)
             } else {
                 VStack(spacing: 12) {
-                    Text(session.running ? "Your terminal is running." : "This terminal has stopped.")
+                    Text(session.running ? "Running in another view." : "Stopped.")
                     Button("Open terminal") { session.viewerID = viewerID }
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -154,8 +154,8 @@ struct EmbeddedTerminalPane: View {
             if !Island.shared.presentingPanel && session.viewerID == viewerID { session.viewerID = nil }
         }
         .confirmationDialog("Stop \(session.name) in \(session.directory.lastPathComponent)?", isPresented: $confirmClose) {
-            Button("Stop terminal", role: .destructive) { close() }
-        } message: { Text("Anything running in it will stop.") }
+            Button("Stop", role: .destructive) { close() }
+        } message: { Text("Anything running in it stops.") }
     }
 }
 
@@ -176,7 +176,7 @@ struct EmbeddedTerminalsView: View {
                     Text("Claude Code").tag(Optional(AgentProvider.claude))
                     Text("Codex").tag(Optional(AgentProvider.codex))
                 }.labelsHidden().frame(width: 120)
-                Button("Start terminal") { terminals.start(provider, viewerID: viewerID) }.fixedSize()
+                Button("Start") { terminals.start(provider, viewerID: viewerID) }.fixedSize()
                 Spacer(minLength: 0)
             }
             HStack(spacing: 8) {
@@ -197,8 +197,8 @@ struct EmbeddedTerminalsView: View {
                 EmbeddedTerminalPane(session: session, viewerID: viewerID) { terminals.close(session) }
             } else {
                 VStack(spacing: 8) {
-                    Text("No terminals yet").font(.headline)
-                    Text("Choose an agent or shell, then click Start terminal. Quitting Mac Utils stops its terminals.")
+                    Text("No terminals").font(.headline)
+                    Text("Pick a shell, Claude Code or Codex, then Start. Quitting Mac Utils stops them.")
                         .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             }

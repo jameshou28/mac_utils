@@ -8,7 +8,7 @@ struct FileToolsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("File tools").font(.title3.weight(.semibold))
+                Text("File Tools").font(.title3.weight(.semibold))
                 Spacer()
                 Button("Choose files") { model.choose() }.disabled(model.busy)
                 if !model.files.isEmpty { Button("Clear") { model.files = []; model.error = nil; model.message = ""; model.output = nil }.disabled(model.busy) }
