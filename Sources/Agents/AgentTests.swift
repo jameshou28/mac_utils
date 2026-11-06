@@ -53,6 +53,13 @@ func terminalFixtureTest() throws {
         if !received { usleep(50_000) }
     }
     guard received, alive(fixture.pid) else { throw AgentBridge.failure("The disposable terminal didn't receive the exact reply.") }
+    // the in-terminal gate: a different foreground program than the target's agent must refuse, typing nothing
+    var otherAgent = target; otherAgent.agent = "claude"
+    let blocked = "mac-utils-blocked-\(UUID().uuidString)"
+    do { _ = try TerminalControl.perform("send", text: blocked, target: otherAgent); throw AgentBridge.failure("Sent while the agent wasn't in the foreground.") }
+    catch { guard error.localizedDescription.contains("isn't running") else { throw error } }
+    usleep(300_000)
+    guard try !TerminalControl.perform("read", target: target).contains(blocked) else { throw AgentBridge.failure("Blocked text reached the terminal.") }
     if accessibilityTrusted() {
         try TerminalControl.press(.interrupt, target: target)
         let exitDeadline = Date().addingTimeInterval(2)
