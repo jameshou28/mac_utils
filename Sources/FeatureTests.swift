@@ -323,15 +323,15 @@ func featureShots(_ shot: (AnyView, String) -> Void) {
             vm.modules = mods; vm.open = true
             shot(AnyView(IslandView(vm: vm).frame(width: vm.size.width + 40, height: vm.size.height + 30).background(Color(white: 0.55))), name)
         }
-        let savedMode = Prefs.d.object(forKey: "island.agentMode")
-        Prefs.d.set(true, forKey: "island.agentMode")
+        let savedMode = Prefs.d.object(forKey: "island.size.claude")
+        Prefs.d.set("workspace", forKey: "island.size.claude")
         for tab in ["Sessions", "Terminal"] {
             Prefs.d.set(tab, forKey: "island.agentTab")
             let vm = IslandVM(screen: screen)
             vm.modules = [.claude]; vm.open = true
             shot(AnyView(IslandView(vm: vm).frame(width: vm.size.width + 40, height: vm.size.height + 30).background(Color(white: 0.55))), "island-open-agent-" + tab.lowercased())
         }
-        Prefs.d.set(savedMode, forKey: "island.agentMode")
+        Prefs.d.set(savedMode, forKey: "island.size.claude")
         for (name, files) in [("island-files-empty", [URL]()), ("island-files-two", [URL(fileURLWithPath: "/tmp/Invoice.pdf"), URL(fileURLWithPath: "/tmp/Photo.heic")])] {
             FileTools.shared.files = files
             let vm = IslandVM(screen: screen)

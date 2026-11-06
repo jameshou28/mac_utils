@@ -291,7 +291,7 @@ struct OpenIsland: View {
         switch m {
         case .nowPlaying: IslandMusic(small: m.small)
         case .calendar: IslandCalendar(small: m.small)
-        case .claude: if Island.agentMode { IslandAgents(small: m.small) } else { IslandClaude(small: m.small) }
+        case .claude: if m.workspace { IslandAgents() } else { IslandClaude(small: m.small) }
         case .keepAwake: IslandAwake(small: m.small)
         case .weather: IslandWeather(small: m.small)
         case .mixer: IslandVolume(small: m.small)
@@ -731,13 +731,14 @@ struct IslandPage: View {
     @AppStorage("island.live.music") private var liveMusic = true
     @AppStorage("island.live.claude") private var liveClaude = true
     @AppStorage("island.live.awake") private var liveAwake = false
-    @AppStorage("island.agentMode") private var agentMode = false
+    @AppStorage("island.size.claude") private var agentsSize = "full"
     @AppStorage("island.height") private var height = Double(IslandMetrics.openHeight)
     @AppStorage("island.agentHeight") private var agentHeight = 560.0
     @AppStorage("island.modules") private var raw = IslandModule.defaults.map(\.rawValue).joined(separator: ",")
 
     var modules: [IslandModule] { raw.split(separator: ",").compactMap { IslandModule(rawValue: String($0)) } }
     func set(_ m: [IslandModule]) { raw = m.map(\.rawValue).joined(separator: ",") }
+    var workspace: Bool { modules.contains(.claude) && agentsSize == "workspace" }
 
     var body: some View {
         Form {
@@ -756,10 +757,9 @@ struct IslandPage: View {
             } footer: { Text(hoverOpen ? "Move the pointer onto the notch to open it." : "Click the notch to open it.") }
             Section {
                 heightSlider("Height", value: $height, in: IslandMetrics.heightRange)
-                Toggle("Full agent notch", isOn: $agentMode)
-                if agentMode { heightSlider("Agent notch height", value: $agentHeight, in: IslandMetrics.agentHeightRange) }
+                if workspace { heightSlider("Workspace height", value: $agentHeight, in: IslandMetrics.agentHeightRange) }
             } header: { Text("Size") } footer: {
-                Text(agentMode ? "Agents gets a built-in terminal and shows ahead of music." : "A bigger Agents module with a built-in terminal.")
+                if workspace { Text("Used while Agents is set to Workspace.") }
             }
             Section {
                 List {
@@ -768,10 +768,17 @@ struct IslandPage: View {
                             Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary)
                             Label(m.title, systemImage: m.icon)
                             Spacer()
-                            Picker("", selection: Binding(get: { m.small }, set: { m.small = $0; raw = raw })) {
-                                Text("Small").tag(true); Text("Full").tag(false)
+                            if m == .claude {
+                                Picker("", selection: $agentsSize) {
+                                    Text("Small").tag("small"); Text("Full").tag("full"); Text("Workspace").tag("workspace")
+                                }
+                                .pickerStyle(.segmented).labelsHidden().fixedSize()
+                            } else {
+                                Picker("", selection: Binding(get: { m.small }, set: { m.small = $0; raw = raw })) {
+                                    Text("Small").tag(true); Text("Full").tag(false)
+                                }
+                                .pickerStyle(.segmented).labelsHidden().frame(width: 110)
                             }
-                            .pickerStyle(.segmented).labelsHidden().frame(width: 110)
                             Button { set(modules.filter { $0 != m }) } label: { Image(systemName: "minus.circle.fill").foregroundStyle(.red) }
                                 .buttonStyle(.plain).help("Remove")
                         }
@@ -787,13 +794,13 @@ struct IslandPage: View {
                     .fixedSize()
                 }
             } header: { Text("Modules") } footer: {
-                Text("Drag to reorder. Each module can be Small or Full.")
+                Text("Drag to reorder. Each module can be Small or Full. Agents can also be Workspace: sessions and a built-in terminal, ahead of music.")
             }
             Section {
                 Toggle("Music (album art and bars)", isOn: $liveMusic)
                 Toggle("Agent indicator and count", isOn: $liveClaude)
                 Toggle("Keep Awake on", isOn: $liveAwake)
-            } header: { Text("Closed island shows") } footer: { Text(agentMode ? "Shown around the closed notch. Agents come first; music hides when playback pauses." : "Shown around the closed notch. Music hides 3 s after it stops.") }
+            } header: { Text("Closed island shows") } footer: { Text(workspace ? "Shown around the closed notch. Agents come first; music hides when playback pauses." : "Shown around the closed notch. Music hides 3 s after it stops.") }
         }
         .formStyle(.grouped)
         .navigationTitle("Island")
