@@ -9,7 +9,7 @@ import tempfile
 import time
 import unittest
 
-BINARY = str(Path(sys.argv.pop(1)).resolve()) if len(sys.argv) > 1 else "/tmp/mac-utils-build/debug/MacUtils"
+BINARY = str(Path(sys.argv.pop(1)).resolve()) if len(sys.argv) > 1 else str(Path.home() / "Library/Caches/menubarai-build/debug/MacUtils")
 
 
 class BridgeTests(unittest.TestCase):
