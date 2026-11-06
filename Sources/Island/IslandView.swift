@@ -250,7 +250,10 @@ struct OpenIsland: View {
         }
         .foregroundStyle(.white)
         return Group {
-            if vm.filesMode, Feature.fileTools.on { FileToolsView().frame(width: have) }
+            if vm.filesMode, Feature.fileTools.on {
+                FileToolsView(inset: 0).frame(width: have).fixedSize(horizontal: false, vertical: true)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { vm.filesHeight = $0 }
+            }
             else if need > have + 0.5 { ScrollView(.horizontal, showsIndicators: false) { hs }.frame(width: have) }
             else { hs.frame(width: have) }
         }
@@ -267,9 +270,9 @@ struct OpenIsland: View {
             Rectangle().fill(.black).frame(width: vm.hasNotch ? vm.closed.width : 0)
             Spacer()
             if Feature.fileTools.on {
-                Button(vm.filesMode ? "Agents" : "Files") {
+                Button(vm.filesMode ? "Home" : "Files") {
                     if vm.filesMode { vm.filesMode = false } else { vm.filesMode = true; Island.shared.focusForInput() }
-                }.font(.caption).help(vm.filesMode ? "Back to agents" : "Convert images and PDFs")
+                }.font(.caption).help(vm.filesMode ? "Back to the island" : "Convert images and PDFs")
             }
             headerButton("gearshape") { Prefs.d.set(SettingsPage.island.rawValue, forKey: "settingsPage"); vm.openSettings() }
                 .help("Island settings")

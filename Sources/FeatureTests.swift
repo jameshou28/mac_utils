@@ -332,6 +332,16 @@ func featureShots(_ shot: (AnyView, String) -> Void) {
             shot(AnyView(IslandView(vm: vm).frame(width: vm.size.width + 40, height: vm.size.height + 30).background(Color(white: 0.55))), "island-open-agent-" + tab.lowercased())
         }
         Prefs.d.set(savedMode, forKey: "island.agentMode")
+        for (name, files) in [("island-files-empty", [URL]()), ("island-files-two", [URL(fileURLWithPath: "/tmp/Invoice.pdf"), URL(fileURLWithPath: "/tmp/Photo.heic")])] {
+            FileTools.shared.files = files
+            let vm = IslandVM(screen: screen)
+            vm.open = true; vm.filesMode = true
+            let view = { AnyView(IslandView(vm: vm).frame(width: vm.size.width + 40, height: vm.size.height + 30).background(Color(white: 0.55))) }
+            shot(view(), name + "-measure")  // first pass measures the Files view
+            RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+            shot(view(), name)
+        }
+        FileTools.shared.files = []
         shot(AnyView(SettingsDetail(page: .agents).frame(width: 760, height: 620).background(Color(nsColor: .windowBackgroundColor))), "settings-detail-agents")
         shot(AnyView(AgentWorkspace(tab: "Terminals").frame(width: 760, height: 520).background(Color(nsColor: .windowBackgroundColor))), "agents-terminals")
         let saved = IslandModule.allCases.map { Prefs.d.object(forKey: "island.size." + $0.rawValue) }
