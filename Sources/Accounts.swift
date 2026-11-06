@@ -9,8 +9,12 @@ import Foundation
 //             `account/rateLimits/read` JSON-RPC.
 
 func findTool(_ name: String) -> String? {
-    ["\(home.path)/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"]
-        .map { "\($0)/\(name)" }.first { FileManager.default.isExecutableFile(atPath: $0) }
+    if let path = ["\(home.path)/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"]
+        .map({ "\($0)/\(name)" }).first(where: { FileManager.default.isExecutableFile(atPath: $0) }) { return path }
+    if name == "codex", let session = TerminalAgents.read().first(where: { $0.agent == "Codex" }) {
+        return TerminalAgents.executable(session.pid)
+    }
+    return nil
 }
 
 /// Runs a CLI and returns its combined output, killing it after `timeout` seconds.

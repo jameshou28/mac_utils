@@ -6,12 +6,20 @@ import SwiftUI
 // (widening for a live activity: music, Claude working, Keep Awake); hovered it springs open to a row of modules.
 // The window spans the screen's top strip but ignores the mouse except over the drawn island, so the menu bar keeps working.
 
-enum IslandActivity: Equatable { case music, claude(Int), awake, dictation(recording: Bool) }
+enum IslandActivity: Equatable { case music, claude(Int), agentsWaiting(Int), agentsRunning(Int), awake, dictation(recording: Bool) }
 
 /// What the closed island shows, by priority. Music lingers 3 s after playback stops.
+/// Agent mode puts agents ahead of music, and paused music disappears immediately.
 func islandActivity(hasTrack: Bool, lastPlaying: Date, now: Date, claudeBusy: Int, awake: Bool,
-                    showMusic: Bool, showClaude: Bool, showAwake: Bool) -> IslandActivity? {
-    if showMusic, hasTrack, now.timeIntervalSince(lastPlaying) < 3 { return .music }
+                    showMusic: Bool, showClaude: Bool, showAwake: Bool,
+                    agentMode: Bool = false, agentsWaiting: Int = 0, agentsRunning: Int = 0) -> IslandActivity? {
+    let music = showMusic && hasTrack && now.timeIntervalSince(lastPlaying) <= (agentMode ? 0 : 3)
+    if agentMode, showClaude {
+        if agentsWaiting > 0 { return .agentsWaiting(agentsWaiting) }
+        if claudeBusy > 0 { return .claude(claudeBusy) }
+        if agentsRunning > 0 { return .agentsRunning(agentsRunning) }
+    }
+    if music { return .music }
     if showClaude, claudeBusy > 0 { return .claude(claudeBusy) }
     if showAwake, awake { return .awake }
     return nil
@@ -28,7 +36,18 @@ enum IslandMetrics {
     static let closedRadii = (top: CGFloat(6), bottom: CGFloat(14))
     static let openRadii = (top: CGFloat(19), bottom: CGFloat(24))
     static let inset: CGFloat = 12, spacing: CGFloat = 14
-    static let windowHeight: CGFloat = 260
+    static let heightRange: ClosedRange<Double> = 150...400, agentHeightRange: ClosedRange<Double> = 300...800
+    /// Open height (Settings › Island). Agent mode has its own, larger one.
+    static var height: CGFloat { CGFloat(Prefs.d.object(forKey: "island.height") as? Double ?? Double(openHeight)) }
+    static var agentHeight: CGFloat { CGFloat(Prefs.d.object(forKey: "island.agentHeight") as? Double ?? 560) }
+    /// Tall enough for the open island plus the files view; the panel ignores the mouse outside the drawn shape.
+    static var windowHeight: CGFloat { max(Island.agentMode ? agentHeight : height, Feature.fileTools.on ? 620 : 0) + 70 }
+}
+
+/// A collapsed island opens only at the screen's top edge; the expanded panel retains its full hit area.
+func islandHoverRect(hitRect: NSRect, screenTop: CGFloat, expanded: Bool) -> NSRect {
+    if expanded { return hitRect }
+    return NSRect(x: hitRect.minX, y: screenTop - 6, width: hitRect.width, height: 14)
 }
 
 /// Open width: as wide as its modules need (no fixed cap), at least room for the header, at most the screen − 40.
@@ -109,12 +128,15 @@ final class IslandState: ObservableObject {
         if np?.playing == true { lastPlaying = now }
         let d = Prefs.d
         let a = Dictation.shared.activity ?? islandActivity(  // dictating outranks everything
-hasTrack: np != nil, lastPlaying: lastPlaying, now: now,
+                               hasTrack: np != nil, lastPlaying: lastPlaying, now: now,
                                claudeBusy: ClaudeStore.shared.sessions.filter { $0.status == "busy" }.count,
                                awake: KeepAwake.shared.active,
                                showMusic: d.object(forKey: "island.live.music") as? Bool ?? true,
                                showClaude: d.object(forKey: "island.live.claude") as? Bool ?? true,
-                               showAwake: d.bool(forKey: "island.live.awake"))
+                               showAwake: d.bool(forKey: "island.live.awake"),
+                               agentMode: Island.agentMode,
+                               agentsWaiting: ClaudeStore.shared.sessions.filter { $0.status == "waiting" }.count,
+                               agentsRunning: ClaudeStore.shared.sessions.filter { $0.status == "running" }.count)
         if a != activity { withAnimation(.spring(response: 0.42, dampingFraction: 0.8)) { activity = a } }
     }
 }
@@ -124,7 +146,8 @@ final class IslandVM: ObservableObject {
     let screenFrame: NSRect, closed: CGSize, hasNotch: Bool
     @Published var open = false
     @Published var hovering = false
-    @Published var modules = IslandModule.shown
+    @Published var filesMode = false
+    @Published var modules = Island.modules()
     let state = IslandState.shared
     var openSettings: () -> Void = {}
 
@@ -141,7 +164,11 @@ final class IslandVM: ObservableObject {
 
     /// The drawn shape's size, flares included.
     var size: CGSize {
-        if open { return CGSize(width: islandOpenWidth(modules, closedWidth: closed.width, screenWidth: screenFrame.width), height: IslandMetrics.openHeight) }
+        if open && filesMode { return CGSize(width: min(760, screenFrame.width - 40), height: min(620, screenFrame.height - 60)) }
+        if open {
+            let h = Island.agentMode && modules.contains(.claude) ? IslandMetrics.agentHeight : IslandMetrics.height
+            return CGSize(width: islandOpenWidth(modules, closedWidth: closed.width, screenWidth: screenFrame.width), height: min(h, screenFrame.height - 60))
+        }
         if let b = state.banner { return islandBannerSize(closed: closed, subtitle: b.subtitle != nil) }
         // closed content (boringNotch): an empty closedW − 20 spacer, or the live activity, plus 14 pt padding each side
         let w = state.activity == nil ? closed.width - 20 + 2 * IslandMetrics.closedRadii.bottom
@@ -158,7 +185,9 @@ final class IslandVM: ObservableObject {
 }
 
 final class IslandPanel: NSPanel {
-    override var canBecomeKey: Bool { false }
+    weak var vm: IslandVM?
+    /// Only agent mode (typing into terminals) and the files view take the keyboard; otherwise clicks never steal focus.
+    override var canBecomeKey: Bool { Island.agentMode || vm?.filesMode == true }
     override var canBecomeMain: Bool { false }
 }
 
@@ -174,17 +203,34 @@ final class Island {
     static var allScreens: Bool { Prefs.d.object(forKey: "island.allScreens") as? Bool ?? true }
     static var hoverOpen: Bool { Prefs.d.object(forKey: "island.hoverOpen") as? Bool ?? true }
     static var hoverDelay: Double { Prefs.d.object(forKey: "island.hoverDelay") as? Double ?? 0.1 }
+    /// Full agent notch: the Agents module becomes a terminal workspace, opens only from the screen's top edge,
+    /// takes the keyboard, ranks agents above music and hides paused music. Off = the regular small island.
+    static var agentMode: Bool { Prefs.d.bool(forKey: "island.agentMode") }
+    /// Modules to show: agent mode hides Now Playing while nothing plays.
+    static func modules(musicPlaying: Bool = NowPlaying.shared.track?.playing == true) -> [IslandModule] {
+        agentMode ? IslandModule.visible(IslandModule.shown, musicPlaying: musicPlaying) : IslandModule.shown
+    }
 
     func setUp(openSettings: @escaping () -> Void) {
         self.openSettings = openSettings
+        NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: nil, queue: .main) { [weak self] note in
+            if note.object is IslandPanel { self?.track(NSEvent.mouseLocation) }
+        }
         Mixer.shared.viewers.append { [weak self] in self?.islands.contains { $0.vm.open && $0.vm.modules.contains(.mixer) } ?? false }
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in self?.rebuild() }
         func layoutKey() -> String { IslandModule.shown.map { $0.rawValue + ($0.small ? "s" : "") }.joined(separator: ",") }
-        var last = (Island.enabled, Island.allScreens, layoutKey())
+        func heights() -> [CGFloat] { [IslandMetrics.height, IslandMetrics.agentHeight, IslandMetrics.windowHeight] }
+        var last = (Island.enabled, Island.allScreens, layoutKey(), Island.agentMode, heights())
         NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
-            let now = (Island.enabled, Island.allScreens, layoutKey())
-            if now.0 != last.0 || now.1 != last.1 { self?.rebuild() }
-            else if now.2 != last.2 { self?.islands.forEach { $0.vm.modules = IslandModule.shown } }  // sizes are read live; reassigning redraws
+            let now = (Island.enabled, Island.allScreens, layoutKey(), Island.agentMode, heights())
+            if now.0 != last.0 || now.1 != last.1 || now.3 != last.3 { self?.rebuild() }
+            else {
+                if now.2 != last.2 { self?.islands.forEach { $0.vm.modules = Island.modules() } }
+                if now.4 != last.4 {  // a height slider moved: grow the window, redraw at the new size
+                    self?.resize()
+                    self?.islands.forEach { $0.vm.objectWillChange.send() }
+                }
+            }
             last = now
         }
         rebuild()
@@ -198,14 +244,17 @@ final class Island {
         bag = []
         guard Island.enabled || Dictation.shared.phase != nil else { return }  // dictation shows it even when it's off
         IslandState.shared.start()
+        if Island.agentMode {
+            NowPlaying.shared.$track.map { $0?.playing == true }.removeDuplicates().sink { [weak self] playing in
+                DispatchQueue.main.async { self?.islands.forEach { $0.vm.modules = Island.modules(musicPlaying: playing) } }
+            }.store(in: &bag)
+        }
         let notched = NSScreen.screens.first { $0.safeAreaInsets.top > 0 }
         let screens = Island.allScreens ? NSScreen.screens : [notched ?? NSScreen.main].compactMap { $0 }
         for s in screens {
             let vm = IslandVM(screen: s)
             vm.openSettings = openSettings
-            let p = IslandPanel(contentRect: NSRect(x: s.frame.minX, y: s.frame.maxY - IslandMetrics.windowHeight,
-                                                    width: s.frame.width, height: IslandMetrics.windowHeight),
-                                styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            let p = IslandPanel(contentRect: Island.frame(s.frame), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
             p.isFloatingPanel = true
             p.isOpaque = false
             p.backgroundColor = .clear
@@ -217,10 +266,11 @@ final class Island {
             p.appearance = NSAppearance(named: .darkAqua)
             p.ignoresMouseEvents = true
             p.acceptsMouseMovedEvents = true
+            p.vm = vm
             let host = NSHostingView(rootView: IslandView(vm: vm))
             host.sizingOptions = []  // fixed full-width frame: no per-update size measuring
             p.contentView = host
-            p.setFrame(NSRect(x: s.frame.minX, y: s.frame.maxY - IslandMetrics.windowHeight, width: s.frame.width, height: IslandMetrics.windowHeight), display: true)
+            p.setFrame(Island.frame(s.frame), display: true)
             p.orderFrontRegardless()
             islands.append((p, vm))
             // the activity changes the closed width: re-check hover against the new shape
@@ -232,19 +282,37 @@ final class Island {
         if let l = NSEvent.addLocalMonitorForEvents(matching: events, handler: { [weak self] e in self?.track(NSEvent.mouseLocation); return e }) { monitors.append(l) }
     }
 
+    static func frame(_ screen: NSRect) -> NSRect {
+        NSRect(x: screen.minX, y: screen.maxY - IslandMetrics.windowHeight, width: screen.width, height: IslandMetrics.windowHeight)
+    }
+    func resize() { islands.forEach { $0.panel.setFrame(Island.frame($0.vm.screenFrame), display: true) } }
+
     /// Hover in → take the mouse (and open after the delay); hover out → let clicks through and close shortly after.
     func track(_ p: NSPoint) {
         for (panel, vm) in islands {
-            let inside = vm.hitRect.contains(p)
+            // agent mode opens only from the screen's top edge, so the tall panel never grabs the pointer by accident
+            let dragging = NSEvent.pressedMouseButtons & 1 != 0
+            let inside = islandHoverRect(hitRect: vm.hitRect, screenTop: vm.screenFrame.maxY,
+                                         expanded: !Island.agentMode || vm.open || dragging || IslandState.shared.banner != nil || !Island.hoverOpen).contains(p)
             panel.ignoresMouseEvents = !inside
+            // dragging images/PDFs onto the island opens it straight into Files; dropping anywhere there adds them
+            if inside, dragging, !vm.filesMode, Feature.fileTools.on, FileDropWheel.shared.dragHasFiles() {
+                pending[ObjectIdentifier(vm)]?.cancel()
+                vm.hovering = true; vm.filesMode = true
+                withAnimation(.spring(response: 0.42, dampingFraction: 0.8)) { vm.open = true }
+                continue
+            }
+            if !inside && panel.isKeyWindow { continue }
             guard inside != vm.hovering else { continue }
             let key = ObjectIdentifier(vm)
             pending[key]?.cancel()
             withAnimation(.interactiveSpring(response: 0.38, dampingFraction: 0.8)) { vm.hovering = inside }
-            let work = DispatchWorkItem { [weak vm] in
+            let work = DispatchWorkItem { [weak vm, weak panel] in
                 guard let vm, vm.hovering == inside else { return }
+                if !inside && panel?.isKeyWindow == true { return }
                 if inside && (!Island.hoverOpen || IslandState.shared.banner != nil) { return }  // hovering a banner keeps it, doesn't open
                 vm.open = inside  // the view's own .animation(value: open) springs it, like boringNotch
+                if !inside { vm.filesMode = false }
             }
             pending[key] = work
             DispatchQueue.main.asyncAfter(deadline: .now() + (inside ? Island.hoverDelay : 0.1), execute: work)
@@ -252,6 +320,37 @@ final class Island {
     }
 
     var hovering: Bool { islands.contains { $0.vm.hovering } }
+    func openFiles() {
+        guard Feature.fileTools.on else { return }
+        guard let (panel, vm) = islands.first(where: { $0.vm.screenFrame.contains(NSEvent.mouseLocation) }) ?? islands.first else {
+            openSettingsPage(.fileTools); return
+        }
+        vm.filesMode = true; vm.open = true
+        panel.makeKey()
+    }
+    func toggleAgents() {
+        guard let (panel, vm) = islands.first(where: { $0.vm.screenFrame.contains(NSEvent.mouseLocation) }) ?? islands.first else {
+            openSettingsPage(.agents); return
+        }
+        if vm.open && panel.isKeyWindow {
+            TerminalConsole.shared.close()
+            finishInput()
+        } else {
+            vm.open = true
+            vm.filesMode = false
+            panel.makeKey()
+        }
+    }
+    func focusForInput() {
+        islands.first(where: { $0.vm.open && $0.vm.hovering })?.panel.makeKey()
+    }
+    func finishInput() {
+        for (panel, vm) in islands where panel.isKeyWindow {
+            panel.resignKey()
+            vm.open = false
+            vm.filesMode = false
+        }
+    }
 
     /// Click on a closed island (when hover-open is off).
     func open(_ vm: IslandVM) {

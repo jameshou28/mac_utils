@@ -131,11 +131,16 @@ func featureSelftests() {
     assert(islandOpenWidth(IslandModule.allCases, closedWidth: 208, screenWidth: 1512) == 1472, "clamped to screen")
     assert(islandOpenWidth([], closedWidth: 208, screenWidth: 1512) == 468, "header minimum")
     let n0 = Date(timeIntervalSince1970: 0)
-    func act(_ last: Double, busy: Int = 0, awake: Bool = false) -> IslandActivity? {
-        islandActivity(hasTrack: true, lastPlaying: n0, now: n0 + last, claudeBusy: busy, awake: awake, showMusic: true, showClaude: true, showAwake: true)
+    func act(_ last: Double, busy: Int = 0, awake: Bool = false, agent: Bool = false, waiting: Int = 0, running: Int = 0) -> IslandActivity? {
+        islandActivity(hasTrack: true, lastPlaying: n0, now: n0 + last, claudeBusy: busy, awake: awake, showMusic: true, showClaude: true, showAwake: true,
+                       agentMode: agent, agentsWaiting: waiting, agentsRunning: running)
     }
     assert(act(0) == .music && act(2.9) == .music && act(3.1) == nil, "music lingers 3 s")
     assert(act(5, busy: 2) == .claude(2) && act(5, awake: true) == .awake && act(1, busy: 1) == .music)
+    assert(act(0, running: 3) == .music && act(0, waiting: 1) == .music, "regular island ignores agent counts")
+    assert(act(0, agent: true) == .music && act(0.5, agent: true) == nil, "agent mode: paused music leaves at once")
+    assert(act(0, busy: 1, agent: true) == .claude(1) && act(0, agent: true, waiting: 2) == .agentsWaiting(2)
+           && act(9, agent: true, running: 1) == .agentsRunning(1), "agent mode ranks agents above music")
     assert(IslandModule.allCases.allSatisfy { IslandModule(rawValue: $0.rawValue) == $0 })
     // quick panel ring + click detection
     let ring = ringPositions(4, radius: 100)
@@ -316,8 +321,17 @@ func featureShots(_ shot: (AnyView, String) -> Void) {
         for (name, mods) in [("island-open", IslandModule.defaults), ("island-open-all", IslandModule.allCases)] {
             let vm = IslandVM(screen: screen)
             vm.modules = mods; vm.open = true
-            shot(AnyView(IslandView(vm: vm).frame(width: vm.size.width + 40, height: 220).background(Color(white: 0.55))), name)
+            shot(AnyView(IslandView(vm: vm).frame(width: vm.size.width + 40, height: vm.size.height + 30).background(Color(white: 0.55))), name)
         }
+        let savedMode = Prefs.d.object(forKey: "island.agentMode")
+        Prefs.d.set(true, forKey: "island.agentMode")
+        for tab in ["Sessions", "Terminal"] {
+            Prefs.d.set(tab, forKey: "island.agentTab")
+            let vm = IslandVM(screen: screen)
+            vm.modules = [.claude]; vm.open = true
+            shot(AnyView(IslandView(vm: vm).frame(width: vm.size.width + 40, height: vm.size.height + 30).background(Color(white: 0.55))), "island-open-agent-" + tab.lowercased())
+        }
+        Prefs.d.set(savedMode, forKey: "island.agentMode")
         let saved = IslandModule.allCases.map { Prefs.d.object(forKey: "island.size." + $0.rawValue) }
         IslandModule.allCases.forEach { $0.small = true }
         let small = IslandVM(screen: screen)
