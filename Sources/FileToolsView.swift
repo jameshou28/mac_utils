@@ -115,6 +115,7 @@ final class FileDropWheel {
         if let monitor = NSEvent.addGlobalMonitorForEvents(matching: events, handler: { [weak self] in self?.handle($0) }) { monitors.append(monitor) }
         if let monitor = NSEvent.addLocalMonitorForEvents(matching: events, handler: { [weak self] event in self?.handle(event); return event }) { monitors.append(monitor) }
     }
+    func stop() { hide(); monitors.forEach(NSEvent.removeMonitor); monitors = [] }
     func hide() { panel?.orderOut(nil); panel = nil }
     /// A drag that started after the last mouse-down is carrying image/PDF files (the island opens Files for it).
     func dragHasFiles() -> Bool {

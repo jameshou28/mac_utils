@@ -150,7 +150,7 @@ enum Feature: String, CaseIterable, Identifiable {
 
     private func apply() {
         switch self {
-        case .fileTools: if !on { FileDropWheel.shared.hide() }
+        case .fileTools: if on { FileDropWheel.shared.start() } else { FileDropWheel.shared.stop() }
         case .keepAwake: if !on { KeepAwake.shared.stop() }
         case .notepad: on ? HotKey.notepad.registerSaved() : HotKey.notepad.register(.none)
         case .mixer: if on { Mixer.shared.start(); Mixer.shared.refresh() } else { Mixer.shared.stopAll() }  // listeners stay; refresh no-ops while off
