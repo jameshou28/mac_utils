@@ -20,8 +20,7 @@ struct AgentWorkspace: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Picker("View", selection: $tab) { Text("Sessions").tag("Sessions"); Text("Terminals").tag("Terminals"); Text("Connections").tag("Connections") }
-                    .pickerStyle(.segmented).labelsHidden().fixedSize().tint(.gray)  // a view switcher: neutral, not the accent
+                AccentTabs(tabs: ["Sessions", "Terminals", "Connections"], selection: $tab)
                 Spacer()
             }
             if let error = hub.error {
@@ -312,8 +311,7 @@ struct IslandAgents: View {
             HStack {
                 Text("Agents").font(.headline)
                 if !small {
-                    Picker("View", selection: $tab) { Text("Sessions").tag("Sessions"); Text("Terminal").tag("Terminal") }
-                        .pickerStyle(.segmented).labelsHidden().fixedSize().tint(.gray)  // a view switcher: neutral, not the accent
+                    AccentTabs(tabs: ["Sessions", "Terminal"], selection: $tab)
                 }
                 Spacer()
                 Button("All Sessions") { openSettingsPage(.agents) }.font(.caption)
@@ -354,5 +352,30 @@ struct IslandAgents: View {
                 }
             }
         }
+    }
+}
+
+/// Tabs in the app accent with `accentInk` text. The system segmented control puts white text on the light
+/// accents, which reads washed out.
+struct AccentTabs: View {
+    let tabs: [String]
+    @Binding var selection: String
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(tabs, id: \.self) { tab in
+                let on = selection == tab
+                Button { selection = tab } label: {
+                    Text(tab).font(.callout.weight(on ? .semibold : .regular))
+                        .foregroundStyle(on ? accentInk : .primary)
+                        .padding(.horizontal, 12).padding(.vertical, 4)
+                        .background(on ? accent : .clear, in: RoundedRectangle(cornerRadius: 6))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(2)
+        .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
     }
 }
