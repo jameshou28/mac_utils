@@ -201,9 +201,9 @@ final class Island {
     static var allScreens: Bool { Prefs.d.object(forKey: "island.allScreens") as? Bool ?? true }
     static var hoverOpen: Bool { Prefs.d.object(forKey: "island.hoverOpen") as? Bool ?? true }
     static var hoverDelay: Double { Prefs.d.object(forKey: "island.hoverDelay") as? Double ?? 0.1 }
-    /// Full agent notch: the Agents module becomes a terminal workspace that
-    /// takes the keyboard, ranks agents above music and hides paused music. Off = the regular small island.
-    static var agentMode: Bool { Prefs.d.bool(forKey: "island.agentMode") }
+    /// The Agents module is shown at Workspace size: a terminal workspace that takes the keyboard,
+    /// ranks agents above music and hides paused music. Any other size, or no Agents module, is the regular island.
+    static var agentMode: Bool { IslandModule.claude.workspace && IslandModule.shown.contains(.claude) }
     /// Modules to show: agent mode hides Now Playing while nothing plays.
     static func modules(musicPlaying: Bool = NowPlaying.shared.track?.playing == true) -> [IslandModule] {
         agentMode ? IslandModule.visible(IslandModule.shown, musicPlaying: musicPlaying) : IslandModule.shown
@@ -211,12 +211,17 @@ final class Island {
 
     func setUp(openSettings: @escaping () -> Void) {
         self.openSettings = openSettings
+        if Prefs.d.bool(forKey: "island.agentMode") {  // the old "Full agent notch" switch is now the Agents module's Workspace size
+            Prefs.d.set("workspace", forKey: "island.size.claude")
+            if !IslandModule.enabled.contains(.claude) { IslandModule.enabled += [.claude] }
+        }
+        Prefs.d.removeObject(forKey: "island.agentMode")
         NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: nil, queue: .main) { [weak self] note in
             if note.object is IslandPanel { self?.track(NSEvent.mouseLocation) }
         }
         Mixer.shared.viewers.append { [weak self] in self?.islands.contains { $0.vm.open && $0.vm.modules.contains(.mixer) } ?? false }
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in self?.rebuild() }
-        func layoutKey() -> String { IslandModule.shown.map { $0.rawValue + ($0.small ? "s" : "") }.joined(separator: ",") }
+        func layoutKey() -> String { IslandModule.shown.map { $0.rawValue + ($0.workspace ? "w" : $0.small ? "s" : "") }.joined(separator: ",") }
         func heights() -> [CGFloat] { [IslandMetrics.height, IslandMetrics.agentHeight, IslandMetrics.windowHeight] }
         var last = (Island.enabled, Island.allScreens, layoutKey(), Island.agentMode, heights())
         NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in

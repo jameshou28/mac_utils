@@ -33,13 +33,15 @@ enum IslandModule: String, CaseIterable, Identifiable {
         get { Prefs.d.string(forKey: "island.size." + rawValue) == "small" }
         nonmutating set { Prefs.d.set(newValue ? "small" : "full", forKey: "island.size." + rawValue) }
     }
+    /// Agents only: the Workspace size (sessions and a built-in terminal; taller, takes the keyboard).
+    var workspace: Bool { self == .claude && Prefs.d.string(forKey: "island.size.claude") == "workspace" }
     /// Width it takes in the open island right now (height is fixed).
-    var width: CGFloat { self == .claude && Island.agentMode && TerminalConsole.shared.session != nil ? fullWidth : small ? smallWidth : fullWidth }
+    var width: CGFloat { workspace ? 560 : small ? smallWidth : fullWidth }
     var smallWidth: CGFloat {
         switch self {
         case .nowPlaying: return 200
         case .calendar: return 150
-        case .claude: return Island.agentMode ? 240 : 140
+        case .claude: return 140
         case .keepAwake: return 120
         case .mixer: return 140
         case .weather, .battery: return 90
@@ -50,7 +52,7 @@ enum IslandModule: String, CaseIterable, Identifiable {
         switch self {
         case .nowPlaying: return 330
         case .calendar: return 215
-        case .claude: return Island.agentMode ? 560 : 220
+        case .claude: return 220
         case .keepAwake, .mixer: return 200
         case .weather, .battery: return 130
         case .shelf: return 180
