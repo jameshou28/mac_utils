@@ -332,6 +332,8 @@ func featureShots(_ shot: (AnyView, String) -> Void) {
             shot(AnyView(IslandView(vm: vm).frame(width: vm.size.width + 40, height: vm.size.height + 30).background(Color(white: 0.55))), "island-open-agent-" + tab.lowercased())
         }
         Prefs.d.set(savedMode, forKey: "island.agentMode")
+        shot(AnyView(SettingsDetail(page: .agents).frame(width: 760, height: 620).background(Color(nsColor: .windowBackgroundColor))), "settings-detail-agents")
+        shot(AnyView(AgentWorkspace(tab: "Terminals").frame(width: 760, height: 520).background(Color(nsColor: .windowBackgroundColor))), "agents-terminals")
         let saved = IslandModule.allCases.map { Prefs.d.object(forKey: "island.size." + $0.rawValue) }
         IslandModule.allCases.forEach { $0.small = true }
         let small = IslandVM(screen: screen)

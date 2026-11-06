@@ -105,20 +105,23 @@ struct EmbeddedTerminalsView: View {
                     Button("Shell…") { terminals.start() }
                     Button("Claude Code…") { terminals.start(.claude) }
                     Button("Codex…") { terminals.start(.codex) }
-                }
+                }.fixedSize()
                 if !terminals.sessions.isEmpty {
                     Picker("Terminal", selection: $terminals.selection) {
                         ForEach(terminals.sessions) { session in
                             Text(session.name + " · " + session.directory.lastPathComponent).tag(Optional(session.id))
                         }
-                    }.labelsHidden()
+                    }.labelsHidden().fixedSize()
                 }
+                Spacer()
             }
             if let session = terminals.sessions.first(where: { $0.id == terminals.selection }) {
                 EmbeddedTerminalPane(session: session)
             } else {
-                ContentUnavailableView("Start a terminal here", systemImage: "terminal", description: Text("Choose New terminal to run a shell, Claude Code or Codex inside Mac Utils. Sessions keep running while you use other views; quitting Mac Utils stops them."))
+                ContentUnavailableView("No terminals", systemImage: "terminal", description: Text("Start a shell, Claude Code or Codex from New terminal. Quitting Mac Utils stops them."))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)  // centered in the space below, not in its own ideal width
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }
