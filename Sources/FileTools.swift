@@ -171,13 +171,13 @@ final class FileTools: ObservableObject {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.image, .pdf]; panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
-        panel.begin { if $0 == .OK { self.add(panel.urls) } }
+        Island.shared.present(panel) { if $0 == .OK { self.add(panel.urls) } }
     }
     func chooseDestination(then convert: Bool = false) {
         let panel = NSOpenPanel()
         panel.title = "Choose an export folder"
         panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.canCreateDirectories = true
-        panel.begin { if $0 == .OK { self.destination = panel.url; if convert { self.run() } } }
+        Island.shared.present(panel) { if $0 == .OK { self.destination = panel.url; if convert { self.run() } } }
     }
     func run() {
         guard !busy, !files.isEmpty else { return }

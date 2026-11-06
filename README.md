@@ -119,3 +119,15 @@ A window with a sidebar:
 ```
 
 The app icon (used on notifications) is `AppIcon.icns`, drawn by `icon.swift`. Delete the `.icns` and rebuild to regenerate it.
+
+## Agent notch
+
+Turn on **Settings → Island → Full agent notch** for session controls and built-in terminals. In **Terminal**, choose Shell, Claude Code or Codex and click **Start terminal**. It uses your home folder until you choose a different **Default folder**. Switching views keeps the process running; **Open terminal** brings it back. Quitting Mac Utils stops its terminals.
+
+Folder pickers temporarily hide the notch, then return to the same view after choosing a folder or cancelling. Dictation uses the existing Dictation settings page.
+
+For local checks, run `MacUtils --embedded-terminal-selftest`, `--terminal-render-selftest` or `--picker-selftest`. They use disposable sessions and do not install CLI hooks. Render checks compare repeated layout CPU/draw counts; picker checks cover native cancellation and view restoration, not Finder dragging. Add `--interactive` to the picker check to choose a folder and verify its accept path.
+
+## Contributing
+
+Keep personal agent instructions local. Never commit or merge `AGENTS.md` files into a PR; Git ignores them.

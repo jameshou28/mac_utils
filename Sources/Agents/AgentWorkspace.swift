@@ -94,7 +94,7 @@ struct AgentWorkspace: View {
                     HStack(alignment: .top) {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(provider.title).font(.headline)
-                            Text(installed ? "Connected. Restart sessions to apply." : provider == .gemini ? "Not connected" : "Not connected").foregroundStyle(.secondary)
+                            Text(installed ? "Connected. Restart sessions to apply." : "Not connected").foregroundStyle(.secondary)
                             Text(provider == .gemini ? "Status and activity. Answer requests in its terminal." : provider == .claude ? "Status, permissions, questions and plans." : "Status, activity and permissions. Needs Codex hooks turned on.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
@@ -313,7 +313,7 @@ struct IslandAgents: View {
                         .pickerStyle(.segmented).labelsHidden().fixedSize()
                 }
                 Spacer()
-                Button("All Sessions") { openSettingsPage(.agents) }.font(.caption)
+                Button("All sessions") { openSettingsPage(.agents) }.font(.caption)
             }
             if !small && tab == "Terminal" {
                 EmbeddedTerminalsView()  // a real terminal (SwiftTerm) running in the notch

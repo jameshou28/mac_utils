@@ -62,6 +62,7 @@ func agentPreview(directory: String) {
         shot(AgentWorkspace().background(Color(nsColor: .windowBackgroundColor)), "agents-plan", dark: dark)
         let session = Session(id: "terminal:preview", pid: getpid(), name: "mac-utils", cwd: "/Users/jake/Projects/mac-utils", account: "Codex", status: "running", waitingFor: nil, since: .now, agent: "Codex", terminalTTY: "/dev/ttys003")
         let console = TerminalConsole(session: session, output: "Codex\n\n› Fix the clipboard shortcut and check the native build.\n\n• Updated Sources/Clipboard.swift\n• Build passed. Ready for your next prompt.\n")
+        console.frozen = true
         console.draft = "Please check the empty-state layout as well."
         shot(VStack(alignment: .leading, spacing: 12) {
             AccountUsageView(compact: true)

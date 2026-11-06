@@ -1,2 +1,5 @@
 .build/
 *.app
+
+# Personal agent instructions stay local.
+AGENTS.md

@@ -8,7 +8,7 @@ struct FileToolsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("File Tools").font(.title3.weight(.semibold))
+                Text("File tools").font(.title3.weight(.semibold))
                 Spacer()
                 Button("Choose files") { model.choose() }.disabled(model.busy)
                 if !model.files.isEmpty { Button("Clear") { model.files = []; model.error = nil; model.message = ""; model.output = nil }.disabled(model.busy) }
@@ -87,8 +87,10 @@ struct FileToolsView: View {
             if model.busy { ProgressView().progressViewStyle(.linear).accessibilityLabel("Export in progress") }
             if !model.message.isEmpty { Text(model.message).font(.callout).textSelection(.enabled) }
             if let output = model.output { Button("Show in Finder") { NSWorkspace.shared.open(output) } }
-            Text("Runs on this Mac and never touches the originals. Exports drop metadata, use an image's first frame and fill JPEG transparency with white. PDFs follow the order above.")
-                .font(.caption).foregroundStyle(.secondary)
+            DisclosureGroup("Export details") {
+                Text("Originals stay unchanged. Images use the first frame and omit metadata. JPEG fills transparency with white. PDFs follow the file order above.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }.font(.caption)
             Spacer(minLength: 0)
         }
         .padding(16)
