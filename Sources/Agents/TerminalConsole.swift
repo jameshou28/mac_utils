@@ -30,6 +30,7 @@ enum TerminalControl {
         var started: Date
         var appPID: Int32
         var bundleID: String
+        var agent = ""  // "claude" / "codex": the program that must be in the tab's foreground before typing
     }
     private static let scriptLock = NSLock()
     private static var compiledScripts: [String: NSAppleScript] = [:]
@@ -40,7 +41,9 @@ enum TerminalControl {
               let bundle = app.bundleIdentifier, ["com.apple.Terminal", "com.googlecode.iterm2"].contains(bundle) else {
             throw AgentBridge.failure("Control works with Claude Code or Codex in Terminal or iTerm2. Use Open for other apps.")
         }
-        let target = Target(pid: session.pid, tty: identity.tty, started: identity.started, appPID: app.processIdentifier, bundleID: bundle)
+        let agent = AgentProvider.allCases.first { $0.title == session.agent }?.rawValue ?? ""
+        guard !agent.isEmpty else { throw AgentBridge.failure("Control works with Claude Code or Codex in Terminal or iTerm2. Use Open for other apps.") }
+        let target = Target(pid: session.pid, tty: identity.tty, started: identity.started, appPID: app.processIdentifier, bundleID: bundle, agent: agent)
         try validate(target)
         return target
     }
@@ -55,27 +58,31 @@ enum TerminalControl {
         }
     }
     static func script(bundleID: String) -> String {
+        // send/check refuse unless the agent is still the tab's foreground program, checked inside the terminal
+        // right before typing, so a reply can't land in a bare shell after the agent exits.
         if bundleID == "com.apple.Terminal" {
             return """
-            on controlterminal(theTTY, operation, inputText)
+            on controlterminal(theTTY, operation, inputText, agentName)
                 with timeout of 3 seconds
                     tell application id "com.apple.Terminal"
                         repeat with wi from 1 to count of windows
                             repeat with ti from 1 to count of tabs of window wi
                                 if tty of tab ti of window wi is theTTY then
-                                    if operation is "read" then
-                                        return (get contents of tab ti of window wi)
-                                    end if
-                                    if operation is "send" then
-                                        do script inputText in tab ti of window wi
-                                        return "Sent"
-                                    end if
+                                    if operation is "read" then return (get contents of tab ti of window wi)
                                     if operation is "select" then
                                         set selected of tab ti of window wi to true
                                         set index of window wi to 1
                                         activate
                                         return "Selected"
                                     end if
+                                    set procs to processes of tab ti of window wi
+                                    if (count of procs) is 0 then error "The agent isn't running in that tab anymore. Nothing was sent."
+                                    if (last item of procs) does not contain agentName then error "The agent isn't running in that tab anymore. Nothing was sent."
+                                    if operation is "send" then
+                                        do script inputText in tab ti of window wi
+                                        return "Sent"
+                                    end if
+                                    return "Checked"
                                 end if
                             end repeat
                         end repeat
@@ -86,20 +93,14 @@ enum TerminalControl {
             """
         }
         return """
-        on controlterminal(theTTY, operation, inputText)
+        on controlterminal(theTTY, operation, inputText, agentName)
             with timeout of 3 seconds
                 tell application id "com.googlecode.iterm2"
                     repeat with wi from 1 to count of windows
                         repeat with ti from 1 to count of tabs of window wi
                             repeat with si from 1 to count of sessions of tab ti of window wi
                                 if tty of session si of tab ti of window wi is theTTY then
-                                    if operation is "read" then
-                                        return (get contents of session si of tab ti of window wi)
-                                    end if
-                                    if operation is "send" then
-                                        tell session si of tab ti of window wi to write text inputText
-                                        return "Sent"
-                                    end if
+                                    if operation is "read" then return (get contents of session si of tab ti of window wi)
                                     if operation is "select" then
                                         select session si of tab ti of window wi
                                         select tab ti of window wi
@@ -107,6 +108,14 @@ enum TerminalControl {
                                         activate
                                         return "Selected"
                                     end if
+                                    tell session si of tab ti of window wi to set job to (variable named "jobName")
+                                    if job is missing value then error "The agent isn't running in that tab anymore. Nothing was sent."
+                                    if job does not contain agentName then error "The agent isn't running in that tab anymore. Nothing was sent."
+                                    if operation is "send" then
+                                        tell session si of tab ti of window wi to write text inputText
+                                        return "Sent"
+                                    end if
+                                    return "Checked"
                                 end if
                             end repeat
                         end repeat
@@ -117,9 +126,9 @@ enum TerminalControl {
         end controlterminal
         """
     }
-    static func arguments(tty: String, operation: String, text: String) -> NSAppleEventDescriptor {
+    static func arguments(tty: String, operation: String, text: String, agent: String = "") -> NSAppleEventDescriptor {
         let list = NSAppleEventDescriptor.list()
-        for (index, value) in [tty, operation, text].enumerated() { list.insert(NSAppleEventDescriptor(string: value), at: index + 1) }
+        for (index, value) in [tty, operation, text, agent].enumerated() { list.insert(NSAppleEventDescriptor(string: value), at: index + 1) }
         return list
     }
     static func validReply(_ text: String) -> Bool {
@@ -145,9 +154,9 @@ enum TerminalControl {
                                            targetDescriptor: nil, returnID: AEReturnID(kAutoGenerateReturnID), transactionID: AETransactionID(kAnyTransactionID))
         event.setParam(NSAppleEventDescriptor(string: "controlterminal"), forKeyword: AEKeyword(keyASSubroutineName))
         // Data stays in an AppleEvent parameter, never interpolated into script source or process arguments.
-        event.setParam(arguments(tty: target.tty, operation: operation, text: text), forKeyword: AEKeyword(keyDirectObject))
+        event.setParam(arguments(tty: target.tty, operation: operation, text: text, agent: target.agent), forKeyword: AEKeyword(keyDirectObject))
         try validate(target)
-        // shortcut: external terminals cannot atomically bind input to a PID; use agent-native IPC if exit-time atomicity is required.
+        // The script re-checks the tab's foreground program right before typing; only the terminal's own handling time remains.
         let result = script.executeAppleEvent(event, error: &error)
         if let error {
             let number = error[NSAppleScript.errorNumber] as? Int ?? 0
@@ -162,7 +171,7 @@ enum TerminalControl {
     static func press(_ key: TerminalKey, target: Target) throws {
         guard accessibilityTrusted() else { throw AgentBridge.failure("Key buttons need Accessibility access.") }
         _ = try perform("select", target: target)
-        try validate(target)
+        _ = try perform("check", target: target)  // agent still in the foreground, checked inside the terminal
         guard let down = CGEvent(keyboardEventSource: nil, virtualKey: key.code, keyDown: true),
               let up = CGEvent(keyboardEventSource: nil, virtualKey: key.code, keyDown: false) else { throw AgentBridge.failure("Couldn't create the terminal key event.") }
         down.flags = key == .interrupt ? .maskControl : []
@@ -185,7 +194,6 @@ final class TerminalConsole: ObservableObject {
     private var timer: Timer?
     private var reading = false
     private var viewers = 0
-    var frozen = false
     private let queue = DispatchQueue(label: "MacUtils.terminal-control", qos: .userInitiated)
     init(session: Session? = nil, output: String = "") {
         self.session = session
@@ -209,7 +217,7 @@ final class TerminalConsole: ObservableObject {
         else { timer?.invalidate(); timer = nil }
     }
     private func startRefreshing() {
-        guard !frozen, session != nil, timer == nil else { return }
+        guard session != nil, timer == nil else { return }
         refresh()
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.refresh() }
         timer?.tolerance = 0.5
