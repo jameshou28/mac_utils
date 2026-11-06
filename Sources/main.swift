@@ -151,7 +151,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         TextGrab.setUp()  // screen region → on-device OCR → clipboard, see TextGrab.swift
         if Feature.mixer.on { Mixer.shared.start() }  // per-app volume/output, see Mixer.swift
         Island.shared.setUp(openSettings: { [weak self] in self?.openSettings() })  // notch island, see Sources/Island
-        FileDropWheel.shared.start()
+        if Feature.fileTools.on { FileDropWheel.shared.start() }  // Shift-drag targets; global mouse monitor only while on
         QuickPanel.shared.setUp(openSettings: { [weak self] in self?.openSettings() })  // three-finger click ring, see QuickPanel.swift
         if Wifi.hotspotOn { Wifi.shared.start() }  // hotspot fallback watches link changes, see Wifi.swift
         BatteryMonitor.shared.registerMenuBar()  // see Battery.swift
@@ -665,13 +665,13 @@ if CommandLine.arguments.contains("--embedded-terminal-selftest") {
 if CommandLine.arguments.contains("--agent-selftest") { agentSelftests(); exit(0) }
 if CommandLine.arguments.contains("--files-selftest") { fileToolSelftests(); exit(0) }
 if CommandLine.arguments.contains("--terminal-control-selftest") {
-    let pure = NSAppleScript(source: "on controlterminal(theTTY, operation, inputText)\nreturn inputText\nend controlterminal")!
+    let pure = NSAppleScript(source: "on controlterminal(theTTY, operation, inputText, agentName)\nreturn inputText & agentName\nend controlterminal")!
     var pureError: NSDictionary?
     _ = pure.compileAndReturnError(&pureError)
     let event = NSAppleEventDescriptor(eventClass: AEEventClass(kASAppleScriptSuite), eventID: AEEventID(kASSubroutineEvent), targetDescriptor: nil,
                                       returnID: AEReturnID(kAutoGenerateReturnID), transactionID: AETransactionID(kAnyTransactionID))
     event.setParam(NSAppleEventDescriptor(string: "controlterminal"), forKeyword: AEKeyword(keyASSubroutineName))
-    event.setParam(TerminalControl.arguments(tty: "test", operation: "test", text: "roundtrip"), forKeyword: AEKeyword(keyDirectObject))
+    event.setParam(TerminalControl.arguments(tty: "test", operation: "test", text: "round", agent: "trip"), forKeyword: AEKeyword(keyDirectObject))
     let reply = pure.executeAppleEvent(event, error: &pureError)
     guard reply.stringValue == "roundtrip", pureError == nil else { print("Terminal argument round-trip failed"); exit(1) }
     var error: NSDictionary?
@@ -704,9 +704,6 @@ if CommandLine.arguments.contains("--agent-list-terminals") {
         print("\(session.agent) · pid \(session.pid) · \(session.terminalTTY ?? "unknown terminal") · \(session.name)")
     }
     exit(0)
-}
-if let i = CommandLine.arguments.firstIndex(of: "--agent-preview"), i + 1 < CommandLine.arguments.count {
-    agentPreview(directory: CommandLine.arguments[i + 1]); exit(0)
 }
 if CommandLine.arguments.contains("--selftest") { selftest(); exit(0) }
 // `--dictate-test <seconds>`: record from the mic, transcribe, print (checks the dictation pipeline without Fn)
