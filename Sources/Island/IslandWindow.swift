@@ -41,7 +41,8 @@ enum IslandMetrics {
     static var height: CGFloat { CGFloat(Prefs.d.object(forKey: "island.height") as? Double ?? Double(openHeight)) }
     static var agentHeight: CGFloat { CGFloat(Prefs.d.object(forKey: "island.agentHeight") as? Double ?? 560) }
     /// Tall enough for the open island plus the files view; the panel ignores the mouse outside the drawn shape.
-    static var windowHeight: CGFloat { max(Island.agentMode ? agentHeight : height, Feature.fileTools.on ? 620 : 0) + 70 }
+    /// Only as tall as the open island needs: the Files view's room only while it's showing.
+    static var windowHeight: CGFloat { max(Island.agentMode ? agentHeight : height, Island.shared.filesOpen ? 620 : 0) + 70 }
 }
 
 /// Open width: as wide as its modules need (no fixed cap), at least room for the header, at most the screen − 40.
@@ -140,7 +141,7 @@ final class IslandVM: ObservableObject {
     let screenFrame: NSRect, closed: CGSize, hasNotch: Bool
     @Published var open = false
     @Published var hovering = false
-    @Published var filesMode = false
+    @Published var filesMode = false { didSet { if filesMode != oldValue { Island.shared.filesModeChanged() } } }
     @Published var filesHeight: CGFloat = 320  // measured from the Files view, so the notch hugs it
     @Published var modules = Island.modules()
     let state = IslandState.shared
@@ -184,7 +185,9 @@ final class IslandVM: ObservableObject {
 final class IslandPanel: NSPanel {
     weak var vm: IslandVM?
     /// Only agent mode (typing into terminals) and the files view take the keyboard; otherwise clicks never steal focus.
-    override var canBecomeKey: Bool { Island.agentMode || vm?.filesMode == true }
+    /// Takes the keyboard only while open in Workspace or Files; a closed island must never hold focus
+    /// (Mission Control treats a key-capable panel like a normal window).
+    override var canBecomeKey: Bool { vm?.open == true && (Island.agentMode || vm?.filesMode == true) }
     override var canBecomeMain: Bool { false }
 }
 
@@ -315,7 +318,7 @@ final class Island {
                 if !inside && panel?.isKeyWindow == true { return }
                 if inside && (!Island.hoverOpen || IslandState.shared.banner != nil) { return }  // hovering a banner keeps it, doesn't open
                 vm.open = inside  // the view's own .animation(value: open) springs it, like boringNotch
-                if !inside { vm.filesMode = false }
+                if !inside { vm.filesMode = false; if let panel { Island.shared.dropKey(panel) } }
             }
             pending[key] = work
             DispatchQueue.main.asyncAfter(deadline: .now() + (inside ? Island.hoverDelay : 0.1), execute: work)
@@ -366,10 +369,21 @@ final class Island {
     }
     func finishInput() {
         for (panel, vm) in islands where panel.isKeyWindow {
-            panel.resignKey()
             vm.open = false
             vm.filesMode = false
+            dropKey(panel)
         }
+    }
+    /// A nonactivating panel keeps key status after it closes (resignKey only notifies); ordering it out and back drops it.
+    func dropKey(_ panel: IslandPanel) {
+        guard panel.isKeyWindow else { return }
+        panel.orderOut(nil); panel.orderFrontRegardless()
+    }
+    var filesOpen: Bool { islands.contains { $0.vm.filesMode } }
+    /// Grow the window before the Files view opens; shrink it after the close animation.
+    func filesModeChanged() {
+        if filesOpen { resize() }
+        else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { if !self.filesOpen { self.resize() } } }
     }
 
     /// Click on a closed island (when hover-open is off).
