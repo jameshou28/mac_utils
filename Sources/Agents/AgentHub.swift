@@ -46,7 +46,7 @@ final class AgentHub: ObservableObject {
             try? FileManager.default.removeItem(at: AgentBridge.root.appendingPathComponent("listener.json"))
             return
         }
-        if Date().timeIntervalSince(lastDiscovery) >= 10 { discoverTerminals() }
+        if Date().timeIntervalSince(lastDiscovery) >= 30 { discoverTerminals() }  // spawns ps; Refresh scans right away
         do {
             if hooksConnected {
                 try AgentBridge.write(JSONSerialization.data(withJSONObject: ["pid": Int(getpid()), "time": Date().timeIntervalSince1970]), to: AgentBridge.root.appendingPathComponent("listener.json"))
