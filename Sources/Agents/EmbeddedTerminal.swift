@@ -3,6 +3,7 @@ import SwiftUI
 import SwiftTerm
 
 final class EmbeddedTerminalView: LocalProcessTerminalView {
+    override var needsPanelToBecomeKey: Bool { true }  // a click in the terminal takes the keyboard, even in the notch
     override func setFrameSize(_ newSize: NSSize) {
         // SwiftTerm repaints and recalculates the terminal even when SwiftUI repeats the same size.
         guard frame.size != newSize else { return }
