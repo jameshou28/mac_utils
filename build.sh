@@ -51,17 +51,22 @@ if [ "${1:-}" = install ] && [ -z "$SIGN_ID" ]; then
   echo "Install requires an Apple Development signing identity so updates can retain macOS permission grants." >&2
   exit 1
 fi
-xattr -cr "$APP"  # iCloud Desktop adds xattrs that codesign rejects
-codesign --force --sign "${SIGN_ID:--}" "$APP/Contents/Frameworks/MediaRemoteAdapter.framework"
-# iCloud can re-add Finder info between steps; clear and retry once
-for i in 1 2 3 4 5; do codesign --force --sign "${SIGN_ID:--}" "$APP" && break; [ $i = 5 ] && exit 1; sleep 1; xattr -cr "$APP"; done
-codesign --verify --deep --strict "$APP"
-echo "built $PWD/$APP"
+# Sign a copy outside iCloud: the Desktop's file provider keeps re-adding Finder info that codesign rejects.
+rm -rf "$B/stage" && mkdir -p "$B/stage"
+ditto --norsrc --noextattr "$APP" "$B/stage/$APP"
+SIGNED="$B/stage/$APP"
+xattr -cr "$SIGNED"
+codesign --force --sign "${SIGN_ID:--}" "$SIGNED/Contents/Frameworks/MediaRemoteAdapter.framework"
+codesign --force --sign "${SIGN_ID:--}" "$SIGNED"
+codesign --verify --deep --strict "$SIGNED"
+echo "built $SIGNED"
 if [ "${1:-}" = install ]; then
   pkill -x MacUtils || true
   pkill -x MenubarAI || true  # the app's old name; quit it so the two don't both run
+  sleep 1  # let it exit, or open fails with -600
   mkdir -p ~/Applications
-  rm -rf ~/Applications/"Mac Utils.app" && cp -R "Mac Utils.app" ~/Applications/
+  rm -rf ~/Applications/"Mac Utils.app" && ditto "$SIGNED" ~/Applications/"Mac Utils.app"
+  codesign --verify --deep --strict ~/Applications/"Mac Utils.app"
   # re-register so Finder/Notification Center pick up icon changes
   /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f ~/Applications/"Mac Utils.app"
   open ~/Applications/"Mac Utils.app"
