@@ -3,6 +3,18 @@ import Foundation
 
 /// Read-only discovery of existing terminal CLIs. Never starts an agent or sends terminal input.
 enum TerminalAgents {
+    static func identity(_ pid: Int32) -> (tty: String, started: Date)? {
+        var process = kinfo_proc(), length = MemoryLayout<kinfo_proc>.stride
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
+        var bsd = proc_bsdinfo()
+        let size = MemoryLayout<proc_bsdinfo>.stride
+        guard sysctl(&mib, 4, &process, &length, nil, 0) == 0, length > 0,
+              proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &bsd, Int32(size)) == size,
+              bsd.pbi_uid == getuid(), let device = devname(process.kp_eproc.e_tdev, S_IFCHR) else { return nil }
+        let tty = String(cString: device)
+        guard tty.hasPrefix("tty") else { return nil }
+        return ("/dev/" + tty, Date(timeIntervalSince1970: Double(bsd.pbi_start_tvsec) + Double(bsd.pbi_start_tvusec) / 1_000_000))
+    }
     static func executable(_ pid: Int32) -> String? {
         var path = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
         guard proc_pidpath(pid, &path, UInt32(path.count)) > 0 else { return nil }
@@ -38,6 +50,7 @@ enum TerminalAgents {
             var parent = row.parent
             // Node/shims may wrap a CLI; show its outer terminal process once.
             for _ in 0..<30 {
+                if parent == getpid() { return false }
                 guard let ancestor = byPID[parent] else { break }
                 if ancestor.uid == uid && ancestor.provider == provider && ancestor.tty == row.tty { return false }
                 if ancestor.parent == parent { break }

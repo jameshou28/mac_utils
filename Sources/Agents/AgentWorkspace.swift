@@ -20,10 +20,10 @@ struct AgentWorkspace: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Picker("Agent workspace", selection: $tab) { Text("Sessions").tag("Sessions"); Text("Connections").tag("Connections") }
-                    .pickerStyle(.segmented).labelsHidden().frame(width: 240)
+                Picker("Agent workspace", selection: $tab) { Text("Sessions").tag("Sessions"); Text("Terminals").tag("Terminals"); Text("Connections").tag("Connections") }
+                    .pickerStyle(.segmented).labelsHidden().frame(width: 320)
                 Spacer()
-                if tab == "Sessions" { Text("Updated locally every second").font(.caption).foregroundStyle(.secondary) }
+                if tab == "Sessions" { Text("Activity every 2s · discovery every 10s").font(.caption).foregroundStyle(.secondary) }
             }
             if let error = hub.error {
                 HStack(alignment: .top) {
@@ -40,6 +40,7 @@ struct AgentWorkspace: View {
                 } description: { Text("Turn it on to monitor sessions and answer requests.") }
                 actions: { Button("Enable agent workspace") { Prefs.d.set(true, forKey: Feature.claude.key); hub.tick() } }
             } else if tab == "Connections" { connections }
+            else if tab == "Terminals" { EmbeddedTerminalsView() }
             else {
                 HStack {
                     TextField("Search projects or agents", text: $query).textFieldStyle(.roundedBorder)

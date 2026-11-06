@@ -1,5 +1,6 @@
 import Foundation
 import AppKit
+import SwiftUI
 
 /// A disposable echo process verifies native input without touching real agent sessions.
 func terminalFixtureTest() throws {
@@ -36,6 +37,13 @@ func terminalFixtureTest() throws {
     }
     guard let fixture else { throw AgentBridge.failure("The disposable terminal fixture wasn't detected.") }
     let target = try TerminalControl.target(fixture)
+    var replaced = target
+    replaced.started = .distantPast
+    do { try TerminalControl.validate(replaced); throw AgentBridge.failure("Reused identity was accepted.") }
+    catch { guard error.localizedDescription.contains("ended or changed") else { throw error } }
+    replaced = target; replaced.tty = "/dev/nonexistent-mac-utils-fixture"
+    do { try TerminalControl.validate(replaced); throw AgentBridge.failure("Wrong TTY was accepted.") }
+    catch { guard error.localizedDescription.contains("ended or changed") else { throw error } }
     let message = "mac-utils-fixture-\(UUID().uuidString) \"café\""
     _ = try TerminalControl.perform("send", text: message, target: target)
     var received = false
@@ -104,6 +112,25 @@ func agentSelftests() {
         assert(hover.contains(NSPoint(x: 500, y: 800)) && hover.contains(NSPoint(x: 500, y: 795)))
         assert(!hover.contains(NSPoint(x: 500, y: 793)) && !hover.contains(NSPoint(x: 300, y: 800)))
         assert(islandHoverRect(hitRect: hit, screenTop: 800, expanded: true) == hit, "Expanded island remains interactive below the trigger strip")
+        try AgentBridge.prepare(dir)
+        let hookSource = dir.appendingPathComponent("source")
+        let hookDestination = dir.appendingPathComponent("bin/refresh-test")
+        try Data("old hook".utf8).write(to: hookSource)
+        try AgentSetup.refreshExecutable(source: hookSource, destination: hookDestination)
+        let installedDate = try hookDestination.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+        try AgentSetup.refreshExecutable(source: hookSource, destination: hookDestination)
+        let unchangedDate = try hookDestination.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+        assert(unchangedDate == installedDate, "Unchanged hooks must not be rewritten")
+        try Data("updated hook".utf8).write(to: hookSource)
+        try AgentSetup.refreshExecutable(source: hookSource, destination: hookDestination)
+        let refreshed = try Data(contentsOf: hookDestination)
+        assert(refreshed == Data("updated hook".utf8), "App updates replace stale hook code")
+        let hookAttributes = try FileManager.default.attributesOfItem(atPath: hookDestination.path)
+        assert((hookAttributes[.posixPermissions] as? NSNumber)?.intValue == 0o700)
+        assert(!FileManager.default.fileExists(atPath: dir.appendingPathComponent("listener.json").path))
+        let passiveHub = AgentHub()
+        passiveHub.tick(); passiveHub.tick()
+        assert(!FileManager.default.fileExists(atPath: dir.appendingPathComponent("listener.json").path), "No heartbeat writes without connected hooks")
         let unrelated: [String: Any] = ["env": ["KEEP": "yes"], "hooks": ["Stop": [["matcher": "", "hooks": [["type": "command", "command": "echo keep"]]]]]]
         for provider in AgentProvider.allCases {
             let url = dir.appendingPathComponent("config/\(provider.rawValue).json")
@@ -188,4 +215,48 @@ func agentSelftests() {
         else { Prefs.d.removeObject(forKey: "dictation.enabled") }
         print("agent selftests ok: setup preservation, permissions, lifecycle, history, questions, decisions, expiry, defaults")
     } catch { fatalError("Agent selftest failed: \(error)") }
+}
+
+@MainActor
+func embeddedTerminalSelftest() throws {
+    _ = NSApplication.shared
+    let session = EmbeddedSession(name: "Isolated shell", executable: "/bin/zsh", args: ["-f"], directory: URL(fileURLWithPath: "/tmp"))
+    defer { session.terminal.terminate() }
+    func waitFor(_ check: () -> Bool) throws {
+        let deadline = Date().addingTimeInterval(5)
+        while !check(), Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.02)) }
+        guard check() else { throw AgentBridge.failure("Embedded terminal fixture timed out.") }
+    }
+    try waitFor { !session.terminal.getBufferAsData().isEmpty && session.terminal.process.running }
+    session.terminal.send(txt: "stty -echo; printf 'READY\\n'\r")
+    try waitFor { String(decoding: session.terminal.getBufferAsData(), as: UTF8.self).contains("READY\n") }
+    session.terminal.send(txt: "printf 'embedded caf\\303\\251\\n'\r")
+    func occurrences() -> Int {
+        String(decoding: session.terminal.getBufferAsData(), as: UTF8.self).components(separatedBy: "embedded café").count - 1
+    }
+    try waitFor { occurrences() == 1 }
+    session.terminal.sendKeyUp()
+    session.terminal.send(txt: "\r")
+    try waitFor { occurrences() == 2 }
+    let terminals = EmbeddedTerminals()
+    terminals.sessions = [session]; terminals.selection = session.id
+    for dark in [false, true] {
+        let host = NSHostingView(rootView: EmbeddedTerminalsView(terminals: terminals).padding(20)
+            .background(Color(nsColor: .windowBackgroundColor)).environment(\.colorScheme, dark ? .dark : .light))
+        host.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = host
+        host.frame = NSRect(x: 0, y: 0, width: 900, height: 600)
+        host.layoutSubtreeIfNeeded()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        try bitmap.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: "/tmp/mac-utils-embedded-\(dark ? "dark" : "light").png"))
+        window.orderOut(nil)
+    }
+    session.terminal.frame.size = NSSize(width: 640, height: 360)
+    session.terminal.send(txt: "exit 0\r")
+    try waitFor { !session.running }
+    assert(session.status == "Exited (0)")
+    print("Embedded PTY checks passed: shell launch, Unicode output, Enter, Up/history, resize and exit")
 }

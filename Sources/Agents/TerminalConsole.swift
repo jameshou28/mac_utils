@@ -31,19 +31,26 @@ enum TerminalControl {
         var appPID: Int32
         var bundleID: String
     }
+    private static let scriptLock = NSLock()
+    private static var compiledScripts: [String: NSAppleScript] = [:]
     static func target(_ session: Session) throws -> Target {
         guard let current = TerminalAgents.read().first(where: { $0.pid == session.pid }),
-              let tty = current.terminalTTY, let app = hostApp(current.pid),
+              !session.id.hasPrefix("terminal:") || current.since == session.since,
+              let identity = TerminalAgents.identity(session.pid), identity.started == current.since, let app = hostApp(session.pid),
               let bundle = app.bundleIdentifier, ["com.apple.Terminal", "com.googlecode.iterm2"].contains(bundle) else {
             throw AgentBridge.failure("Direct controls require an existing Claude/Codex session in Terminal or iTerm2. Use Open terminal for other hosts.")
         }
-        return Target(pid: current.pid, tty: tty, started: current.since, appPID: app.processIdentifier, bundleID: bundle)
+        let target = Target(pid: session.pid, tty: identity.tty, started: identity.started, appPID: app.processIdentifier, bundleID: bundle)
+        try validate(target)
+        return target
     }
     static func matches(_ target: Target, sessions: [Session]) -> Bool {
         sessions.contains { $0.pid == target.pid && $0.terminalTTY == target.tty && $0.since == target.started }
     }
     static func validate(_ target: Target) throws {
-        guard Feature.claude.on, matches(target, sessions: TerminalAgents.read()), hostApp(target.pid)?.processIdentifier == target.appPID else {
+        guard Feature.claude.on, let identity = TerminalAgents.identity(target.pid),
+              identity.tty == target.tty, identity.started == target.started,
+              hostApp(target.pid)?.processIdentifier == target.appPID else {
             throw AgentBridge.failure("This agent session ended or changed. Select its current session before sending input.")
         }
     }
@@ -122,14 +129,23 @@ enum TerminalControl {
     static func perform(_ operation: String, text: String = "", target: Target) throws -> String {
         if operation == "send", !validReply(text) { throw AgentBridge.failure("Use a nonempty reply under 1 MB without hidden control characters. Use the key buttons for navigation.") }
         try validate(target)
-        guard let script = NSAppleScript(source: script(bundleID: target.bundleID)) else { throw AgentBridge.failure("Couldn't prepare terminal controls.") }
+        scriptLock.lock()
+        defer { scriptLock.unlock() }
+        var error: NSDictionary?
+        let script: NSAppleScript
+        if let cached = compiledScripts[target.bundleID] { script = cached }
+        else {
+            guard let prepared = NSAppleScript(source: self.script(bundleID: target.bundleID)), prepared.compileAndReturnError(&error) else {
+                throw AgentBridge.failure(error?[NSAppleScript.errorMessage] as? String ?? "Couldn't compile terminal controls.")
+            }
+            compiledScripts[target.bundleID] = prepared
+            script = prepared
+        }
         let event = NSAppleEventDescriptor(eventClass: AEEventClass(kASAppleScriptSuite), eventID: AEEventID(kASSubroutineEvent),
                                            targetDescriptor: nil, returnID: AEReturnID(kAutoGenerateReturnID), transactionID: AETransactionID(kAnyTransactionID))
         event.setParam(NSAppleEventDescriptor(string: "controlterminal"), forKeyword: AEKeyword(keyASSubroutineName))
         // Data stays in an AppleEvent parameter, never interpolated into script source or process arguments.
         event.setParam(arguments(tty: target.tty, operation: operation, text: text), forKeyword: AEKeyword(keyDirectObject))
-        var error: NSDictionary?
-        guard script.compileAndReturnError(&error) else { throw AgentBridge.failure(error?[NSAppleScript.errorMessage] as? String ?? "Couldn't compile the terminal controls.") }
         try validate(target)
         // shortcut: external terminals cannot atomically bind input to a PID; use agent-native IPC if exit-time atomicity is required.
         let result = script.executeAppleEvent(event, error: &error)
@@ -182,7 +198,8 @@ final class TerminalConsole: ObservableObject {
         draft = drafts[session.id] ?? ""
         error = nil; notice = nil; output = ""
         refresh()
-        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.refresh() }
+        timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.refresh() }
+        timer?.tolerance = 0.5
         Island.shared.focusForInput()
     }
     func close() {

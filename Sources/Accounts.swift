@@ -89,9 +89,6 @@ func parseResetTime(_ s: String, tz: String?, now: Date) -> Date? {
 }
 
 func fetchClaudeUsage() -> Usage? {
-    guard let status = runTool("claude", ["auth", "status", "--json"], timeout: 5),
-          let account = try? JSONSerialization.jsonObject(with: Data(status.utf8)) as? [String: Any],
-          account["loggedIn"] as? Bool == true else { return nil }
     guard let out = runTool("claude", claudeUsageArgs, timeout: 30) else { return nil }
     let limits = parseClaudeUsage(out)
     return limits.isEmpty ? nil : Usage(source: "Claude", limits: limits, updated: Date())

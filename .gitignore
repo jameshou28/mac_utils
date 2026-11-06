@@ -1,2 +1,5 @@
 .build/
 *.app
+
+# Local agent instructions never belong in a PR.
+AGENTS.md

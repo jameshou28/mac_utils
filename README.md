@@ -5,6 +5,7 @@ A native agent workspace in your menu bar and notch, with the rest of your Mac u
 **Move your pointer to the top 6 pixels over the notch to open it.** Existing Claude Code and Codex terminal sessions appear automatically. Agents are the first default notch module. If enabled, the main menu bar icon opens Agents and right-click retains the usage dropdown; menu bar icons and desktop widgets can be hidden independently.
 
 - Follow existing Claude Code/Codex terminals automatically; optional hooks add detailed activity.
+- Start a shell, Claude Code or Codex inside **Agents → Terminals**. Switch between embedded sessions and use the full terminal keyboard directly. Sessions run until closed or Mac Utils quits.
 - Click **Control** to read and reply to an existing Terminal/iTerm2 session in the notch. Enter, Esc, arrows, Tab, Backspace and Ctrl+C controls are available with Accessibility permission.
 - See **remaining** five-hour/weekly quota whenever you open the notch; unavailable accounts show a sign-in route.
 - Allow or deny individual Claude/Codex permission requests. Review the full request in the notch before allowing it.
@@ -140,3 +141,9 @@ A window with a sidebar:
 The app icon (used on notifications) is `AppIcon.icns`, drawn by `icon.swift`. Delete the `.icns` and rebuild to regenerate it.
 
 The music module disappears when playback pauses or stops, including its closed-notch indicator. Removing the module also keeps it hidden during playback.
+
+## Contributing
+
+Keep personal agent instructions and setup notes local. Never commit or merge `AGENTS.md` files into pull requests; they are ignored by Git. Keep the README and product documentation useful to all users, without personal preferences or agent-browser instructions.
+
+Embedded terminals use SwiftTerm under the MIT license; see [its license](vendor/SwiftTerm-LICENSE.txt).

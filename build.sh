@@ -13,6 +13,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$B/release/MacUtils" "$APP/Contents/MacOS/"
 [ -f AppIcon.icns ] || swift icon.swift
 cp AppIcon.icns "$APP/Contents/Resources/"
+cp vendor/SwiftTerm-LICENSE.txt "$APP/Contents/Resources/"
 # Now Playing helper for the widget (vendor/mediaremote-adapter, BSD-3-Clause); built once, then bundled
 if [ ! -d "$B/mra"/MediaRemoteAdapter.framework ]; then
   cmake -S vendor/mediaremote-adapter -B "$B/mra" -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build "$B/mra" >/dev/null

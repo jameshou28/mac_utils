@@ -188,7 +188,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         }
     }
 
-    func applicationWillTerminate(_ n: Notification) { KeepAwake.shared.stop(); Mixer.shared.stopAll() }  // release assertion, undo lid setting
+    func applicationWillTerminate(_ n: Notification) { EmbeddedTerminals.shared.stopAll(); KeepAwake.shared.stop(); Mixer.shared.stopAll() }  // release assertion, undo lid setting
 
     func refresh() {
         guard Feature.claude.on else { return }
@@ -662,6 +662,9 @@ func selftest() {
 if let i = CommandLine.arguments.firstIndex(of: "--agent-hook"), i + 1 < CommandLine.arguments.count,
    let provider = AgentProvider(rawValue: CommandLine.arguments[i + 1]) {
     AgentBridge.runHook(provider); exit(0)
+}
+if CommandLine.arguments.contains("--embedded-terminal-selftest") {
+    do { try MainActor.assumeIsolated { try embeddedTerminalSelftest() } } catch { print(error.localizedDescription); exit(1) }; exit(0)
 }
 if CommandLine.arguments.contains("--agent-selftest") { agentSelftests(); exit(0) }
 if CommandLine.arguments.contains("--files-selftest") { fileToolSelftests(); exit(0) }

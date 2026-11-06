@@ -13,6 +13,8 @@ final class AgentHub: ObservableObject {
     @Published var nativeSessions: [Session] = []
     @Published var terminalSessions: [Session] = []
     private var discovering = false
+    private var lastDiscovery = Date.distantPast
+    private var hooksConnected = false
     private var timer: Timer?
     var frozen = false
     var sessions: [Session] {
@@ -27,8 +29,13 @@ final class AgentHub: ObservableObject {
     }
     func start() {
         guard timer == nil, !frozen else { return }
+        do {
+            if FileManager.default.fileExists(atPath: AgentSetup.executable.path) { try AgentSetup.refreshExecutable() }
+            hooksConnected = AgentProvider.allCases.contains { AgentSetup.installed($0) }
+        } catch { self.error = "Couldn't refresh agent hooks: \(error.localizedDescription)" }
         tick()
-        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
+        timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.tick() }
+        timer?.tolerance = 0.5
         HotKey.agents.action = { Island.shared.toggleAgents() }
         if Feature.claude.on && !HotKey.agents.registerSaved() { notice = "The agent shortcut is in use. Choose another in Connections." }
     }
@@ -39,9 +46,11 @@ final class AgentHub: ObservableObject {
             try? FileManager.default.removeItem(at: AgentBridge.root.appendingPathComponent("listener.json"))
             return
         }
-        discoverTerminals()
+        if Date().timeIntervalSince(lastDiscovery) >= 10 { discoverTerminals() }
         do {
-            try AgentBridge.write(JSONSerialization.data(withJSONObject: ["pid": Int(getpid()), "time": Date().timeIntervalSince1970]), to: AgentBridge.root.appendingPathComponent("listener.json"))
+            if hooksConnected {
+                try AgentBridge.write(JSONSerialization.data(withJSONObject: ["pid": Int(getpid()), "time": Date().timeIntervalSince1970]), to: AgentBridge.root.appendingPathComponent("listener.json"))
+            }
             let r = AgentBridge.records().sorted { $0.updated > $1.updated }
             let q = AgentBridge.files("requests").compactMap { AgentBridge.load(AgentRequest.self, from: $0) }.filter(\.pending).sorted { $0.created < $1.created }
             let native = readNativeSessions()
@@ -54,6 +63,7 @@ final class AgentHub: ObservableObject {
     func discoverTerminals() {
         guard !frozen, Feature.claude.on, !discovering else { return }
         discovering = true
+        lastDiscovery = Date()
         DispatchQueue.global(qos: .utility).async {
             let found = TerminalAgents.read()
             DispatchQueue.main.async {
@@ -75,6 +85,9 @@ final class AgentHub: ObservableObject {
     func connect(_ provider: AgentProvider, on: Bool) {
         do {
             try AgentSetup.set(provider, connect: on)
+            hooksConnected = AgentProvider.allCases.contains { AgentSetup.installed($0) }
+            if !hooksConnected { try? FileManager.default.removeItem(at: AgentBridge.root.appendingPathComponent("listener.json")) }
+            tick()
             notice = on ? "\(provider.title) connected. Restart its sessions to load hooks.\(provider == .codex ? " Review and trust the hooks in Codex; enable features.hooks if your version requires it." : "")" : "Mac Utils hooks removed from \(provider.title). Restart its sessions."
             error = nil
         } catch { self.error = "Couldn't update \(provider.title): \(error.localizedDescription)" }

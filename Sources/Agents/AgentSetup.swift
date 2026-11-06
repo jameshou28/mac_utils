@@ -44,15 +44,25 @@ enum AgentSetup {
         root["hooks"] = hooks
         return root
     }
+    /// Replace stale hook code on launch without changing CLI settings or reconnecting.
+    static func refreshExecutable(source: URL = URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL,
+                                  destination: URL = executable) throws {
+        guard source.path != destination.path else { throw AgentBridge.failure("Connect agents from the Mac Utils app.") }
+        let data = try Data(contentsOf: source, options: .mappedIfSafe)
+        if (try? Data(contentsOf: destination, options: .mappedIfSafe)) == data,
+           FileManager.default.isExecutableFile(atPath: destination.path) { return }
+        try AgentBridge.prepare(destination.deletingLastPathComponent())
+        let temporary = destination.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: temporary) }
+        guard FileManager.default.createFile(atPath: temporary.path, contents: data, attributes: [.posixPermissions: 0o700]),
+              rename(temporary.path, destination.path) == 0 else { throw AgentBridge.failure("Couldn't refresh the hook executable. Retry launching Mac Utils.") }
+    }
     static func set(_ provider: AgentProvider, connect: Bool, at url: URL? = nil, copyExecutable: Bool = true) throws {
         let url = url ?? provider.config
         let original = try config(at: url)
         let updated = try merged(original, provider: provider, connect: connect)
         if connect && copyExecutable {
-            let source = URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL
-            guard source.path != executable.path else { throw AgentBridge.failure("Connect agents from the Mac Utils app.") }
-            try AgentBridge.write(Data(contentsOf: source), to: executable)
-            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+            try refreshExecutable()
         }
         let data = try JSONSerialization.data(withJSONObject: updated, options: [.prettyPrinted, .sortedKeys])
         // Refuse an intervening edit instead of replacing another tool's changes.
