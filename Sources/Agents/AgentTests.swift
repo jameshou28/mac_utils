@@ -127,6 +127,13 @@ func agentSelftests() {
         try AgentSetup.refreshExecutable(source: hookSource, destination: hookDestination)
         let refreshed = try Data(contentsOf: hookDestination)
         assert(refreshed == Data("updated hook".utf8), "App updates replace stale hook code")
+        // The real binary, copied out of its bundle, still runs (hardened runtime kills an unsigned copy: exit 137)
+        let realHook = dir.appendingPathComponent("bin/real-hook")
+        try AgentSetup.refreshExecutable(source: URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath(), destination: realHook)
+        let hookRun = Process(); hookRun.executableURL = realHook; hookRun.arguments = ["--agent-hook", "claude"]
+        hookRun.standardInput = Pipe(); hookRun.standardOutput = FileHandle.nullDevice; hookRun.standardError = FileHandle.nullDevice
+        try hookRun.run(); (hookRun.standardInput as! Pipe).fileHandleForWriting.closeFile(); hookRun.waitUntilExit()
+        precondition(hookRun.terminationStatus == 0, "Copied hook executable runs (exit \(hookRun.terminationStatus))")
         let hookAttributes = try FileManager.default.attributesOfItem(atPath: hookDestination.path)
         assert((hookAttributes[.posixPermissions] as? NSNumber)?.intValue == 0o700)
         assert(!FileManager.default.fileExists(atPath: dir.appendingPathComponent("listener.json").path))
