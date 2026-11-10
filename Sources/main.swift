@@ -144,6 +144,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         desk.closeSettings = { [weak self] in self?.settingsWindow?.close() }
         ClaudeStore.shared.refreshUsage = { [weak self] in self?.fetchUsage() }
         AgentHub.shared.start()
+        Updater.shared.start()  // GitHub Releases → update prompt, see Updater.swift
         desk.start()  // desktop widgets, see Sources/Desk
         Notepad.shared.setUp()  // global shortcut, see Notepad.swift
         Clipboard.shared.setUp()  // history + ⌃⌥⌘V, see Clipboard.swift
@@ -663,6 +664,7 @@ if CommandLine.arguments.contains("--embedded-terminal-selftest") {
     do { try MainActor.assumeIsolated { try embeddedTerminalSelftest() } } catch { print(error.localizedDescription); exit(1) }; exit(0)
 }
 if CommandLine.arguments.contains("--agent-selftest") { agentSelftests(); exit(0) }
+if CommandLine.arguments.contains("--update-selftest") { updateSelftests(); exit(0) }
 if CommandLine.arguments.contains("--files-selftest") { fileToolSelftests(); exit(0) }
 if CommandLine.arguments.contains("--terminal-control-selftest") {
     let pure = NSAppleScript(source: "on controlterminal(theTTY, operation, inputText, agentName)\nreturn inputText & agentName\nend controlterminal")!

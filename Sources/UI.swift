@@ -396,8 +396,11 @@ struct SettingsView: View {
             }
             .navigationSplitViewColumnWidth(200)
             .safeAreaInset(edge: .bottom) {
-                Button { quitApp() } label: { Label("Quit Mac Utils", systemImage: "power").frame(maxWidth: .infinity, alignment: .leading) }
-                    .buttonStyle(.borderless).foregroundStyle(.secondary).padding(.horizontal, 16).padding(.vertical, 10)
+                VStack(alignment: .leading, spacing: 8) {
+                    UpdateButton()
+                    Button { quitApp() } label: { Label("Quit Mac Utils", systemImage: "power").frame(maxWidth: .infinity, alignment: .leading) }
+                }
+                .buttonStyle(.borderless).foregroundStyle(.secondary).padding(.horizontal, 16).padding(.vertical, 10)
             }
         } detail: {
             SettingsDetail(page: page).toolbar(removing: .title)
@@ -405,6 +408,21 @@ struct SettingsView: View {
         .frame(width: 900, height: 660)
         .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in tick += 1 }
         .tint(Color(nsColor: NSColor(hex: accentHex) ?? accentNS))  // switches, sliders, selection follow the app accent
+    }
+}
+
+/// Settings sidebar: "Update to X" when one is out, else "Check for Updates" with the result under it.
+struct UpdateButton: View {
+    @ObservedObject var updater = Updater.shared
+    var body: some View {
+        Button { updater.available == nil ? updater.check(manual: true) : updater.prompt() } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Label(updater.available.map { "Update to \($0.version)" } ?? "Check for Updates", systemImage: "arrow.down.circle")
+                    .foregroundStyle(updater.available == nil ? Color.secondary : Color.accentColor)
+                Text(updater.status.isEmpty ? "Version \(Updater.current ?? "dev")" : updater.status)
+                    .font(.caption).foregroundStyle(.tertiary).padding(.leading, 26)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 }
 

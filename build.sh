@@ -4,6 +4,9 @@ set -euo pipefail
 cd "$(dirname "$0")"
 # Build outside the project: iCloud's file provider can block reads under ~/Desktop (.build/manifest.pif hung swift-build).
 B="$HOME/Library/Caches/menubarai-build"
+# Version shown in the app and compared by the updater: VERSION=1.2.0 ./build.sh (release.sh sets it), else the latest tag.
+VERSION="${VERSION:-$(git describe --tags --abbrev=0 2>/dev/null | sed 's/^v//')}"
+VERSION="${VERSION:-0.0.0}"
 swift run --scratch-path "$B" -c debug MacUtils --selftest
 "$B/debug/MacUtils" --files-selftest
 swift build --scratch-path "$B" -c release
@@ -21,7 +24,7 @@ fi
 mkdir -p "$APP/Contents/Frameworks"
 cp -R "$B/mra"/MediaRemoteAdapter.framework "$APP/Contents/Frameworks/"
 cp vendor/mediaremote-adapter/bin/mediaremote-adapter.pl "$APP/Contents/Resources/"
-cat > "$APP/Contents/Info.plist" <<'PLIST'
+cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -31,8 +34,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>CFBundleExecutable</key><string>MacUtils</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.0</string>
-  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleShortVersionString</key><string>$VERSION</string>
+  <key>CFBundleVersion</key><string>$VERSION</string>
   <key>LSMinimumSystemVersion</key><string>26.0</string>
   <key>NSCalendarsFullAccessUsageDescription</key><string>Mac Utils shows your upcoming events.</string>
   <key>NSAudioCaptureUsageDescription</key><string>Mac Utils changes per-app volume and output.</string>
