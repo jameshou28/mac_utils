@@ -81,10 +81,6 @@ final class IslandState: ObservableObject {
     @Published private(set) var activity: IslandActivity?
     @Published private(set) var banner: IslandBanner?
     private var bannerTimer: DispatchWorkItem?
-    @Published var shelf: [URL] = (Prefs.d.stringArray(forKey: "island.shelf") ?? []).map { URL(fileURLWithPath: $0) }
-        .filter { FileManager.default.fileExists(atPath: $0.path) } {
-        didSet { Prefs.d.set(shelf.map(\.path), forKey: "island.shelf") }
-    }
     private var lastPlaying = Date.distantPast
     private var timer: Timer?
 

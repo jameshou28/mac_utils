@@ -671,19 +671,19 @@ struct IslandBattery: View {
 
 struct IslandShelf: View {
     var small = false
-    @ObservedObject var s = IslandState.shared
+    @ObservedObject var s = FileTools.shared  // same list as the Files view
     @State private var targeted = false
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 islandCaption("Shelf")
                 Spacer()
-                if !s.shelf.isEmpty { Button("Clear") { s.shelf = [] }.buttonStyle(.plain).font(.system(size: 10)).foregroundStyle(.gray) }
+                if !s.files.isEmpty { Button("Clear") { s.files = [] }.buttonStyle(.plain).font(.system(size: 10)).foregroundStyle(.gray) }
             }
             ZStack {
                 RoundedRectangle(cornerRadius: 12).strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [5]))
                     .foregroundStyle(targeted ? accent : .white.opacity(0.2))
-                if s.shelf.isEmpty {
+                if s.files.isEmpty {
                     VStack(spacing: 4) {
                         Image(systemName: "tray.and.arrow.down").font(.system(size: 20)).foregroundStyle(.gray)
                         Text("Drop files here").font(.system(size: 11)).foregroundStyle(.gray)
@@ -691,7 +691,7 @@ struct IslandShelf: View {
                 } else {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
-                            ForEach(s.shelf, id: \.self) { u in
+                            ForEach(s.files, id: \.self) { u in
                                 VStack(spacing: 2) {
                                     Image(nsImage: NSWorkspace.shared.icon(forFile: u.path)).resizable().frame(width: 40, height: 40)
                                     Text(u.lastPathComponent).font(.system(size: 9)).lineLimit(1).frame(width: 56)
@@ -700,7 +700,7 @@ struct IslandShelf: View {
                                 .onTapGesture(count: 2) { NSWorkspace.shared.open(u) }
                                 .contextMenu {
                                     Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([u]) }
-                                    Button("Remove") { s.shelf.removeAll { $0 == u } }
+                                    Button("Remove") { s.files.removeAll { $0 == u } }
                                 }
                             }
                         }
@@ -708,15 +708,7 @@ struct IslandShelf: View {
                     }
                 }
             }
-            .onDrop(of: [.fileURL], isTargeted: $targeted) { providers in
-                for p in providers {
-                    _ = p.loadObject(ofClass: URL.self) { u, _ in
-                        guard let u else { return }
-                        DispatchQueue.main.async { if !s.shelf.contains(u) { s.shelf.append(u) } }
-                    }
-                }
-                return true
-            }
+            .onDrop(of: [.fileURL], isTargeted: $targeted) { s.receive($0) }
         }
     }
 }

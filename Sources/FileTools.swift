@@ -25,12 +25,13 @@ struct FileExportOptions {
 enum FileConverter {
     static func failure(_ text: String) -> NSError { NSError(domain: "MacUtils.Files", code: 1, userInfo: [NSLocalizedDescriptionKey: text]) }
     static func isPDF(_ url: URL) -> Bool { url.pathExtension.lowercased() == "pdf" }
+    static func canConvert(_ url: URL) -> Bool { (try? validate([url])) != nil }
     static func validate(_ urls: [URL]) throws {
         guard !urls.isEmpty else { throw failure("Choose at least one image or PDF.") }
         for url in urls {
             guard url.isFileURL, let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isReadableKey]),
                   values.isRegularFile == true, values.isReadable == true else { throw failure("Can't read \(url.lastPathComponent).") }
-            guard isPDF(url) || CGImageSourceCreateWithURL(url as CFURL, nil) != nil else { throw failure("\(url.lastPathComponent) isn't a supported image or PDF.") }
+            guard isPDF(url) || CGImageSourceCreateWithURL(url as CFURL, nil).flatMap(CGImageSourceGetType) != nil else { throw failure("\(url.lastPathComponent) isn't a supported image or PDF.") }
         }
     }
     static func image(_ url: URL, maxEdge: Int) throws -> CGImage {
@@ -157,7 +158,12 @@ enum FileConverter {
 
 final class FileTools: ObservableObject {
     static let shared = FileTools()
-    @Published var files: [URL] = []
+    /// Doubles as the shelf: holds any file, persisted, drag rows back out. Only images/PDFs get converted.
+    @Published var files: [URL] = (Prefs.d.stringArray(forKey: "island.shelf") ?? []).map { URL(fileURLWithPath: $0) }
+        .filter { FileManager.default.fileExists(atPath: $0.path) } {
+        didSet { Prefs.d.set(files.map(\.path), forKey: "island.shelf") }
+    }
+    var convertible: [URL] { files.filter(FileConverter.canConvert) }  // ponytail: re-sniffs each file per call; cache if shelves get big
     @Published var format = FileExport.png
     @Published var maxEdge = 0
     @Published var quality = 0.85
@@ -167,27 +173,27 @@ final class FileTools: ObservableObject {
     @Published var error: String?
     @Published var output: [URL] = []
     @Published var destination: URL?
-    var formats: [FileExport] { FileExport.available.filter { $0 != .text || (!files.isEmpty && files.allSatisfy(FileConverter.isPDF)) } }
+    var formats: [FileExport] { let c = convertible; return FileExport.available.filter { $0 != .text || (!c.isEmpty && c.allSatisfy(FileConverter.isPDF)) } }
     func add(_ urls: [URL]) {
         guard !busy else { return }
-        do {
-            try FileConverter.validate(urls)
-            for url in urls where !files.contains(url) { files.append(url) }
-            if !formats.contains(format) { format = .png }
-            error = nil; output = []; message = ""
-        } catch { self.error = error.localizedDescription }
+        for url in urls where url.isFileURL && FileManager.default.fileExists(atPath: url.path) && !files.contains(url) { files.append(url) }
+        if !formats.contains(format) { format = .png }
+        error = nil; output = []; message = ""
     }
-    func chooseDestination(then convert: Bool = false, quick: Bool = false) {
+    func chooseDestination(then convert: [URL]? = nil, quick: Bool = false) {
         let panel = NSOpenPanel()
         panel.title = "Choose an export folder"
         panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.canCreateDirectories = true
-        Island.shared.present(panel) { if $0 == .OK { self.destination = panel.url; if convert { self.run(quick: quick) } } }
+        Island.shared.present(panel) { if $0 == .OK { self.destination = panel.url; if let convert { self.run(convert, quick: quick) } } }
     }
     /// quick: a Shift-drag drop. Success is a notch banner (click it for Finder); only errors open the Files view.
-    func run(quick: Bool = false) {
-        guard !busy, !files.isEmpty else { return }
-        guard let destination else { chooseDestination(then: true, quick: quick); return }
-        let inputs = files, options = FileExportOptions(format: format, maxEdge: maxEdge, quality: quality, dpi: dpi)
+    /// inputs: defaults to the shelf's convertible files; a Shift-drag passes its own so the shelf is left alone.
+    func run(_ inputs: [URL]? = nil, quick: Bool = false) {
+        let inputs = inputs ?? convertible
+        guard !busy else { return }
+        guard !inputs.isEmpty else { error = "Nothing here to convert. Add an image or PDF."; return }
+        guard let destination else { chooseDestination(then: inputs, quick: quick); return }
+        let options = FileExportOptions(format: format, maxEdge: maxEdge, quality: quality, dpi: dpi)
         busy = true; error = nil; output = []; message = "Starting…"
         DispatchQueue.global(qos: .userInitiated).async {
             let result = Result { try FileConverter.convert(inputs, into: destination, options: options) { text in DispatchQueue.main.async { self.message = text } } }
@@ -204,8 +210,8 @@ final class FileTools: ObservableObject {
                         } else { NSWorkspace.shared.activateFileViewerSelecting(output) }
                     }
                 case .failure(let error):
+                    if quick { self.add(inputs); Island.shared.openFiles() }  // add() clears error, so set it after
                     self.error = error.localizedDescription; self.message = ""
-                    if quick { Island.shared.openFiles() }
                 }
             }
         }
@@ -225,9 +231,9 @@ final class FileTools: ObservableObject {
             guard !self.busy else { return }
             let urls = loaded.keys.sorted().compactMap { loaded[$0] }
             guard !urls.isEmpty else { self.error = "Couldn't read those files."; return }
-            if let format { self.files = []; self.format = format }
-            self.add(urls)
-            if format != nil { if self.error == nil { self.run(quick: true) } else { Island.shared.openFiles() } }
+            guard let format else { self.add(urls); return }
+            self.format = format
+            do { try FileConverter.validate(urls); self.run(urls, quick: true) } catch { self.add(urls); self.error = error.localizedDescription; Island.shared.openFiles() }
         }
         return true
     }
