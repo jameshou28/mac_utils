@@ -315,6 +315,13 @@ func featureShots(_ shot: (AnyView, String) -> Void) {
     shot(AnyView(SettingsDetail(page: .clipboard).frame(width: 700, height: 500).background(Color(nsColor: .windowBackgroundColor))), "settings-detail")
     shot(AnyView(RingView(tiles: QuickTile.defaults + [.app(path: "/Applications/Safari.app")], radius: 100, preview: true)
         .background(LinearGradient(colors: [.indigo, .teal], startPoint: .top, endPoint: .bottom))), "quick-ring")
+    do {  // Files view after an export: file rows, captioned controls, status line
+        let ft = FileTools.shared, saved = (ft.files, ft.message, ft.output)
+        ft.files = ["/System/Library/Desktop Pictures/Mac Blue.heic", "/System/Library/Templates/Data/Library/User Pictures/Animals/Eagle.heic"].map { URL(fileURLWithPath: $0) }
+        ft.message = "Exported 2 files. Originals unchanged."; ft.output = URL(fileURLWithPath: NSTemporaryDirectory())
+        shot(AnyView(FileToolsView(inset: 16).frame(width: 640).background(.black).environment(\.colorScheme, .dark)), "files-view")
+        (ft.files, ft.message, ft.output) = saved
+    }
     if let screen = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.main {
         NowPlaying.shared.start(); Events.shared.start(); ClaudeStore.shared.start(); Weather.shared.start(); Wifi.shared.start()
         RunLoop.main.run(until: Date().addingTimeInterval(2.5))  // let now playing / calendar / weather arrive
