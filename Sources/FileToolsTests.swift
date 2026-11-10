@@ -78,13 +78,18 @@ func fileToolSelftests() {
         assert(after.count == before, "Failed batches don't publish partial output")
         // Shift-drag drop path: converts straight into the folder and reports with a banner, without opening the Files view
         let tools = FileTools.shared, saved = (tools.files, tools.destination, tools.format)
-        tools.files = [input]; tools.destination = destination; tools.format = .jpeg
-        tools.run(quick: true)
+        let note = root.appendingPathComponent("note.txt"); try "shelf".write(to: note, atomically: true, encoding: .utf8)
+        tools.files = []; tools.add([note, input, note])
+        assert(tools.files == [note, input] && tools.error == nil, "Shelf keeps any file, once")
+        assert(tools.convertible == [input], "Only images/PDFs get converted")
+        tools.files = [note]; tools.destination = destination; tools.format = .jpeg
+        tools.run([input], quick: true)  // Shift-drag converts its own files and leaves the shelf alone
         let deadline = Date().addingTimeInterval(10)
         while tools.busy && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
         assert(tools.error == nil && tools.output.count == 1 && tools.output[0].deletingLastPathComponent().path == destination.path, "Quick convert lands in the folder")
         if Island.enabled { assert(IslandState.shared.banner?.title == "Exported 1 file", "Quick convert shows a banner") }
         assert(!Island.shared.filesOpen, "Quick convert doesn't open the Files view")
+        assert(tools.files == [note], "Quick convert doesn't touch the shelf")
         (tools.files, tools.destination, tools.format) = saved
         let unchanged = try Data(contentsOf: input)
         assert(unchanged == original, "Original bytes remain unchanged")

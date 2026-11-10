@@ -18,8 +18,8 @@ struct FileToolsView: View {
                 if model.files.isEmpty {
                     VStack(spacing: 8) {
                         Image(systemName: "doc.on.doc").font(.system(size: 24)).foregroundStyle(.secondary)
-                        Text("Drop images or PDFs here").font(.headline)
-                        Text("Or hold Shift while dragging anywhere.").font(.callout).foregroundStyle(.secondary)
+                        Text("Drop files here to keep them").font(.headline)
+                        Text("Drag them out when you need them.").font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     }.frame(maxWidth: .infinity, minHeight: 120)
                 } else {
                     List {
@@ -32,8 +32,13 @@ struct FileToolsView: View {
                                     Text(ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)).font(.caption).foregroundStyle(.secondary).monospacedDigit()
                                 }
                                 Button { model.files.removeAll { $0 == url } } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
-                                    .buttonStyle(.plain).disabled(model.busy).help("Remove \(url.lastPathComponent) from this export")
-                                    .accessibilityLabel("Remove \(url.lastPathComponent) from export")
+                                    .buttonStyle(.plain).disabled(model.busy).help("Remove \(url.lastPathComponent) from the shelf")
+                                    .accessibilityLabel("Remove \(url.lastPathComponent) from the shelf")
+                            }
+                            .itemProvider { NSItemProvider(contentsOf: url) }  // drag out to Finder/apps; List keeps onMove for reordering
+                            .contextMenu {
+                                Button("Open") { NSWorkspace.shared.open(url) }
+                                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
                             }
                         }
                         .onMove { from, to in if !model.busy { model.files.move(fromOffsets: from, toOffset: to) } }
@@ -86,13 +91,9 @@ struct FileToolsView: View {
                         NSPasteboard.general.setString(model.files.map(\.path).joined(separator: "\n"), forType: .string)
                         model.message = "Copied."
                     }
-                    Button("Add to shelf") {
-                        for url in model.files where !IslandState.shared.shelf.contains(url) { IslandState.shared.shelf.append(url) }
-                        model.message = "Added to the shelf."
-                    }
                     Spacer()
                     Button(model.busy ? "Exporting…" : model.format == .pdf ? "Create PDF" : "Convert files") { model.run() }
-                        .buttonStyle(.borderedProminent).disabled(model.busy).keyboardShortcut(.return, modifiers: .command)
+                        .buttonStyle(.borderedProminent).disabled(model.busy || model.convertible.isEmpty).keyboardShortcut(.return, modifiers: .command)
                 }
             }
             if model.busy { ProgressView().progressViewStyle(.linear).accessibilityLabel("Export in progress") }
@@ -133,13 +134,13 @@ final class FileDropWheel {
     }
     func stop() { hide(); monitors.forEach(NSEvent.removeMonitor); monitors = [] }
     func hide() { panel?.orderOut(nil); panel = nil }
-    /// A drag that started after the last mouse-down is carrying image/PDF files (the island opens Files for it).
+    /// A drag that started after the last mouse-down is carrying files (the island opens Files, which is also the shelf).
     func dragHasFiles() -> Bool {
         let board = NSPasteboard(name: .drag), change = board.changeCount
         guard change != boardChange else { return false }
         if change == checked.change { return checked.files }  // drag events repeat many times a second: read each drag once
         let files = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
-        checked = (change, !files.isEmpty && (try? FileConverter.validate(files)) != nil)
+        checked = (change, !files.isEmpty)
         return checked.files
     }
     private var checked = (change: -1, files: false)
