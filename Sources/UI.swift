@@ -395,6 +395,10 @@ struct SettingsView: View {
                 if let first = SettingsPage.groups.flatMap({ g in g.pages.filter { $0.matches(query, group: g.title) } }).first { page = first }
             }
             .navigationSplitViewColumnWidth(200)
+            .safeAreaInset(edge: .bottom) {
+                Button { quitApp() } label: { Label("Quit Mac Utils", systemImage: "power").frame(maxWidth: .infinity, alignment: .leading) }
+                    .buttonStyle(.borderless).foregroundStyle(.secondary).padding(.horizontal, 16).padding(.vertical, 10)
+            }
         } detail: {
             SettingsDetail(page: page).toolbar(removing: .title)
         }
@@ -402,6 +406,20 @@ struct SettingsView: View {
         .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in tick += 1 }
         .tint(Color(nsColor: NSColor(hex: accentHex) ?? accentNS))  // switches, sliders, selection follow the app accent
     }
+}
+
+/// Quit from the island or Settings. Running notch terminals stop with the app, so ask first when there are any.
+@MainActor func quitApp() {
+    let running = EmbeddedTerminals.shared.sessions.filter(\.running).count
+    if running > 0 {
+        let alert = NSAlert()
+        alert.messageText = "Quit Mac Utils?"
+        alert.informativeText = "\(running) terminal\(running == 1 ? "" : "s") in the notch will stop."
+        alert.addButton(withTitle: "Quit"); alert.addButton(withTitle: "Cancel")
+        NSApp.activate()
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+    }
+    NSApp.terminate(nil)
 }
 
 /// App name big on top, the page's name under it, then the page.

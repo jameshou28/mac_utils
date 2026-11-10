@@ -274,6 +274,7 @@ struct OpenIsland: View {
                     if vm.filesMode { vm.filesMode = false } else { vm.filesMode = true; Island.shared.focusForInput() }
                 }.font(.caption).help(vm.filesMode ? "Back to the island" : "Convert images and PDFs")
             }
+            headerButton("power") { quitApp() }.help("Quit Mac Utils")
             headerButton("gearshape") { Prefs.d.set(SettingsPage.island.rawValue, forKey: "settingsPage"); vm.openSettings() }
                 .help("Island settings")
         }
