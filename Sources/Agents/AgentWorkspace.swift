@@ -94,9 +94,9 @@ struct AgentWorkspace: View {
                     HStack(alignment: .top) {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(provider.title).font(.headline)
-                            if provider != .gemini { Text(provider == .claude ? accounts.claude : accounts.codex).foregroundStyle(.secondary) }
+                            if provider != .agy { Text(provider == .claude ? accounts.claude : accounts.codex).foregroundStyle(.secondary) }
                             Text("Notch controls: " + (installed ? "On. Restart its sessions to apply." : "Off")).foregroundStyle(.secondary)
-                            Text(provider == .gemini ? "Status and activity. Answer requests in its terminal." : provider == .claude ? "Status, permissions, questions and plans." : "Status, activity and permissions. Needs Codex hooks turned on.")
+                            Text(provider == .agy ? "Status and activity. Answer requests in its terminal." : provider == .claude ? "Status, permissions, questions and plans." : "Status, activity and permissions. Needs Codex hooks turned on.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
