@@ -318,7 +318,7 @@ func featureShots(_ shot: (AnyView, String) -> Void) {
     do {  // Files view after an export: file rows, captioned controls, status line
         let ft = FileTools.shared, saved = (ft.files, ft.message, ft.output)
         ft.files = ["/System/Library/Desktop Pictures/Mac Blue.heic", "/System/Library/Templates/Data/Library/User Pictures/Animals/Eagle.heic"].map { URL(fileURLWithPath: $0) }
-        ft.message = "Exported 2 files. Originals unchanged."; ft.output = URL(fileURLWithPath: NSTemporaryDirectory())
+        ft.message = "Exported 2 files. Originals unchanged."; ft.output = ft.files
         shot(AnyView(FileToolsView(inset: 16).frame(width: 640).background(.black).environment(\.colorScheme, .dark)), "files-view")
         (ft.files, ft.message, ft.output) = saved
     }

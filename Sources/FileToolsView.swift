@@ -11,7 +11,7 @@ struct FileToolsView: View {
             HStack {
                 Text("File Tools").font(.title3.weight(.semibold))
                 Spacer()
-                if !model.files.isEmpty { Button("Clear") { model.files = []; model.error = nil; model.message = ""; model.output = nil }.disabled(model.busy) }
+                if !model.files.isEmpty { Button("Clear") { model.files = []; model.error = nil; model.message = ""; model.output = [] }.disabled(model.busy) }
             }
             if let error = model.error { Label(error, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.red).textSelection(.enabled) }
             Group {
@@ -100,7 +100,7 @@ struct FileToolsView: View {
                 HStack(spacing: 6) {
                     if !model.busy { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
                     Text(model.message).foregroundStyle(.secondary).textSelection(.enabled)
-                    if let output = model.output { Button("Show in Finder") { NSWorkspace.shared.open(output) }.buttonStyle(.link) }
+                    if !model.output.isEmpty { Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting(model.output) }.buttonStyle(.link) }
                 }.font(.callout)
             }
             Spacer(minLength: 0)
@@ -190,8 +190,8 @@ private struct FileFormatTarget: View {
             .buttonStyle(.bordered).tint(targeted ? accent : .secondary)
             .accessibilityLabel("Drop files to convert to \(format.rawValue)")
             .onDrop(of: [.fileURL], isTargeted: $targeted) { providers in
-                let accepted = FileTools.shared.receive(providers, convertTo: format)
-                FileDropWheel.shared.hide(); Island.shared.openFiles()
+                let accepted = FileTools.shared.receive(providers, convertTo: format)  // converts right away; the notch opens only on errors
+                FileDropWheel.shared.hide()
                 return accepted
             }
     }
