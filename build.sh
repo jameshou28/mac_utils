@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 # Build outside the project: iCloud's file provider can block reads under ~/Desktop (.build/manifest.pif hung swift-build).
 B="$HOME/Library/Caches/menubarai-build"
 # Version shown in the app and compared by the updater: VERSION=1.2.0 ./build.sh (release.sh sets it), else the latest tag.
-VERSION="${VERSION:-$(git describe --tags --abbrev=0 2>/dev/null | sed 's/^v//')}"
+VERSION="${VERSION:-$( (git describe --tags --abbrev=0 2>/dev/null || true) | sed 's/^v//')}"
 VERSION="${VERSION:-0.0.0}"
 swift run --scratch-path "$B" -c debug MacUtils --selftest
 "$B/debug/MacUtils" --files-selftest
