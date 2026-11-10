@@ -157,10 +157,19 @@ func agentSelftests() {
         let record = try AgentBridge.update(provider: .claude, input: traversal, pid: getpid())
         assert(AgentBridge.recordURL(record.id).deletingLastPathComponent().lastPathComponent == "sessions")
         assert(record.status == "busy" && record.summary == "Fix the request parser")
+        // A real Antigravity PostToolUse payload (agy 1.4.4): camelCase, no event name.
+        let agyRaw: [String: Any] = ["conversationId": "f02331c7", "workspacePaths": ["/tmp/agy-project"], "lastUserInput": "Read notes.txt",
+                                     "toolCall": ["name": "run_command", "args": ["CommandLine": "echo hi", "WaitMsBeforeAsync": 5000]]]
+        let agyRecord = try AgentBridge.update(provider: .agy, input: AgentBridge.normalized(agyRaw, provider: .agy, event: "PostToolUse"), pid: getpid())
+        assert(agyRecord.id == "agy:f02331c7" && agyRecord.cwd == "/tmp/agy-project" && agyRecord.status == "busy" && agyRecord.summary == "run_command")
+        assert(agyRecord.history.last?.detail == "echo hi", "Antigravity commands show in the activity")
+        let agyStop = try AgentBridge.update(provider: .agy, input: AgentBridge.normalized(["conversationId": "f02331c7"], provider: .agy, event: "Stop"), pid: getpid())
+        assert(agyStop.status == "idle")
+        assert(AgentSetup.command(.agy, event: "Stop").hasSuffix("--agent-hook agy Stop"))
         for n in 0..<45 {
             _ = try AgentBridge.update(provider: .claude, input: traversal, pid: getpid(), summary: "Event \(n)")
         }
-        assert(AgentBridge.records().first?.history.count == 40)
+        assert(AgentBridge.records().first { $0.provider == .claude }?.history.count == 40)
         assert(AgentBridge.status(event: "Notification", notification: "permission_prompt") == "waiting")
         assert(AgentBridge.status(event: "Stop", notification: nil) == "idle")
         assert(AgentBridge.status(event: "BeforeTool", notification: nil) == "busy")
@@ -189,8 +198,8 @@ func agentSelftests() {
         }
         var expired = question; expired.expires = .distantPast
         assert(!expired.pending)
-        let gemini = AgentRequest(sessionID: "gemini:x", provider: .gemini, hookPID: getpid(), event: "BeforeTool", tool: "read_file", input: "{}")
-        do { _ = try AgentBridge.decision(gemini, allow: true); assertionFailure("Unsupported approval must fail") } catch { }
+        let agy = AgentRequest(sessionID: "agy:x", provider: .agy, hookPID: getpid(), event: "PostToolUse", tool: "view_file", input: "{}")
+        do { _ = try AgentBridge.decision(agy, allow: true); assertionFailure("Unsupported approval must fail") } catch { }
         let missingPlan = AgentRequest(sessionID: record.id, provider: .claude, hookPID: getpid(), event: "PreToolUse", tool: "ExitPlanMode", input: "{}")
         do { _ = try AgentBridge.decision(missingPlan, allow: true); assertionFailure("Never approve a plan without its text") } catch { }
         var plan = missingPlan; plan.input = "{\"plan\":\"# Verify the build\",\"allowedPrompts\":[]}"

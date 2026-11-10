@@ -424,7 +424,7 @@ extension SettingsPage {
     var keywords: String {
         switch self {
         case .fileTools: return "convert images png jpeg heic tiff pdf merge export compress resize file drag drop"
-        case .agents: return "agent sessions monitor permissions approval questions plan connections hooks claude codex gemini"
+        case .agents: return "agent sessions monitor permissions approval questions plan connections hooks claude codex antigravity agy"
         case .home: return "login launch accounts sign in claude codex appearance system light dark theme glass widgets tinted clear"
         case .notifications: return "alerts ready needs you sound"
         case .dropdown: return "layout compact full colors thresholds usage"

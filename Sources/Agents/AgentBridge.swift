@@ -4,22 +4,23 @@ import Darwin
 import Foundation
 
 enum AgentProvider: String, CaseIterable, Codable, Identifiable {
-    case claude, codex, gemini
+    case claude, codex, agy
     var id: String { rawValue }
-    var title: String { switch self { case .claude: "Claude Code"; case .codex: "Codex"; case .gemini: "Gemini CLI" } }
+    var title: String { switch self { case .claude: "Claude Code"; case .codex: "Codex"; case .agy: "Antigravity" } }
     var config: URL {
         let env = ProcessInfo.processInfo.environment
         switch self {
         case .claude: return URL(fileURLWithPath: env["CLAUDE_CONFIG_DIR"] ?? home.appendingPathComponent(".claude").path).appendingPathComponent("settings.json")
         case .codex: return URL(fileURLWithPath: env["CODEX_HOME"] ?? home.appendingPathComponent(".codex").path).appendingPathComponent("hooks.json")
-        case .gemini: return home.appendingPathComponent(".gemini/settings.json")
+        case .agy: return home.appendingPathComponent(".gemini/config/hooks.json")
         }
     }
     var events: [String] {
         switch self {
         case .claude: return ["SessionStart", "SessionEnd", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest", "Notification", "Stop"]
         case .codex: return ["SessionStart", "SessionEnd", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PermissionRequest", "Stop", "Interrupt"]
-        case .gemini: return ["SessionStart", "SessionEnd", "BeforeAgent", "AfterAgent", "BeforeTool", "AfterTool", "Notification"]
+        // Antigravity has no session-end or permission events; dead or day-old records are cleaned up instead.
+        case .agy: return ["SessionStart", "PreInvocation", "PostToolUse", "Stop"]
         }
     }
 }
@@ -149,7 +150,7 @@ enum AgentBridge {
         switch event {
         case "PermissionRequest", "Question": return "waiting"
         case "Notification": return ["permission_prompt", "idle_prompt"].contains(notification ?? "") ? "waiting" : "idle"
-        case "SessionStart", "SessionEnd", "Stop", "AfterAgent", "Interrupt": return "idle"
+        case "SessionStart", "SessionEnd", "Stop", "Interrupt": return "idle"
         default: return "busy"
         }
     }
@@ -185,7 +186,7 @@ enum AgentBridge {
     }
 
     static func decision(_ request: AgentRequest, allow: Bool, answers: [String: String] = [:], feedback: String = "") throws -> Data {
-        guard request.provider != .gemini else { throw failure("Gemini decisions stay in its terminal.") }
+        guard request.provider != .agy else { throw failure("Antigravity decisions stay in its terminal.") }
         if request.event == "PermissionRequest" {
             let decision: [String: Any] = allow ? ["behavior": "allow"] : ["behavior": "deny", "message": feedback.isEmpty ? "Denied in Mac Utils." : feedback]
             return try JSONSerialization.data(withJSONObject: ["hookSpecificOutput": ["hookEventName": "PermissionRequest", "decision": decision]])
@@ -203,21 +204,39 @@ enum AgentBridge {
     }
 
     /// Runs before NSApplication is created. No server, extra runtime, keystroke injection, or network listener.
-    static func runHook(_ provider: AgentProvider) {
+    /// Antigravity's payload is camelCase with no event name (it comes from the hook's command line): map it to the Claude/Codex shape.
+    static func normalized(_ input: [String: Any], provider: AgentProvider, event: String?) -> [String: Any] {
+        guard provider == .agy else { return input }
+        var out = input
+        out["hook_event_name"] = event
+        out["session_id"] = input["conversationId"]
+        out["cwd"] = (input["workspacePaths"] as? [String])?.first
+        out["prompt"] = input["lastUserInput"]
+        if let call = input["toolCall"] as? [String: Any] {
+            out["tool_name"] = call["name"]
+            let args = call["args"] as? [String: Any] ?? [:]
+            out["tool_input"] = ["command": args["CommandLine"], "file_path": args["Path"] ?? args["AbsolutePath"] ?? args["TargetFile"]].compactMapValues { $0 }
+        }
+        return out
+    }
+
+    static func runHook(_ provider: AgentProvider, event: String? = nil) {
+        if provider == .agy { FileHandle.standardOutput.write(Data("{}".utf8)) }  // Antigravity reads a JSON object; {} changes nothing
         do {
             var data = Data()
             while data.count <= 1_000_000 {
                 guard let chunk = try FileHandle.standardInput.read(upToCount: min(65_536, 1_000_001 - data.count)), !chunk.isEmpty else { break }
                 data.append(chunk)
             }
-            guard data.count <= 1_000_000, let input = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+            guard data.count <= 1_000_000, let raw = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+            let input = normalized(raw, provider: provider, event: event)
             var pid = getppid()
             // Hooks run under a shell: find the actual CLI process, rather than retaining a short-lived shell pid.
             for _ in 0..<12 where pid > 1 {
                 var path = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
                 proc_pidpath(pid, &path, UInt32(path.count))
                 let name = URL(fileURLWithPath: String(cString: path)).lastPathComponent.lowercased()
-                if name.contains(provider.rawValue) || (provider == .gemini && name == "node") { break }
+                if name.contains(provider.rawValue) { break }
                 let next = parentPid(pid)
                 if next <= 1 { break }
                 pid = next
@@ -225,7 +244,7 @@ enum AgentBridge {
             let record = try update(provider: provider, input: input, pid: pid)
             let event = input["hook_event_name"] as? String ?? ""
             let tool = input["tool_name"] as? String ?? "Tool"
-            let interactive = provider != .gemini && (event == "PermissionRequest" || (provider == .claude && event == "PreToolUse" && ["AskUserQuestion", "ExitPlanMode"].contains(tool)))
+            let interactive = provider != .agy && (event == "PermissionRequest" || (provider == .claude && event == "PreToolUse" && ["AskUserQuestion", "ExitPlanMode"].contains(tool)))
             guard interactive, appAvailable else { return }
             let inputJSON = try JSONSerialization.data(withJSONObject: input["tool_input"] as? [String: Any] ?? [:], options: [.prettyPrinted, .sortedKeys])
             let request = AgentRequest(sessionID: record.id, provider: provider, hookPID: getpid(), event: event, tool: tool, input: String(decoding: inputJSON, as: UTF8.self))

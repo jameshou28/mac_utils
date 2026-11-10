@@ -2,8 +2,15 @@ import Foundation
 
 enum AgentSetup {
     static var executable: URL { AgentBridge.root.appendingPathComponent("bin/agent-bridge") }
-    static func command(_ provider: AgentProvider) -> String {
-        "'" + executable.path.replacingOccurrences(of: "'", with: "'\\''") + "' --agent-hook " + provider.rawValue
+    static func command(_ provider: AgentProvider, event: String = "") -> String {
+        // Antigravity doesn't name the event in its payload, so its command does.
+        "'" + executable.path.replacingOccurrences(of: "'", with: "'\\''") + "' --agent-hook " + provider.rawValue + (provider == .agy ? " " + event : "")
+    }
+    /// Antigravity's hooks.json: one named hook ("mac-utils") holding every event; tool events wrap handlers in a matcher group.
+    static let agyName = "mac-utils"
+    static func agyHandlers(_ event: String, in spec: [String: Any]) -> [[String: Any]] {
+        let list = spec[event] as? [[String: Any]] ?? []
+        return event.hasSuffix("ToolUse") ? list.flatMap { $0["hooks"] as? [[String: Any]] ?? [] } : list
     }
     static func config(at url: URL) throws -> [String: Any] {
         guard FileManager.default.fileExists(atPath: url.path) else { return [:] }
@@ -12,7 +19,12 @@ enum AgentSetup {
         return obj
     }
     static func installed(_ provider: AgentProvider, at url: URL? = nil) -> Bool {
-        guard let root = try? config(at: url ?? provider.config), let hooks = root["hooks"] as? [String: Any] else { return false }
+        guard let root = try? config(at: url ?? provider.config) else { return false }
+        if provider == .agy {
+            guard let spec = root[agyName] as? [String: Any] else { return false }
+            return provider.events.allSatisfy { e in agyHandlers(e, in: spec).contains { ($0["command"] as? String) == command(provider, event: e) } }
+        }
+        guard let hooks = root["hooks"] as? [String: Any] else { return false }
         return provider.events.allSatisfy { event in
             (hooks[event] as? [[String: Any]] ?? []).contains { group in
                 (group["hooks"] as? [[String: Any]] ?? []).contains { ($0["command"] as? String) == command(provider) }
@@ -21,6 +33,14 @@ enum AgentSetup {
     }
     static func merged(_ root: [String: Any], provider: AgentProvider, connect: Bool) throws -> [String: Any] {
         var root = root
+        if provider == .agy {
+            if let value = root[agyName], !(value is [String: Any]) { throw AgentBridge.failure("hooks.json has a \"\(agyName)\" entry that isn't ours. Existing settings were left unchanged.") }
+            root[agyName] = connect ? Dictionary(uniqueKeysWithValues: provider.events.map { e -> (String, Any) in
+                let handler: [String: Any] = ["type": "command", "command": command(provider, event: e), "timeout": 5]
+                return (e, e.hasSuffix("ToolUse") ? [["matcher": "*", "hooks": [handler]]] : [handler])
+            }) : nil
+            return root
+        }
         if let value = root["hooks"], !(value is [String: Any]) { throw AgentBridge.failure("The hooks section isn't a JSON object. Existing settings were left unchanged.") }
         var hooks = root["hooks"] as? [String: Any] ?? [:]
         for event in provider.events {
@@ -33,11 +53,9 @@ enum AgentSetup {
                 else if !kept.isEmpty { group["hooks"] = kept; groups.append(group) }
             }
             if connect {
-                // Gemini uses milliseconds; Claude and Codex use seconds. SessionEnd must finish quickly.
-                let seconds = event == "SessionEnd" || event == "Interrupt" ? 3 : 20  // requests wait 15 s, then fall back to the CLI
-                var handler: [String: Any] = ["type": "command", "command": command(provider), "timeout": provider == .gemini ? seconds * 1000 : seconds]
-                if provider == .gemini { handler["name"] = "mac-utils-" + event.lowercased() }
-                groups.append(["hooks": [handler]])
+                // SessionEnd must finish quickly; requests wait 15 s, then fall back to the CLI.
+                let seconds = event == "SessionEnd" || event == "Interrupt" ? 3 : 20
+                groups.append(["hooks": [["type": "command", "command": command(provider), "timeout": seconds]]])
             }
             if groups.isEmpty { hooks.removeValue(forKey: event) } else { hooks[event] = groups }
         }

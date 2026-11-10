@@ -651,7 +651,7 @@ func selftest() {
 
 if let i = CommandLine.arguments.firstIndex(of: "--agent-hook"), i + 1 < CommandLine.arguments.count,
    let provider = AgentProvider(rawValue: CommandLine.arguments[i + 1]) {
-    AgentBridge.runHook(provider); exit(0)
+    AgentBridge.runHook(provider, event: CommandLine.arguments.dropFirst(i + 2).first); exit(0)
 }
 if CommandLine.arguments.contains("--picker-selftest") {
     do { try MainActor.assumeIsolated { try pickerSelftest() } } catch { print(error.localizedDescription); exit(1) }; exit(0)
