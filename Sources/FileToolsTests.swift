@@ -17,19 +17,19 @@ func fileToolSelftests() {
         try FileConverter.writeImage(context.makeImage()!, to: input, options: FileExportOptions())
         let original = try Data(contentsOf: input)
         let jpeg = try FileConverter.convert([input], into: destination, options: FileExportOptions(format: .jpeg, maxEdge: 40))
-        let jpegFiles = try FileManager.default.contentsOfDirectory(at: jpeg, includingPropertiesForKeys: nil)
-        let resized = try FileConverter.image(jpegFiles[0], maxEdge: 0)
+        assert(jpeg.map(\.lastPathComponent) == ["photo.jpg"] && jpeg[0].deletingLastPathComponent().path == destination.path, "Exports land in the folder, named after the original")
+        let resized = try FileConverter.image(jpeg[0], maxEdge: 0)
         assert(resized.width == 40 && resized.height == 24)
         for format in FileExport.available where format.type != nil {
             let batch = try FileConverter.convert([input], into: destination, options: FileExportOptions(format: format, maxEdge: 40))
-            let path = try FileManager.default.contentsOfDirectory(at: batch, includingPropertiesForKeys: nil)[0]
+            let path = batch[0]
             let result = try FileConverter.image(path, maxEdge: 0)
             assert(result.width == 40 && result.height == 24, "Native \(format.rawValue) encoder round trip")
         }
         let again = try FileConverter.convert([input], into: destination, options: FileExportOptions(format: .jpeg))
-        assert(jpeg != again, "Repeated exports never overwrite")
+        assert(again[0].lastPathComponent == "photo 3.jpg" && FileManager.default.fileExists(atPath: jpeg[0].path), "Repeated exports get the next free name, never overwrite")  // the format loop made "photo 2.jpg"
         let pdfFolder = try FileConverter.convert([input, input], into: destination, options: FileExportOptions(format: .pdf))
-        let pdfURL = pdfFolder.appendingPathComponent("Combined.pdf")
+        let pdfURL = pdfFolder[0]
         let document = try FileConverter.pdf(pdfURL)
         assert(document.pageCount == 2, "One image per PDF page, in order")
         let lockedURL = root.appendingPathComponent("locked.pdf")
@@ -51,10 +51,10 @@ func fileToolSelftests() {
             assert(colors.contains { $0.blueComponent > 0.8 && $0.redComponent < 0.2 }, "PDF retains blue image content")
         }
         let merged = try FileConverter.convert([pdfURL, input], into: destination, options: FileExportOptions(format: .pdf))
-        let mergedDocument = try FileConverter.pdf(merged.appendingPathComponent("Combined.pdf"))
+        let mergedDocument = try FileConverter.pdf(merged[0])
         assert(mergedDocument.pageCount == 3)
         let pages = try FileConverter.convert([pdfURL], into: destination, options: FileExportOptions(format: .png, maxEdge: 200, dpi: 300))
-        let pageFiles = try FileManager.default.contentsOfDirectory(at: pages, includingPropertiesForKeys: nil)
+        let pageFiles = pages
         assert(pageFiles.count == 2 && Set(pageFiles.map(\.lastPathComponent)).count == 2)
         let exported = try FileConverter.image(pageFiles[0], maxEdge: 0)
         assert(exported.width == 200 && exported.height == 120)
@@ -69,13 +69,23 @@ func fileToolSelftests() {
         NSGraphicsContext.restoreGraphicsState()
         pdfContext.endPDFPage(); pdfContext.closePDF()
         let textFolder = try FileConverter.convert([textPDF], into: destination, options: FileExportOptions(format: .text))
-        let textURL = try FileManager.default.contentsOfDirectory(at: textFolder, includingPropertiesForKeys: nil)[0]
+        let textURL = textFolder[0]
         let extractedText = try String(contentsOf: textURL, encoding: .utf8)
         assert(extractedText.contains("Selectable text survives export"))
         let before = try FileManager.default.contentsOfDirectory(atPath: destination.path).count
         do { _ = try FileConverter.convert([input], into: destination, options: FileExportOptions(format: .text)); assertionFailure("Images must not masquerade as extracted text") } catch { }
         let after = try FileManager.default.contentsOfDirectory(atPath: destination.path)
         assert(after.count == before, "Failed batches don't publish partial output")
+        // Shift-drag drop path: converts straight into the folder and reports with a banner, without opening the Files view
+        let tools = FileTools.shared, saved = (tools.files, tools.destination, tools.format)
+        tools.files = [input]; tools.destination = destination; tools.format = .jpeg
+        tools.run(quick: true)
+        let deadline = Date().addingTimeInterval(10)
+        while tools.busy && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        assert(tools.error == nil && tools.output.count == 1 && tools.output[0].deletingLastPathComponent().path == destination.path, "Quick convert lands in the folder")
+        if Island.enabled { assert(IslandState.shared.banner?.title == "Exported 1 file", "Quick convert shows a banner") }
+        assert(!Island.shared.filesOpen, "Quick convert doesn't open the Files view")
+        (tools.files, tools.destination, tools.format) = saved
         let unchanged = try Data(contentsOf: input)
         assert(unchanged == original, "Original bytes remain unchanged")
         assert(after.allSatisfy { !$0.hasPrefix(".mac-utils-export-") })

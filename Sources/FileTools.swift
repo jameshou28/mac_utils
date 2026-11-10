@@ -82,8 +82,8 @@ enum FileConverter {
         CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: options.quality] as CFDictionary)
         guard CGImageDestinationFinalize(destination) else { throw failure("Couldn't save \(url.lastPathComponent). Check disk space.") }
     }
-    /// Write to a private staging directory; publish only a complete batch and never replace originals.
-    static func convert(_ urls: [URL], into folder: URL, options: FileExportOptions, progress: (String) -> Void = { _ in }) throws -> URL {
+    /// Write to a private staging directory; publish only a complete batch, straight into the folder, never replacing anything.
+    static func convert(_ urls: [URL], into folder: URL, options: FileExportOptions, progress: (String) -> Void = { _ in }) throws -> [URL] {
         let scope = (urls + [folder]).filter { $0.startAccessingSecurityScopedResource() }
         defer { scope.forEach { $0.stopAccessingSecurityScopedResource() } }
         try validate(urls)
@@ -92,6 +92,11 @@ enum FileConverter {
         let staging = folder.appendingPathComponent(".mac-utils-export-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? FileManager.default.removeItem(at: staging) }
+        var staged: [(url: URL, name: String)] = []
+        func stage(_ name: String) -> URL {  // numbered in staging, so two inputs with the same name can't collide
+            let url = staging.appendingPathComponent("\(staged.count)-\(name)")
+            staged.append((url, name)); return url
+        }
         if options.format == .pdf {
             let merged = PDFDocument()
             for (index, url) in urls.enumerated() {
@@ -111,21 +116,21 @@ enum FileConverter {
                 }
             }
             guard let data = merged.dataRepresentation() else { throw failure("Couldn't create the combined PDF.") }
-            try data.write(to: staging.appendingPathComponent("Combined.pdf"), options: .atomic)
+            try data.write(to: stage("Combined.pdf"), options: .atomic)
         } else {
             for (index, url) in urls.enumerated() {
-                let name = "\(index + 1)-" + url.deletingPathExtension().lastPathComponent
+                let name = url.deletingPathExtension().lastPathComponent
                 if isPDF(url) {
                     let document = try pdf(url)
                     if options.format == .text {
                         guard let text = document.string, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw failure("\(url.lastPathComponent) has no text to copy. Scanned PDFs need OCR.") }
-                        try text.write(to: staging.appendingPathComponent(name + ".txt"), atomically: true, encoding: .utf8)
+                        try text.write(to: stage(name + ".txt"), atomically: true, encoding: .utf8)
                     } else {
                         for n in 0..<document.pageCount {
                             try autoreleasepool {
                                 progress("\(url.lastPathComponent): page \(n + 1) of \(document.pageCount)")
                                 guard let page = document.page(at: n) else { throw failure("Couldn't read a PDF page.") }
-                                try writeImage(render(page, dpi: options.dpi, maxEdge: options.maxEdge), to: staging.appendingPathComponent("\(name)-page-\(n + 1).\(options.format.ext)"), options: options)
+                                try writeImage(render(page, dpi: options.dpi, maxEdge: options.maxEdge), to: stage("\(name)-page-\(n + 1).\(options.format.ext)"), options: options)
                             }
                         }
                     }
@@ -133,15 +138,20 @@ enum FileConverter {
                     guard options.format != .text else { throw failure("Text export only works on PDFs.") }
                     try autoreleasepool {
                         progress("Converting \(index + 1) of \(urls.count): \(url.lastPathComponent)")
-                        try writeImage(image(url, maxEdge: options.maxEdge), to: staging.appendingPathComponent(name + "." + options.format.ext), options: options)
+                        try writeImage(image(url, maxEdge: options.maxEdge), to: stage(name + "." + options.format.ext), options: options)
                     }
                 }
             }
         }
-        let stamp = Date().formatted(.iso8601.year().month().day().dateSeparator(.dash))
-        let output = folder.appendingPathComponent("Mac Utils Export \(stamp) \(UUID().uuidString.prefix(6))")
-        try FileManager.default.moveItem(at: staging, to: output)
-        return output
+        return try staged.map { file in
+            let base = (file.name as NSString).deletingPathExtension, ext = (file.name as NSString).pathExtension
+            for n in 1...10_000 {  // "photo.jpg", then "photo 2.jpg"…; moveItem refuses to overwrite
+                let target = folder.appendingPathComponent((n == 1 ? base : "\(base) \(n)") + (ext.isEmpty ? "" : "." + ext))
+                guard !FileManager.default.fileExists(atPath: target.path) else { continue }
+                do { try FileManager.default.moveItem(at: file.url, to: target); return target } catch CocoaError.fileWriteFileExists { continue }
+            }
+            throw failure("Couldn't find a free name for \(file.name).")
+        }
     }
 }
 
@@ -155,7 +165,7 @@ final class FileTools: ObservableObject {
     @Published private(set) var busy = false
     @Published var message = ""
     @Published var error: String?
-    @Published var output: URL?
+    @Published var output: [URL] = []
     @Published var destination: URL?
     var formats: [FileExport] { FileExport.available.filter { $0 != .text || (!files.isEmpty && files.allSatisfy(FileConverter.isPDF)) } }
     func add(_ urls: [URL]) {
@@ -164,27 +174,38 @@ final class FileTools: ObservableObject {
             try FileConverter.validate(urls)
             for url in urls where !files.contains(url) { files.append(url) }
             if !formats.contains(format) { format = .png }
-            error = nil; output = nil; message = ""
+            error = nil; output = []; message = ""
         } catch { self.error = error.localizedDescription }
     }
-    func chooseDestination(then convert: Bool = false) {
+    func chooseDestination(then convert: Bool = false, quick: Bool = false) {
         let panel = NSOpenPanel()
         panel.title = "Choose an export folder"
         panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.canCreateDirectories = true
-        Island.shared.present(panel) { if $0 == .OK { self.destination = panel.url; if convert { self.run() } } }
+        Island.shared.present(panel) { if $0 == .OK { self.destination = panel.url; if convert { self.run(quick: quick) } } }
     }
-    func run() {
+    /// quick: a Shift-drag drop. Success is a notch banner (click it for Finder); only errors open the Files view.
+    func run(quick: Bool = false) {
         guard !busy, !files.isEmpty else { return }
-        guard let destination else { chooseDestination(then: true); return }
+        guard let destination else { chooseDestination(then: true, quick: quick); return }
         let inputs = files, options = FileExportOptions(format: format, maxEdge: maxEdge, quality: quality, dpi: dpi)
-        busy = true; error = nil; output = nil; message = "Starting…"
+        busy = true; error = nil; output = []; message = "Starting…"
         DispatchQueue.global(qos: .userInitiated).async {
             let result = Result { try FileConverter.convert(inputs, into: destination, options: options) { text in DispatchQueue.main.async { self.message = text } } }
             DispatchQueue.main.async {
                 self.busy = false
                 switch result {
-                case .success(let output): self.output = output; self.message = "Exported \(inputs.count) file\(inputs.count == 1 ? "" : "s"). Originals unchanged."
-                case .failure(let error): self.error = error.localizedDescription; self.message = ""
+                case .success(let output):
+                    self.output = output; self.message = "Exported \(output.count) file\(output.count == 1 ? "" : "s"). Originals unchanged."
+                    if quick {
+                        if Island.enabled {
+                            IslandState.shared.show(IslandBanner(icon: "checkmark.circle.fill", tint: .green, title: self.message.components(separatedBy: ".")[0],
+                                                                 subtitle: output.count == 1 ? output[0].lastPathComponent : destination.lastPathComponent,
+                                                                 action: { NSWorkspace.shared.activateFileViewerSelecting(output) }))
+                        } else { NSWorkspace.shared.activateFileViewerSelecting(output) }
+                    }
+                case .failure(let error):
+                    self.error = error.localizedDescription; self.message = ""
+                    if quick { Island.shared.openFiles() }
                 }
             }
         }
@@ -206,7 +227,7 @@ final class FileTools: ObservableObject {
             guard !urls.isEmpty else { self.error = "Couldn't read those files."; return }
             if let format { self.files = []; self.format = format }
             self.add(urls)
-            if format != nil, self.error == nil { self.run() }
+            if format != nil { if self.error == nil { self.run(quick: true) } else { Island.shared.openFiles() } }
         }
         return true
     }
