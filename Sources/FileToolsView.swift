@@ -24,10 +24,14 @@ struct FileToolsView: View {
                 } else {
                     List {
                         ForEach(model.files, id: \.self) { url in
-                            HStack {
-                                Text(url.lastPathComponent).lineLimit(1).truncationMode(.middle).help(url.path)
+                            HStack(spacing: 8) {
+                                Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable().frame(width: 18, height: 18)
+                                Text(url.lastPathComponent).font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle).help(url.path)
                                 Spacer()
-                                Button { model.files.removeAll { $0 == url } } label: { Image(systemName: "xmark.circle") }
+                                if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize {
+                                    Text(ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                                }
+                                Button { model.files.removeAll { $0 == url } } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
                                     .buttonStyle(.plain).disabled(model.busy).help("Remove \(url.lastPathComponent) from this export")
                                     .accessibilityLabel("Remove \(url.lastPathComponent) from export")
                             }
@@ -38,31 +42,38 @@ struct FileToolsView: View {
             }
             .background(targeted ? accent.opacity(0.12) : Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(targeted ? accent : .secondary.opacity(0.3)))
-            HStack {
-                Picker("Format", selection: $model.format) {
-                    ForEach(model.formats) { Text($0.rawValue).tag($0) }
+            HStack(alignment: .top, spacing: 16) {
+                field("Format") {
+                    Picker("Format", selection: $model.format) {
+                        ForEach(model.formats) { Text($0.rawValue).tag($0) }
+                    }.labelsHidden().fixedSize()
                 }
-                Picker("Max size", selection: $model.maxEdge) {
-                    Text("Original size").tag(0)
-                    ForEach([1024, 1920, 2560, 4096, 8192], id: \.self) { Text("\($0) px").tag($0) }
+                field("Max size") {
+                    Picker("Max size", selection: $model.maxEdge) {
+                        Text("Original size").tag(0)
+                        ForEach([1024, 1920, 2560, 4096, 8192], id: \.self) { Text("\($0) px").tag($0) }
+                    }.labelsHidden().fixedSize()
+                }
+                if model.files.contains(where: FileConverter.isPDF), model.format.type != nil {
+                    field("PDF resolution") {
+                        Picker("PDF resolution", selection: $model.dpi) {
+                            ForEach([72, 150, 300], id: \.self) { Text("\($0) DPI").tag($0) }
+                        }.labelsHidden().fixedSize()
+                    }
                 }
             }.disabled(model.busy)
             if model.format == .jpeg || model.format == .heic {
-                HStack {
-                    Text("Image quality")
-                    Slider(value: $model.quality, in: 0.1...1).accessibilityLabel("Image quality")
-                    Text("\(Int(model.quality * 100))%").monospacedDigit().frame(width: 44, alignment: .trailing)
-                }.disabled(model.busy)
-            }
-            if model.files.contains(where: FileConverter.isPDF), model.format.type != nil {
-                Picker("PDF resolution", selection: $model.dpi) {
-                    ForEach([72, 150, 300], id: \.self) { Text("\($0) DPI").tag($0) }
+                field("Image quality") {
+                    HStack {
+                        Slider(value: $model.quality, in: 0.1...1).accessibilityLabel("Image quality")
+                        Text("\(Int(model.quality * 100))%").font(.callout).monospacedDigit().frame(width: 44, alignment: .trailing)
+                    }
                 }.disabled(model.busy)
             }
             HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Export folder").font(.caption).foregroundStyle(.secondary)
-                    Text(model.destination?.path ?? "Not set").font(.callout).lineLimit(1).truncationMode(.middle)
+                field("Export to") {
+                    Label((model.destination?.path).map { ($0 as NSString).abbreviatingWithTildeInPath } ?? "Not set", systemImage: "folder")
+                        .font(.callout).lineLimit(1).truncationMode(.middle)
                         .help(model.destination?.path ?? "Originals are never changed.")
                 }
                 Spacer()
@@ -85,8 +96,13 @@ struct FileToolsView: View {
                 }
             }
             if model.busy { ProgressView().progressViewStyle(.linear).accessibilityLabel("Export in progress") }
-            if !model.message.isEmpty { Text(model.message).font(.callout).textSelection(.enabled) }
-            if let output = model.output { Button("Show in Finder") { NSWorkspace.shared.open(output) } }
+            if !model.message.isEmpty {
+                HStack(spacing: 6) {
+                    if !model.busy { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
+                    Text(model.message).foregroundStyle(.secondary).textSelection(.enabled)
+                    if let output = model.output { Button("Show in Finder") { NSWorkspace.shared.open(output) }.buttonStyle(.link) }
+                }.font(.callout)
+            }
             Spacer(minLength: 0)
         }
         .padding(inset)
@@ -95,6 +111,10 @@ struct FileToolsView: View {
         .onChange(of: model.files) { _, _ in
             if !model.formats.contains(model.format) { model.format = .png }
         }
+    }
+    /// A small grey caption over its control, like the island's module titles.
+    func field<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 4) { islandCaption(title); content() }
     }
 }
 
