@@ -48,19 +48,35 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSUIElement</key><true/>
 </dict></plist>
 PLIST
-# Reuse a stable identity so macOS can recognize updates; macOS still controls permission grants.
-SIGN_ID=$(security find-identity -v -p codesigning | awk '/Apple Development/ {print $2; exit}')
+# Reuse a stable identity so macOS can recognize updates (and the updater accepts them); Developer ID wins when installed,
+# since that's what notarized releases ship with. Switching identity makes macOS ask for permissions again, once.
+IDS=$(security find-identity -v -p codesigning)
+SIGN_ID=$(awk '/Developer ID Application/ {print $2; exit}' <<<"$IDS")
+SIGN_ID=${SIGN_ID:-$(awk '/Apple Development/ {print $2; exit}' <<<"$IDS")}
 if [ "${1:-}" = install ] && [ -z "$SIGN_ID" ]; then
-  echo "Install requires an Apple Development signing identity so updates can retain macOS permission grants." >&2
+  echo "Install requires a Developer ID or Apple Development signing identity so updates can retain macOS permission grants." >&2
   exit 1
 fi
+# Hardened runtime (required for notarization) blocks these unless entitled.
+cat > "$B/entitlements.plist" <<'ENT'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>com.apple.security.automation.apple-events</key><true/>
+  <key>com.apple.security.device.audio-input</key><true/>
+  <key>com.apple.security.personal-information.calendars</key><true/>
+  <key>com.apple.security.personal-information.location</key><true/>
+</dict></plist>
+ENT
+SIGN=(codesign --force --options runtime --sign "${SIGN_ID:--}")
+[[ "$IDS" == *"Developer ID Application"* ]] && SIGN+=(--timestamp)  # notarization needs a secure timestamp
 # Sign a copy outside iCloud: the Desktop's file provider keeps re-adding Finder info that codesign rejects.
 rm -rf "$B/stage" && mkdir -p "$B/stage"
 ditto --norsrc --noextattr "$APP" "$B/stage/$APP"
 SIGNED="$B/stage/$APP"
 xattr -cr "$SIGNED"
-codesign --force --sign "${SIGN_ID:--}" "$SIGNED/Contents/Frameworks/MediaRemoteAdapter.framework"
-codesign --force --sign "${SIGN_ID:--}" "$SIGNED"
+"${SIGN[@]}" "$SIGNED/Contents/Frameworks/MediaRemoteAdapter.framework"
+"${SIGN[@]}" --entitlements "$B/entitlements.plist" "$SIGNED"
 codesign --verify --deep --strict "$SIGNED"
 echo "built $SIGNED"
 if [ "${1:-}" = install ]; then
