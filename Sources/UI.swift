@@ -378,30 +378,32 @@ struct SettingsView: View {
     var body: some View {
         let _ = tick
         NavigationSplitView {
-            List(selection: Binding<SettingsPage?>(get: { page }, set: { if let p = $0 { page = p } })) {
-                ForEach(SettingsPage.groups, id: \.pages) { g in
-                    let pages = g.pages.filter { $0.matches(query, group: g.title) && Feature.shows(Feature.of($0)) }
-                    if !pages.isEmpty {
-                        if let title = g.title {
-                            Section(title) { ForEach(pages) { p in Label(p.rawValue, systemImage: p.icon).tag(p) } }
-                        } else {
-                            ForEach(pages) { p in Label(p.rawValue, systemImage: p.icon).tag(p) }
+            VStack(spacing: 0) {
+                List(selection: Binding<SettingsPage?>(get: { page }, set: { if let p = $0 { page = p } })) {
+                    ForEach(SettingsPage.groups, id: \.pages) { g in
+                        let pages = g.pages.filter { $0.matches(query, group: g.title) && Feature.shows(Feature.of($0)) }
+                        if !pages.isEmpty {
+                            if let title = g.title {
+                                Section(title) { ForEach(pages) { p in Label(p.rawValue, systemImage: p.icon).tag(p) } }
+                            } else {
+                                ForEach(pages) { p in Label(p.rawValue, systemImage: p.icon).tag(p) }
+                            }
                         }
                     }
                 }
+                // Below the list, not a safe-area inset over it: rows stop above it instead of scrolling under.
+                Divider()
+                VStack(alignment: .leading, spacing: 8) {
+                    UpdateButton()
+                    Button { quitApp() } label: { Label("Quit Mac Utils", systemImage: "power").frame(maxWidth: .infinity, alignment: .leading) }
+                }
+                .buttonStyle(.borderless).padding(.horizontal, 16).padding(.vertical, 10)
             }
             .searchable(text: $query, placement: .sidebar, prompt: "Search settings")
             .onSubmit(of: .search) {  // ↩ jumps to the first match
                 if let first = SettingsPage.groups.flatMap({ g in g.pages.filter { $0.matches(query, group: g.title) } }).first { page = first }
             }
             .navigationSplitViewColumnWidth(200)
-            .safeAreaInset(edge: .bottom) {
-                VStack(alignment: .leading, spacing: 8) {
-                    UpdateButton()
-                    Button { quitApp() } label: { Label("Quit Mac Utils", systemImage: "power").frame(maxWidth: .infinity, alignment: .leading) }
-                }
-                .buttonStyle(.borderless).foregroundStyle(.secondary).padding(.horizontal, 16).padding(.vertical, 10)
-            }
         } detail: {
             SettingsDetail(page: page).toolbar(removing: .title)
         }
@@ -418,7 +420,7 @@ struct UpdateButton: View {
         Button { updater.available == nil ? updater.check(manual: true) : updater.prompt() } label: {
             VStack(alignment: .leading, spacing: 2) {
                 Label(updater.available.map { "Update to \($0.version)" } ?? "Check for Updates", systemImage: "arrow.down.circle")
-                    .foregroundStyle(updater.available == nil ? Color.secondary : Color.accentColor)
+                    .foregroundStyle(updater.available == nil ? Color.primary : Color.accentColor)
                 Text(updater.status.isEmpty ? "Version \(Updater.current ?? "dev")" : updater.status)
                     .font(.caption).foregroundStyle(.tertiary).padding(.leading, 26)
             }.frame(maxWidth: .infinity, alignment: .leading)
