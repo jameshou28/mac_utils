@@ -89,8 +89,11 @@ struct IslandView: View {
         let h = vm.closed.height, sz = islandBannerSize(closed: vm.closed, subtitle: b.subtitle != nil)
         return VStack(spacing: 0) {
             HStack(spacing: 0) {
-                Image(systemName: b.icon).font(.system(size: (h - 12) * 0.75, weight: .bold, design: .rounded)).foregroundStyle(b.tint)
-                    .frame(width: h, height: h)
+                Group {
+                    if let img = b.image { Image(nsImage: img).resizable().frame(width: h - 12, height: h - 12) }
+                    else { Image(systemName: b.icon).font(.system(size: (h - 12) * 0.75, weight: .bold, design: .rounded)).foregroundStyle(b.tint) }
+                }
+                .frame(width: h, height: h)
                 Spacer(minLength: vm.closed.width)
                 Circle().fill(b.tint).frame(width: 7, height: 7).frame(width: h, height: h)
             }

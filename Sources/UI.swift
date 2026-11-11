@@ -766,6 +766,9 @@ struct NotificationsPage: View {
     @AppStorage("notify.bannerSecs") private var bannerSecs = 5.0
     @AppStorage("notify.bannerCustom") private var bannerCustom = false  // custom seconds, even if they match a preset
     @State private var notificationsBlocked = false
+    @AppStorage("notify.mirror") private var mirror = false
+    @AppStorage("island.enabled") private var islandOn = true
+    @ObservedObject private var mirrorState = NotifMirror.shared
 
     var body: some View {
         Form {
@@ -806,6 +809,19 @@ struct NotificationsPage: View {
                 if notificationsBlocked {
                     Text("Notifications are off for Mac Utils, so plain alerts are used.")
                 }
+            }
+            Section {
+                Toggle("Show all app notifications in the notch", isOn: $mirror).disabled(!islandOn)
+                if mirror && mirrorState.blocked {
+                    LabeledContent("Needs Full Disk Access to read notifications") {
+                        Button("Grant Full Disk Access…") {
+                            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!)
+                        }
+                    }
+                }
+            } header: { Text("Other apps") } footer: {
+                Text(islandOn ? "macOS still shows its own banner. For the notch banner only, set each app's alert style to None in System Settings › Notifications."
+                              : "Turn on the island to use this.")
             }
         }
         .formStyle(.grouped)
