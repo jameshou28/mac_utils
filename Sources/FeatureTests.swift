@@ -255,6 +255,14 @@ func featureSelftests() {
     RunLoop.main.run(until: Date().addingTimeInterval(0.6))
     assert(st.banner != nil, "until-clicked banner stays")
     st.dismissBanner()
+    // other apps' notifications → banner text
+    var mb = mirrorBanner(["req": ["titl": "Hack Club", "subt": "general", "body": "hi"]], appName: "Slack")
+    assert(mb?.title == "Hack Club" && mb?.subtitle == "general · hi", "\(String(describing: mb))")
+    mb = mirrorBanner(["req": ["body": "hi", "titl": ""]], appName: "Slack")
+    assert(mb?.title == "Slack" && mb?.subtitle == "hi", "no title → app name")
+    assert(mirrorBanner(["req": [String: Any]()], appName: "Slack") == nil && mirrorBanner([:], appName: "x") == nil, "no text → nothing")
+    let fj = { (recs: String) in #"{"data":[{"storeAssertionRecords":\#(recs),"storeInvalidationRecords":[{}]}]}"#.data(using: .utf8) }
+    assert(focusActive(fj(#"[{"assertionUUID":"x"}]"#)) && !focusActive(fj("[]")) && !focusActive(nil) && !focusActive(Data("x".utf8)), "Focus on/off/unreadable")
     // Dictation: hold Fn ≥ 0.25 s records; a tap or Fn+key never does
     var fh = FnHold(), t1 = Date(timeIntervalSince1970: 0)
     assert(fh.fn(down: true, at: t1) == nil && fh.tick(t1 + 0.1) == nil, "not yet")

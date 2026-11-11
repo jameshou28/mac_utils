@@ -61,6 +61,7 @@ struct IslandBanner: Equatable {
     let id = UUID()
     var icon: String, tint: Color, title: String, subtitle: String? = nil
     var action: (() -> Void)? = nil
+    var image: NSImage? = nil  // an app icon in place of `icon`
     static func == (a: IslandBanner, b: IslandBanner) -> Bool { a.id == b.id }
 }
 
@@ -88,6 +89,7 @@ final class IslandState: ObservableObject {
         guard timer == nil else { return }
         NowPlaying.shared.start()
         ClaudeStore.shared.start()
+        NotifMirror.shared.start()
         timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.update() }
         update()
     }
