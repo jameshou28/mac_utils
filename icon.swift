@@ -1,4 +1,4 @@
-// Draws the app icon (orange ✳-style spark on a cream rounded square) → AppIcon.icns.
+// Draws the app icon (a black MacBook notch with a live activity, on a navy screen) → AppIcon.icns.
 // Run: swift icon.swift   (build.sh does this only when AppIcon.icns is missing)
 import AppKit
 
@@ -7,29 +7,34 @@ func render(_ px: Int) -> Data {
     let ctx = CGContext(data: nil, width: px, height: px, bitsPerComponent: 8, bytesPerRow: 0,
                         space: CGColorSpace(name: CGColorSpace.sRGB)!,
                         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-    // macOS icon grid: art inset ~10%, corner radius ~22.5% of the tile
-    let inset = s * 0.1, tile = CGRect(x: inset, y: inset, width: s - 2 * inset, height: s - 2 * inset)
-    ctx.addPath(CGPath(roundedRect: tile, cornerWidth: tile.width * 0.225, cornerHeight: tile.width * 0.225, transform: nil))
-    ctx.setFillColor(CGColor(srgbRed: 0.98, green: 0.96, blue: 0.93, alpha: 1))
-    ctx.fillPath()
-
-    ctx.translateBy(x: s / 2, y: s / 2)
-    ctx.setFillColor(CGColor(srgbRed: 0.851, green: 0.467, blue: 0.341, alpha: 1))  // #D97757
-    let r = tile.width * 0.36
-    let lengths: [CGFloat] = [1, 0.82, 0.95, 0.78, 1, 0.86, 0.93, 0.8, 0.98, 0.84, 0.9, 0.79]  // organic, uneven spark
-    for (i, len) in lengths.enumerated() {
-        let L = r * len, base = r * 0.3, tip = r * 0.11
-        let ray = CGMutablePath()
-        ray.move(to: CGPoint(x: -base / 2, y: 0))
-        ray.addLine(to: CGPoint(x: -tip / 2, y: L))
-        ray.addArc(center: CGPoint(x: 0, y: L), radius: tip / 2, startAngle: .pi, endAngle: 0, clockwise: true)
-        ray.addLine(to: CGPoint(x: base / 2, y: 0))
-        ray.closeSubpath()
-        var t = CGAffineTransform(rotationAngle: CGFloat(i) * .pi * 2 / CGFloat(lengths.count) + 0.13)
-        ctx.addPath(ray.copy(using: &t)!)
+    func rgb(_ h: UInt32, _ a: CGFloat = 1) -> CGColor {
+        CGColor(srgbRed: CGFloat(h >> 16 & 255) / 255, green: CGFloat(h >> 8 & 255) / 255, blue: CGFloat(h & 255) / 255, alpha: a)
     }
-    ctx.addEllipse(in: CGRect(x: -r * 0.22, y: -r * 0.22, width: r * 0.44, height: r * 0.44))
+    // macOS icon grid: art inset ~10%, corner radius ~22.5% of the tile
+    let inset = s * 0.1, t = CGRect(x: inset, y: inset, width: s - 2 * inset, height: s - 2 * inset)
+    ctx.addPath(CGPath(roundedRect: t, cornerWidth: t.width * 0.225, cornerHeight: t.width * 0.225, transform: nil))
+    ctx.clip()
+    ctx.setFillColor(rgb(0x1B2A4A)); ctx.fill(t)  // navy "screen"
+    // black bezel across the top, with the notch hanging from it
+    let ink = rgb(0x050505), bez = t.width * 0.07, w = t.width * 0.58, h = t.width * 0.19
+    ctx.setFillColor(ink); ctx.fill(CGRect(x: t.minX, y: t.maxY - bez, width: t.width, height: bez))
+    let n = CGRect(x: t.midX - w / 2, y: t.maxY - bez - h, width: w, height: h + 1)
+    let notch = CGMutablePath()
+    notch.move(to: CGPoint(x: n.minX, y: n.maxY)); notch.addLine(to: CGPoint(x: n.maxX, y: n.maxY))
+    notch.addArc(tangent1End: CGPoint(x: n.maxX, y: n.minY), tangent2End: CGPoint(x: n.minX, y: n.minY), radius: h * 0.5)
+    notch.addArc(tangent1End: CGPoint(x: n.minX, y: n.minY), tangent2End: CGPoint(x: n.minX, y: n.maxY), radius: h * 0.5)
+    notch.closeSubpath()
+    ctx.addPath(notch); ctx.fillPath()
+    // live activity inside the notch: music bars + green status dot
+    let cy = n.midY - h * 0.05
+    ctx.setFillColor(rgb(0xFFFFFF, 0.92))
+    for (i, f) in [0.3, 0.55, 0.38, 0.6].enumerated() {
+        let bh = h * f
+        ctx.addPath(CGPath(roundedRect: CGRect(x: n.minX + h * 0.5 + CGFloat(i) * h * 0.21, y: cy - bh / 2, width: h * 0.11, height: bh),
+                           cornerWidth: h * 0.055, cornerHeight: h * 0.055, transform: nil))
+    }
     ctx.fillPath()
+    ctx.setFillColor(rgb(0x4ADE80)); ctx.fillEllipse(in: CGRect(x: n.maxX - h * 0.68, y: cy - h * 0.18, width: h * 0.36, height: h * 0.36))
     return NSBitmapImageRep(cgImage: ctx.makeImage()!).representation(using: .png, properties: [:])!
 }
 
