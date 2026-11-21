@@ -10,7 +10,7 @@
 ![Swift](https://img.shields.io/badge/Swift-5.9-F05138?logo=swift&logoColor=white)
 [![Release](https://img.shields.io/github/v/release/jameshou28/menubar_ai?color=1B2A4A)](https://github.com/jameshou28/menubar_ai/releases)
 
-<!-- TODO: hero screenshot — the open island on a real desktop, e.g. <img src="assets/hero.png" width="720"> -->
+<img src="assets/hero.png" width="800" alt="Mac Utils widgets and the notch island on the desktop">
 
 </div>
 
@@ -67,8 +67,9 @@ Markdown notes from any app with <kbd>⌃⌥N</kbd>. Saves to your Obsidian vaul
 <td valign="top">
 
 ### 🏝️ Dynamic Island
-<!-- TODO: island screenshot -->
 The notch becomes a live island with now playing, calendar, agents, weather, volume, battery and a file shelf.
+
+<img src="assets/island.png" width="300" alt="Dynamic Island">
 
 </td>
 </tr>
