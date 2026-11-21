@@ -236,6 +236,10 @@ final class Mixer: ObservableObject {
     private var started = false
     private var lastOut: AudioDevice?
     private var poll: Timer?
+    /// Last time each app was heard playing; taps live only while an app plays (+grace) so macOS's
+    /// "using system audio recording" indicator isn't on permanently.
+    private var lastHeard: [String: Date] = [:]
+    private var activityPoll: Timer?
 
     var outputs: [AudioDevice] { devices.filter(\.outputs) }
     var inputs: [AudioDevice] { devices.filter(\.inputs) }
@@ -323,10 +327,15 @@ final class Mixer: ObservableObject {
     func reconcile() {
         let defaultUID = devices.first { $0.id == output }?.uid
         var keep = Set<String>()
+        var wanted = false
         error = nil
         for a in apps {
             let g = Mixer.gain(a.bundleID), route = Mixer.route(a.bundleID).flatMap { r in devices.contains { $0.uid == r } ? r : nil }
             guard g < 0.999 || route != nil, let uid = route ?? defaultUID else { continue }
+            wanted = true
+            if a.active { lastHeard[a.bundleID] = Date() }
+            // ponytail: 5 s grace covers gaps between tracks; the first ms of a new sound may hit the default device.
+            guard let heard = lastHeard[a.bundleID], Date().timeIntervalSince(heard) < 5 else { continue }
             keep.insert(a.bundleID)
             if let e = engines[a.bundleID], e.objects == a.objects, e.deviceUID == uid { e.gain.pointee = g; continue }
             engines.removeValue(forKey: a.bundleID)?.stop()
@@ -337,10 +346,14 @@ final class Mixer: ObservableObject {
             }
         }
         for (bid, e) in engines where !keep.contains(bid) { e.stop(); engines.removeValue(forKey: bid) }
+        // Process-list events don't fire on play/pause, so poll IsRunningOutput while any app has a setting.
+        if wanted, activityPoll == nil {
+            activityPoll = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.refresh() }
+        } else if !wanted { activityPoll?.invalidate(); activityPoll = nil }
     }
 
     var activeEngines: Int { engines.count }
-    func stopAll() { engines.values.forEach { $0.stop() }; engines.removeAll() }
+    func stopAll() { engines.values.forEach { $0.stop() }; engines.removeAll(); activityPoll?.invalidate(); activityPoll = nil }
 
     // MARK: panel + Sound menu bar icon
     private var panel: FloatPanel?

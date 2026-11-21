@@ -156,6 +156,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         QuickPanel.shared.setUp(openSettings: { [weak self] in self?.openSettings() })  // three-finger click ring, see QuickPanel.swift
         if Wifi.hotspotOn { Wifi.shared.start() }  // hotspot fallback watches link changes, see Wifi.swift
         BatteryMonitor.shared.registerMenuBar()  // see Battery.swift
+        DockWeather.setUp()  // optional Dock weather tile, see Desk/DockWeather.swift
+        Onboarding.showIfNeeded()  // first launch walkthrough, see Onboarding.swift
         if Bluetooth.lowAlert > 0, Feature.bluetooth.on { Bluetooth.shared.start() }  // low-battery notch alerts, see Bluetooth.swift
         Bluetooth.shared.onLow = { d, pct in
             IslandState.shared.show(IslandBanner(icon: d.icon, tint: .red, title: "\(d.name) battery low", subtitle: "\(pct)% left"))
@@ -434,6 +436,10 @@ func migrateFromMenubarAI() {
 
 func selftest() {
     agentSelftests()
+    // quick panel donut: top=0, right=1, bottom=2, left=3 (y-down); boundaries round to nearest slot
+    assert(ringSlice(angle: -.pi / 2, count: 4) == 0 && ringSlice(angle: 0, count: 4) == 1)
+    assert(ringSlice(angle: .pi / 2, count: 4) == 2 && ringSlice(angle: .pi, count: 4) == 3 && ringSlice(angle: -.pi + 0.01, count: 4) == 3)
+    assert(ringSlice(angle: -.pi / 2 - 0.3, count: 4) == 0 && ringSlice(angle: 1.2, count: 1) == 0)
     func s(_ id: String, _ st: String, _ w: String? = nil) -> Session {
         Session(id: id, pid: 1, name: id, cwd: "", account: "Personal", status: st, waitingFor: w, since: Date())
     }

@@ -17,8 +17,18 @@ func sizeOf(_ k: Kind) -> WSize {
 final class KeyWindow: NSWindow {
     override var canBecomeKey: Bool { true }
 }
+/// The user's own on/off for a widget. Unset = hidden: new installs start with an empty desktop.
+func widgetOff(_ k: Kind) -> Bool { defaults.object(forKey: "hidden.\(k.rawValue)") as? Bool ?? true }
 func isHidden(_ k: Kind) -> Bool {
-    defaults.bool(forKey: "hidden.\(k.rawValue)") || !Feature.widgets.on || !Feature.shows(Feature.of(k))
+    widgetOff(k) || !Feature.widgets.on || !Feature.shows(Feature.of(k))
+}
+
+/// Widgets used to default to shown. Installs from before that (they have saved positions) keep what they had on screen.
+func migrateWidgetsHiddenDefault() {
+    guard !defaults.bool(forKey: "desk.hiddenDefault") else { return }
+    defaults.set(true, forKey: "desk.hiddenDefault")
+    guard Kind.allCases.contains(where: { defaults.object(forKey: "cell.\($0.rawValue)") != nil }) else { return }
+    for k in Kind.allCases where defaults.object(forKey: "hidden.\(k.rawValue)") == nil { defaults.set(false, forKey: "hidden.\(k.rawValue)") }
 }
 var glassStyle: String { defaults.string(forKey: "glass") ?? "clear" }
 
@@ -102,6 +112,7 @@ final class Desk: NSObject, NSMenuDelegate {
 
     func start() {
         migrateDeskletsDefaults()
+        migrateWidgetsHiddenDefault()
         layout()
         // monitors plugged in, unplugged or rearranged
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
