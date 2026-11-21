@@ -4,11 +4,9 @@
 
 # Mac Utils
 
-**The notch, the menu bar and your AI agents, all in one app.**
-
 ![macOS 26+](https://img.shields.io/badge/macOS-26%2B-1B2A4A?logo=apple&logoColor=white)
 ![Swift](https://img.shields.io/badge/Swift-5.9-F05138?logo=swift&logoColor=white)
-[![Release](https://img.shields.io/github/v/release/jameshou28/menubar_ai?color=1B2A4A)](https://github.com/jameshou28/menubar_ai/releases)
+[![Release](https://img.shields.io/github/v/release/jameshou28/mac_utils?color=1B2A4A)](https://github.com/jameshou28/mac_utils/releases)
 
 <img src="assets/hero.png" width="800" alt="Mac Utils widgets and the notch island on the desktop">
 
@@ -22,73 +20,73 @@ Mac Utils replaces the handful of small utilities most Macs end up with: a keep-
 <tr>
 <td width="50%" valign="top">
 
-### 🤖 Agents and usage
+### Agents and usage
 Live Claude Code and Codex sessions in the menu bar, with your limits and a ping when one is done or waiting on you.
 
-<img src="assets/menu-full.png" width="300" alt="Usage dropdown">
+<p align="center"><img src="assets/menu-full.png" width="300" alt="Usage dropdown"></p>
 
 </td>
 <td width="50%" valign="top">
 
-### ⭕ Quick Panel
+### Quick Panel
 Three-finger click anywhere for a ring of apps, links and actions. Point toward a slice and click.
 
-<img src="assets/quick-ring.png" width="260" alt="Quick Panel">
+<p align="center"><img src="assets/quick-ring.png" width="260" alt="Quick Panel"></p>
 
 </td>
 </tr>
 <tr>
 <td valign="top">
 
-### 📊 System stats
+### System stats
 CPU, GPU, memory, disk and network in the menu bar, with live graphs and top processes.
 
-<img src="assets/stats-menu-cpu.png" width="300" alt="CPU menu">
+<p align="center"><img src="assets/stats-menu-cpu.png" width="300" alt="CPU menu"></p>
 
 </td>
 <td valign="top">
 
-### 🪟 Desktop widgets
-Clock, calendar, weather, stats, music, timer and notes as Liquid Glass widgets. Plus a weather tile for your Dock.
+### Desktop widgets
+Clock, calendar, weather, stats, music, timer and notes as Liquid Glass widgets.
 
-<img src="assets/widget-stats.png" width="300" alt="Stats widget">
+<p align="center"><img src="assets/widget-stats.png" width="300" alt="Stats widget"></p>
 
 </td>
 </tr>
 <tr>
 <td valign="top">
 
-### 📝 Notepad
+### Notepad
 Markdown notes from any app with <kbd>⌃⌥N</kbd>. Saves to your Obsidian vault if you have one.
 
-<img src="assets/notepad-panel.png" width="300" alt="Notepad">
+<p align="center"><img src="assets/notepad-panel.png" width="300" alt="Notepad"></p>
 
 </td>
 <td valign="top">
 
-### 🏝️ Dynamic Island
+### Dynamic Island
 The notch becomes a live island with now playing, calendar, agents, weather, volume, battery and a file shelf.
 
-<img src="assets/island.png" width="300" alt="Dynamic Island">
+<p align="center"><img src="assets/island.png" width="300" alt="Dynamic Island"></p>
 
 </td>
 </tr>
 </table>
 
-**Also included:**
+### **And more:**
 - **Keep Awake**, even with the lid closed
 - **Volume Mixer** with per-app volume and output device
 - **Clipboard history** on <kbd>⌃⌥⌘V</kbd>
 - **OCR**: copy text from anywhere on screen
 - **Dictation**: hold <kbd>Fn</kbd> to type by voice, on-device
 - **File Tools**: convert and merge images and PDFs
-- **Wi-Fi, Bluetooth and Battery** menus
+- **Wi-Fi, Bluetooth and Battery** menus and tools
 
 Don't need something? Switch it off in **Settings › Features** and it disappears completely.
 
 ## Install
 
-Download the latest `.zip` from [**Releases**](https://github.com/jameshou28/menubar_ai/releases), unzip it, and move **Mac Utils** to Applications. It updates itself when a new release is out.
+Download the latest `.zip` from [**Releases**](https://github.com/jameshou28/mac_utils/releases), unzip it, and move **Mac Utils** to Applications. It updates itself when a new release is out.
 
 On first launch, a short setup lets you pick features and grant only the permissions they need.
 
@@ -100,8 +98,8 @@ On first launch, a short setup lets you pick features and grant only the permiss
 You'll need Xcode 26 command line tools and an Apple Development signing identity.
 
 ```sh
-git clone https://github.com/jameshou28/menubar_ai.git
-cd menubar_ai
+git clone https://github.com/jameshou28/mac_utils.git
+cd mac_utils
 ./build.sh install   # runs the self-tests, builds, installs to ~/Applications, launches
 ```
 
@@ -131,14 +129,14 @@ MacUtils --test-tap                          # check the per-app audio pipeline
 |---|---|
 | `Sources/` | The app: menu bar, settings, features (one file each, mostly) |
 | `Sources/Island/` | The notch island |
-| `Sources/Desk/` | Desktop widgets and the Dock tile feed |
+| `Sources/Desk/` | Desktop widgets |
 | `Sources/Agents/` | Claude Code and Codex session tracking |
-| `DockTiles/` | The Dock weather helper app |
 | `icon.swift` | Draws the app icon |
 
 ## Acknowledgements
 
+- [Vorssaint](https://github.com/vorssaint/vorssaint-utils)
 - [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) for the notch terminals
 - [mediaremote-adapter](https://github.com/ejbills/mediaremote-adapter) (BSD-3-Clause) for Now Playing
-- [boringNotch](https://github.com/TheBoredTeam/boring.notch), which inspired the island (reimplemented from scratch)
+- [boringNotch](https://github.com/TheBoredTeam/boring.notch), (inspired the island, reimplemented from scratch)
 - [Open-Meteo](https://open-meteo.com) for weather data
