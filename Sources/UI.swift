@@ -369,6 +369,39 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     }
 }
 
+/// Individual settings searchable from the sidebar: (label, page).
+/// ponytail: hand-kept list of the pages' Toggle/Picker labels; add a row when you add a setting.
+let settingIndex: [(label: String, page: SettingsPage)] = [
+    ("Launch at login", .home), ("Appearance", .home), ("Widget glass", .home), ("Accent color", .home), ("Replay onboarding", .home),
+    ("Notify when a prompt finishes", .notifications), ("Notify when a session needs you", .notifications),
+    ("Mute when its terminal is focused", .notifications), ("Show as", .notifications), ("Banner stays for", .notifications),
+    ("Show all app notifications in the notch", .notifications), ("Full Disk Access", .notifications),
+    ("Dropdown layout", .dropdown), ("Use system text color", .dropdown),
+    ("Usage % next to the symbol", .menuBar),
+    ("Default duration", .keepAwake), ("Right-click", .keepAwake), ("After Claude stops", .keepAwake), ("Keep Awake icon", .keepAwake),
+    ("Active icon color", .keepAwake), ("Allow the display to sleep", .keepAwake), ("Keep Awake when Mac Utils opens", .keepAwake),
+    ("Move pointer slightly while you're idle", .keepAwake), ("Keep going with the lid closed", .keepAwake),
+    ("Pinned notepad", .notepad), ("Notepad folder", .notepad), ("Obsidian", .notepad), ("Text size", .notepad), ("Monospaced", .notepad),
+    ("Keep clipboard history", .clipboard), ("Keep the last", .clipboard), ("Paste the item when picked", .clipboard),
+    ("Join my hotspot if Wi-Fi drops while Claude works", .wifi),
+    ("Show battery percentage", .battery), ("Energy Mode", .battery), ("Maximum capacity", .battery), ("Cycle count", .battery),
+    ("Low battery alert in the notch", .bluetooth),
+    ("Hide inactive apps", .mixer), ("Lower volume when headphones disconnect", .mixer), ("Per-app output device", .mixer),
+    ("Show the island", .island), ("Island screens", .island), ("Open on hover", .island), ("Hover delay", .island),
+    ("Island height", .island), ("Workspace height", .island), ("Music (album art and bars)", .island), ("Agent indicator and count", .island),
+    ("Open with a three-finger click", .quickPanel), ("Ring size", .quickPanel), ("Quick panel tiles", .quickPanel),
+    ("Hold Fn to dictate", .dictation), ("Microphone", .dictation),
+    ("Image format", .fileTools), ("Max size", .fileTools), ("PDF resolution", .fileTools),
+    ("24-hour time", .widgets), ("Show seconds", .widgets), ("Weather city", .widgets), ("Weather in the Dock", .widgets),
+    ("Per core", .cpu), ("Graph color", .cpu), ("Highlight above", .cpu), ("Update every", .cpu), ("Disk volumes", .disk),
+]
+
+func settingMatches(_ q: String) -> [(label: String, page: SettingsPage)] {
+    let words = q.split(separator: " ")
+    guard !words.isEmpty else { return [] }
+    return settingIndex.filter { s in Feature.shows(Feature.of(s.page)) && words.allSatisfy { s.label.localizedCaseInsensitiveContains($0) } }
+}
+
 struct SettingsView: View {
     @AppStorage("settingsPage") private var page = SettingsPage.home  // remembered; Keep Awake menu jumps here
     @AppStorage("accent") private var accentHex = accentPresets[0].hex
@@ -380,6 +413,19 @@ struct SettingsView: View {
         NavigationSplitView {
             VStack(spacing: 0) {
                 List(selection: Binding<SettingsPage?>(get: { page }, set: { if let p = $0 { page = p } })) {
+                    let hits = settingMatches(query)
+                    if !hits.isEmpty {
+                        Section("Settings") {
+                            ForEach(hits, id: \.label) { h in
+                                Button { page = h.page } label: {
+                                    Label { VStack(alignment: .leading, spacing: 0) {
+                                        Text(h.label).lineLimit(1)
+                                        Text(h.page.rawValue).font(.caption).foregroundStyle(.secondary)
+                                    } } icon: { Image(systemName: h.page.icon) }
+                                }.buttonStyle(.plain)
+                            }
+                        }
+                    }
                     ForEach(SettingsPage.groups, id: \.pages) { g in
                         let pages = g.pages.filter { $0.matches(query, group: g.title) && Feature.shows(Feature.of($0)) }
                         if !pages.isEmpty {
@@ -401,7 +447,7 @@ struct SettingsView: View {
             }
             .searchable(text: $query, placement: .sidebar, prompt: "Search settings")
             .onSubmit(of: .search) {  // ↩ jumps to the first match
-                if let first = SettingsPage.groups.flatMap({ g in g.pages.filter { $0.matches(query, group: g.title) } }).first { page = first }
+                if let first = settingMatches(query).first?.page ?? SettingsPage.groups.flatMap({ g in g.pages.filter { $0.matches(query, group: g.title) } }).first { page = first }
             }
             .navigationSplitViewColumnWidth(200)
         } detail: {
@@ -489,7 +535,8 @@ extension SettingsPage {
         let q = q.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { return true }
         return q.split(separator: " ").allSatisfy { w in
-            [rawValue, group ?? "", keywords].contains { $0.localizedCaseInsensitiveContains(w) }
+            [rawValue, group ?? "", keywords, settingIndex.filter { $0.page == self }.map(\.label).joined(separator: " ")]
+                .contains { $0.localizedCaseInsensitiveContains(w) }
         }
     }
 }
@@ -540,6 +587,7 @@ struct HomePage: View {
                         do { try on ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister() }
                         catch { NSLog("launch at login: \(error)"); launchAtLogin = SMAppService.mainApp.status == .enabled }
                     }
+                LabeledContent("Onboarding") { Button("Replay onboarding") { Onboarding.show() } }
                 Picker("Appearance", selection: $appearance) {
                     ForEach(AppearanceMode.allCases) { Text($0.title).tag($0) }
                 }

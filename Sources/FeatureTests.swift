@@ -294,12 +294,12 @@ func featureSelftests() {
     assert(IslandModule.shown == [.nowPlaying] && IslandModule.enabled == [.nowPlaying, .claude, .mixer], "hidden, not forgotten")
     assert(!Feature.shows(Feature.of(BarItem.cpu)) && !Feature.shows(Feature.of(BarItem.sound)) && Feature.shows(Feature.of(BarItem.battery)))
     assert(!Feature.shows(Feature.of(QuickTile.builtin(.mixer))) && Feature.shows(Feature.of(QuickTile.builtin(.playPause))))
-    assert(isHidden(.stats) && isHidden(.claude) && !isHidden(.clock) == !Prefs.d.bool(forKey: "hidden.clock"))
+    assert(isHidden(.stats) && isHidden(.claude) && isHidden(.clock) == widgetOff(.clock))
     assert(!Feature.shows(Feature.of(SettingsPage.cpu)) && Feature.shows(Feature.of(SettingsPage.home)) && Feature.shows(Feature.of(SettingsPage.features)))
     Prefs.d.set(false, forKey: Feature.widgets.key)
     assert(Kind.allCases.allSatisfy(isHidden), "widgets off hides all")
     for f in [Feature.claude, .mixer, .stats, .widgets] { Prefs.d.removeObject(forKey: f.key) }
-    assert(IslandModule.shown == [.nowPlaying, .claude, .mixer] && !isHidden(.stats) == !Prefs.d.bool(forKey: "hidden.stats"), "back on")
+    assert(IslandModule.shown == [.nowPlaying, .claude, .mixer] && isHidden(.stats) == widgetOff(.stats), "back on")
     IslandModule.enabled = savedModules; QuickTile.saved = savedTiles
     // island ornaments: Core Animation loops, attached once the view is in a window
     func loopLayer<V: View>(_ v: V) -> CALayer? {

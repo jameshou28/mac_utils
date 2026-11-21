@@ -10,6 +10,7 @@ VERSION="${VERSION:-0.0.0}"
 swift run --scratch-path "$B" -c debug MacUtils --selftest
 "$B/debug/MacUtils" --files-selftest
 swift build --scratch-path "$B" -c release
+swift build --scratch-path "$B" -c release --product DockWeather
 APP="Mac Utils.app"
 rm -rf "Mac Utils.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
@@ -24,6 +25,22 @@ fi
 mkdir -p "$APP/Contents/Frameworks"
 cp -R "$B/mra"/MediaRemoteAdapter.framework "$APP/Contents/Frameworks/"
 cp vendor/mediaremote-adapter/bin/mediaremote-adapter.pl "$APP/Contents/Resources/"
+# Dock Weather helper: a regular (Dock-visible) app that only draws its Dock icon, see DockTiles/main.swift
+DW="$APP/Contents/Helpers/Dock Weather.app"
+mkdir -p "$DW/Contents/MacOS"
+cp "$B/release/DockWeather" "$DW/Contents/MacOS/"
+cat > "$DW/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleName</key><string>Dock Weather</string>
+  <key>CFBundleIdentifier</key><string>com.jameshou.macutils.dock.weather</string>
+  <key>CFBundleExecutable</key><string>DockWeather</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>$VERSION</string>
+  <key>LSMinimumSystemVersion</key><string>26.0</string>
+</dict></plist>
+PLIST
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -60,6 +77,7 @@ ditto --norsrc --noextattr "$APP" "$B/stage/$APP"
 SIGNED="$B/stage/$APP"
 xattr -cr "$SIGNED"
 codesign --force --sign "${SIGN_ID:--}" "$SIGNED/Contents/Frameworks/MediaRemoteAdapter.framework"
+codesign --force --sign "${SIGN_ID:--}" "$SIGNED/Contents/Helpers/Dock Weather.app"
 codesign --force --sign "${SIGN_ID:--}" "$SIGNED"
 codesign --verify --deep --strict "$SIGNED"
 echo "built $SIGNED"

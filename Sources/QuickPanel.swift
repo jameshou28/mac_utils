@@ -235,6 +235,16 @@ struct RingView: View {
                 .frame(width: 2 * radius, height: 2 * radius)  // edge runs through the tile centres, so tiles stick out halfway
                 .shadow(color: .black.opacity(0.4), radius: 12, y: 4)
                 .scaleEffect(shown ? 1 : 0.4).opacity(shown ? 1 : 0)
+            // the whole donut is the hit area: each tile owns the wedge around it, not just its circle
+            if let h = hover, let i = tiles.firstIndex(of: h), tiles.count > 1 {
+                Wedge(index: i, count: tiles.count, inner: 36, outer: radius + 30)
+                    .fill(accent.opacity(0.22)).allowsHitTesting(false)
+            }
+            Color.clear.contentShape(Wedge(index: 0, count: 1, inner: 36, outer: radius + 50))
+                .onContinuousHover { phase in
+                    if case .active(let p) = phase { hover = slice(at: p) } else { hover = nil }
+                }
+                .onTapGesture { if let h = hover { run(h) } }
             ForEach(Array(tiles.enumerated()), id: \.element.id) { i, t in
                 Button { run(t) } label: {
                     tileIcon(t, size: tile).foregroundStyle(.white)
@@ -245,7 +255,7 @@ struct RingView: View {
                         .shadow(color: .black.opacity(0.35), radius: 8, y: 3)
                 }
                 .buttonStyle(.plain)
-                .onHover { hover = $0 ? t : (hover == t ? nil : hover) }
+                .allowsHitTesting(false)  // the donut layer above handles hover + click
                 .scaleEffect(shown ? (hover == t ? 1.15 : 1) : 0.3)
                 .offset(x: shown ? pos[i].x : 0, y: shown ? pos[i].y : 0)
                 .opacity(shown ? 1 : 0)
@@ -270,6 +280,40 @@ struct RingView: View {
         .frame(width: 2 * (radius + 50), height: 2 * (radius + 50))
         .preferredColorScheme(.dark)
         .onAppear { if preview { shown = true } else { DispatchQueue.main.async { shown = true } } }
+    }
+
+    /// Tile whose wedge contains `p` (view coords), or nil inside the centre button / outside the ring.
+    private func slice(at p: CGPoint) -> QuickTile? {
+        let c = radius + 50, dx = p.x - c, dy = p.y - c
+        let d = (dx * dx + dy * dy).squareRoot()
+        guard !tiles.isEmpty, d > 36, d < radius + 50 else { return nil }
+        return tiles[ringSlice(angle: atan2(dy, dx), count: tiles.count)]
+    }
+}
+
+/// Index of the ring slot nearest `angle` (radians, y-down, slot 0 at the top, clockwise) — matches `ringPositions`.
+func ringSlice(angle: Double, count n: Int) -> Int {
+    let step = 2 * Double.pi / Double(n)
+    let a = (angle + Double.pi / 2).truncatingRemainder(dividingBy: 2 * .pi) + 2 * .pi
+    return Int((a / step).rounded()) % n
+}
+
+/// Annular sector centred on ring slot `index` (a full annulus when count == 1).
+struct Wedge: Shape {
+    let index: Int, count: Int, inner: CGFloat, outer: CGFloat
+    func path(in rect: CGRect) -> Path {
+        let c = CGPoint(x: rect.midX, y: rect.midY), step = 2 * Double.pi / Double(count)
+        let mid = -Double.pi / 2 + Double(index) * step
+        var p = Path()
+        if count == 1 {
+            p.addEllipse(in: CGRect(x: c.x - outer, y: c.y - outer, width: 2 * outer, height: 2 * outer))
+            p.addEllipse(in: CGRect(x: c.x - inner, y: c.y - inner, width: 2 * inner, height: 2 * inner))
+            return p.normalized(eoFill: true)
+        }
+        p.addArc(center: c, radius: outer, startAngle: .radians(mid - step / 2), endAngle: .radians(mid + step / 2), clockwise: false)
+        p.addArc(center: c, radius: inner, startAngle: .radians(mid + step / 2), endAngle: .radians(mid - step / 2), clockwise: true)
+        p.closeSubpath()
+        return p
     }
 }
 

@@ -22,8 +22,9 @@ struct DeskWidgetsPage: View {
             Section {
                 TextField("City", text: $city, prompt: Text("Current location"))
                     .onSubmit { Weather.shared.relocate() }
+                Toggle("Weather in the Dock", isOn: Binding(get: { DockWeather.on }, set: { DockWeather.set($0) }))
             } header: { Text("Weather") } footer: {
-                Text("Blank uses your location. Press Return to apply.")
+                Text("Blank uses your location. Press Return to apply. The Dock tile is a small helper app; right-click it › Options › Keep in Dock to pin it.")
             }
             Section {
                 LabeledContent("Folder") {
@@ -44,7 +45,7 @@ struct WidgetRow: View {
 
     init(kind: Kind) {
         self.kind = kind
-        _hidden = AppStorage(wrappedValue: false, "hidden.\(kind.rawValue)")
+        _hidden = AppStorage(wrappedValue: true, "hidden.\(kind.rawValue)")
         _size = AppStorage(wrappedValue: sizeOf(kind).rawValue, "size.\(kind.rawValue)")
     }
 
