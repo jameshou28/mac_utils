@@ -1,121 +1,143 @@
+<div align="center">
+
+<img src="assets/icon.png" width="128" alt="Mac Utils icon">
+
 # Mac Utils
 
-Menu bar app that shows your Claude and Codex usage limits and pings you when a Claude Code session is done or needs you.
+**The notch, the menu bar and your AI agents, all in one app.**
 
-The menu bar shows a symbol (✳ by default) colored by the most urgent session state:
+![macOS 26+](https://img.shields.io/badge/macOS-26%2B-1B2A4A?logo=apple&logoColor=white)
+![Swift](https://img.shields.io/badge/Swift-5.9-F05138?logo=swift&logoColor=white)
+[![Release](https://img.shields.io/github/v/release/jameshou28/menubar_ai?color=1B2A4A)](https://github.com/jameshou28/menubar_ai/releases)
 
-| Default | Meaning |
-|---------|---------|
-| 🔴 red | a session is waiting on you (permission prompt or dialog) |
-| 🔵 blue | a session is working |
-| 🟠 dark orange | all sessions are idle, ready for your next prompt |
+<!-- TODO: hero screenshot — the open island on a real desktop, e.g. <img src="assets/hero.png" width="720"> -->
 
-Next to it is the share of one limit used (`✳  41%`), Claude 5-hour by default; pick another limit or none in Settings. By default it turns yellow under 40% left and red under 20% left (configurable).
+</div>
 
-Click it for usage per account (Claude, Codex) and a list of live sessions. Click a session to jump to its terminal.
+Mac Utils replaces the handful of small utilities most Macs end up with: a keep-awake toggle, a stats monitor, a notch app, a clipboard manager, a scratchpad. It's one native app with one settings window. It's built for people who run Claude Code and Codex all day: it shows your usage limits and taps you on the shoulder when an agent finishes or needs you.
 
-## Keep Awake (second icon)
+## Features
 
-A separate ☕ icon in the menu bar (same app), like Amphetamine/Vorssaint. **Left-click** opens a menu: an on/off switch, timed chips (15m–8h, ∞, Until + a ± time stepper; click an active chip to stop). **Right-click** starts your default duration, or stops it if on. Settings › Keep Awake has the default duration, active icon + color, allow display sleep, start when the app opens, move the pointer slightly while idle (needs Accessibility), and keep going with the lid closed.
+<table>
+<tr>
+<td width="50%" valign="top">
 
-- Uses an IOKit power assertion (`pmset -g assertions` shows "Mac Utils Keep Awake").
-- Lid closed = `pmset -a disablesleep 1` while active. The first time you turn it on, one admin prompt installs `/etc/sudoers.d/menubarai-pmset`, which allows only `pmset -a disablesleep 0|1`. It is undone on stop, on quit, and on the next launch after a crash.
+### 🤖 Agents and usage
+Live Claude Code and Codex sessions in the menu bar, with your limits and a ping when one is done or waiting on you.
 
-## System Stats (CPU, GPU, Memory, Disk)
+<img src="assets/menu-full.png" width="300" alt="Usage dropdown">
 
-One menu bar item per metric (⌘-drag to reorder; each can be hidden). Click one for a dropdown with a live 2-minute graph, key numbers and the top 5 processes.
+</td>
+<td width="50%" valign="top">
 
-Each metric has its own Settings page with the same layout: big current value, history graph (1m/5m/15m/1h), details (per-core bars for CPU, volumes for Disk), top processes (5–20), and menu bar options: display (value, graph, bar, graph + value, bar + value), label (icon, name, name above value, none), which value (e.g. CPU total/user/system/load, Memory used %/used/free/swap, Disk used %/free/read-write speed), graph color, and a highlight threshold + color. Update interval (1–10s) is shared.
+### ⭕ Quick Panel
+Three-finger click anywhere for a ring of apps, links and actions. Point toward a slice and click.
 
-- CPU: `host_processor_info` tick deltas. GPU: IOKit `IOAccelerator` `PerformanceStatistics`; per-process GPU % from each client's `accumulatedGPUTime`. Memory: `host_statistics64` (app + wired + compressed, like Activity Monitor), swap and pressure from sysctl. Disk: volume capacity + IOKit `IOBlockStorageDriver` byte counters.
-- Processes come from `ps` (CPU %, all users) plus `proc_pid_rusage` (memory footprint, disk I/O; your own processes only), and are only collected while a dropdown or stats page is open.
+<img src="assets/quick-ring.png" width="260" alt="Quick Panel">
 
-## Notepad
+</td>
+</tr>
+<tr>
+<td valign="top">
 
-A floating markdown notepad, opened from any app with a global shortcut (default ⌃⌥N, set in Settings › Notepad) or the ✳ dropdown. No extra menu bar icon.
+### 📊 System stats
+CPU, GPU, memory, disk and network in the menu bar, with live graphs and top processes.
 
-- Each tab is a `.md` file in the folder set in Settings › Notepad (**Choose Folder…**). The default is `Notepad/` in your open Obsidian vault (read from Obsidian's own vault list), or `~/Documents/Notepad` without Obsidian. Inside a vault, edits made in Obsidian show up within 2 s and ⋯ › Open in Obsidian works; outside one they're plain markdown files. It saves by itself. Same live markdown as the Desklets Notes widget (headings, bold/italic/strike, code, lists, checkboxes, quotes, links, rules).
-- Tabs: **+** new, double-click a name to rename the file, × closes the tab (the file stays), **⋯** reopens any note or opens it in Obsidian/Finder.
-- Bottom bar: **Aa** text size + monospaced, **eye** shows the raw markdown, copy all, move to Trash.
-- **Pin**: pinned, it stays open when you click away; unpinned, clicking elsewhere or Esc hides it. Resizable with a minimum size and no maximum; it remembers its size and spot.
-- It takes the keyboard without pulling Mac Utils to the front (non-activating panel), so the app you were in stays active.
+<img src="assets/stats-menu-cpu.png" width="300" alt="CPU menu">
 
-## Desktop widgets
+</td>
+<td valign="top">
 
-The Desklets widgets (formerly the separate Widgets app, github.com/jameshou28/widgets) now run inside Mac Utils: Clock, Calendar, System Stats, Weather, Bluetooth, Notes, Now Playing, Timer and Claude, as Liquid Glass widgets on the desktop of every monitor. Code in `Sources/Desk/`.
+### 🪟 Desktop widgets
+Clock, calendar, weather, stats, music, timer and notes as Liquid Glass widgets. Plus a weather tile for your Dock.
 
-- **Arrange:** while the Settings window is open, drag widgets; they snap to a 180 pt grid and push others aside.
-- **Right-click** a widget: size (S/M/L/XL), clock options, accent color, Widget Settings…, Remove.
-- **Settings › Widgets:** show/hide and size each one, clock, weather city, notes folder. **Settings › Appearance:** accent color and glass.
-- The Claude widget shows the same usage numbers as the menu bar (one poll), Notes uses the Notepad's editor and saves to `Desktop Notes/` in your Obsidian vault.
-- The first launch copies the old Widgets app's layout and settings over.
-- Requires macOS 26 (Liquid Glass). Now Playing uses the bundled `vendor/mediaremote-adapter` (BSD-3-Clause).
+<img src="assets/widget-stats.png" width="300" alt="Stats widget">
 
-## Dynamic island
+</td>
+</tr>
+<tr>
+<td valign="top">
 
-Replaces boringNotch: a black notch-shaped island at the top of each screen (Settings › Island). Its look and springs match boringNotch's (reimplemented from scratch; boringNotch is GPL). It is not capped at 640 pt wide and grows to fit its modules, up to the screen width.
+### 📝 Notepad
+Markdown notes from any app with <kbd>⌃⌥N</kbd>. Saves to your Obsidian vault if you have one.
 
-- **Closed:** hugs the notch. It widens for a live activity: music (art + bars, collapses 3 s after it stops), Claude working (spinner + count), and Keep Awake (off by default).
-- **Open:** hover (0.1 s) or click. You get a header plus a row of modules you add, remove, reorder and size (Small / Full): Now Playing (a play button when stopped), Calendar (day strip + events), Claude, Keep Awake, Wi-Fi, Weather, Volume, Battery and Shelf (drop files, drag them out).
-- The window spans the top strip but ignores the mouse except over the island, so the menu bar keeps working.
+<img src="assets/notepad-panel.png" width="300" alt="Notepad">
 
-## Quick panel (three-finger click)
+</td>
+<td valign="top">
 
-A three-finger trackpad click opens a ring of tiles around the pointer (Settings › Quick Panel). You can also give it an optional shortcut.
+### 🏝️ Dynamic Island
+<!-- TODO: island screenshot -->
+The notch becomes a live island with now playing, calendar, agents, weather, volume, battery and a file shelf.
 
-- **Tiles:** Notepad, Clipboard, Volume Mixer, Wi-Fi, Keep Awake, media keys, Settings, Lock, Screenshot, Mission Control, any app, any website. Up to 12, reorderable.
-- **Detection:** finger count comes from the private MultitouchSupport framework, and a CGEvent tap catches the click, which needs Accessibility.
+</td>
+</tr>
+</table>
 
-## Volume mixer
+**Also included:**
+- **Keep Awake**, even with the lid closed
+- **Volume Mixer** with per-app volume and output device
+- **Clipboard history** on <kbd>⌃⌥⌘V</kbd>
+- **OCR**: copy text from anywhere on screen
+- **Dictation**: hold <kbd>Fn</kbd> to type by voice, on-device
+- **File Tools**: convert and merge images and PDFs
+- **Wi-Fi, Bluetooth and Battery** menus
 
-Settings › Volume Mixer covers output, system sounds and microphone devices, plus per-app volume and per-app output device.
+Don't need something? Switch it off in **Settings › Features** and it disappears completely.
 
-- Per-app control uses Core Audio process taps. The app's audio is muted at the system and replayed with our gain through a private aggregate device on the chosen output.
-- Apps at 100% on the default device aren't touched.
-- The first change asks for System Audio Recording.
-- `MacUtils --test-tap` checks the pipeline with an afplay loop.
+## Install
 
-## Clipboard history
+Download the latest `.zip` from [**Releases**](https://github.com/jameshou28/menubar_ai/releases), unzip it, and move **Mac Utils** to Applications. It updates itself when a new release is out.
 
-⌃⌥⌘V (Settings › Clipboard) keeps text, images and files.
+On first launch, a short setup lets you pick features and grant only the permissions they need.
 
-- History is saved in `~/Library/Application Support/Mac Utils/clipboard.json`.
-- The panel searches and previews items. ↩ pastes into the app you were in (needs Accessibility), ⌘1–9 picks quickly, and ⌘P pins.
-- Concealed copies from password managers are skipped.
+**Requires** macOS 26 (Tahoe) or later.
 
-## Wi-Fi
+<details>
+<summary><b>Build from source</b></summary>
 
-Settings › Wi-Fi: scan and join networks (CoreWLAN; names need Location). It can also show as a menu bar icon, an island module or a quick-panel tile.
+You'll need Xcode 26 command line tools and an Apple Development signing identity.
 
-Keep Awake's right-click (and the **Sync to Agent Sessions** row) keeps the Mac awake while any Claude Code session is working or waiting. It stops after they've all been idle for a grace period (2 min by default).
-
-## Settings (⌘, from the dropdown)
-
-A window with a sidebar:
-
-- **Home**: launch at login; System / Light / Dark appearance; **accounts**: sign in to Claude and Codex right in the app. **Notifications** controls "ready" and "needs you" alerts, including whether to mute while the session's terminal is focused.
-- **Dropdown**: show or hide Claude and Codex (hidden ones aren't checked); Compact or Full layout, with live previews; **color coding**: normal color (system text color by default), plus a warning and a critical level, each with its own "% left" threshold and color. These colors also apply to the % in the menu bar.
-- **Menu bar**: which limit's % to show (Claude or Codex, 5-hour/weekly/monthly) or none, and the symbol and color for each session state.
-
-## How it knows
-
-- **Session state**: Claude Code writes `~/.claude/sessions/<pid>.json` with `status: busy | idle | waiting`. Mac Utils polls it every 1.5s.
-  - busy → idle = **"✳ <session> is ready"** notification
-  - any → waiting = **"● <session> needs you"** notification
-  - Those are the only notifications; usage is shown, never alerted.
-- **Sign-in**: the app runs each tool's own login (`claude auth login --claudeai`, `codex login --device-auth`) hidden in the background and shows the link in Settings. For Claude, you approve in the browser and paste the code back if the page shows one. For Codex, you enter the one-time code shown. Credentials stay in each CLI's own store. Mac Utils never reads the keychain, never calls private web APIs, and never edits Claude Code's settings.
-  - Starting a Codex sign-in signs out the current Codex login right away (that's how `codex login` works), so the app asks before re-signing in.
-- **Claude usage**: `claude -p /usage`, a local Claude Code command that makes no model call, run every 3 minutes with `--no-session-persistence --setting-sources "" --strict-mcp-config`, so it saves no transcript and runs no hooks or MCP servers.
-- **Codex usage**: the official Codex app server (`codex app-server`, `account/read` then `account/rateLimits/read`).
-- `~/.claude-work` sessions are shown too.
-
-## Build
-
-```
-./build.sh                 # selftest + build Mac Utils.app
-./build.sh install         # also copy to ~/Applications and launch
-"Mac Utils.app/Contents/MacOS/MacUtils" --snapshot <dir>   # render Settings + both layouts to PNGs
-"Mac Utils.app/Contents/MacOS/MacUtils" --test-login claude # run the sign-in with the browser blocked, then cancel
+```sh
+git clone https://github.com/jameshou28/menubar_ai.git
+cd menubar_ai
+./build.sh install   # runs the self-tests, builds, installs to ~/Applications, launches
 ```
 
-The app icon (used on notifications) is `AppIcon.icns`, drawn by `icon.swift`. Delete the `.icns` and rebuild to regenerate it.
+</details>
+
+## Privacy
+
+Everything runs on your Mac.
+
+- **Usage limits** come from each tool's own CLI: `claude /usage`, which makes no model call, and the Codex app server. No private APIs are called.
+- **Your keychain is never read**, and Claude Code's settings are never edited. Sign-in uses each CLI's own login.
+- **The only network calls** are those CLIs, [Open-Meteo](https://open-meteo.com) for weather, and GitHub to check for updates.
+- **No analytics** and no accounts.
+
+## Development
+
+```sh
+./build.sh                                   # self-tests + build "Mac Utils.app"
+./build.sh install                           # …and install + launch
+MacUtils --selftest                          # logic tests
+MacUtils --snapshot <dir>                    # render every panel and page to PNGs
+MacUtils --test-tap                          # check the per-app audio pipeline
+./release.sh 1.2.0                           # publish a GitHub release (from main)
+```
+
+| Path | What's there |
+|---|---|
+| `Sources/` | The app: menu bar, settings, features (one file each, mostly) |
+| `Sources/Island/` | The notch island |
+| `Sources/Desk/` | Desktop widgets and the Dock tile feed |
+| `Sources/Agents/` | Claude Code and Codex session tracking |
+| `DockTiles/` | The Dock weather helper app |
+| `icon.swift` | Draws the app icon |
+
+## Acknowledgements
+
+- [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) for the notch terminals
+- [mediaremote-adapter](https://github.com/ejbills/mediaremote-adapter) (BSD-3-Clause) for Now Playing
+- [boringNotch](https://github.com/TheBoredTeam/boring.notch), which inspired the island (reimplemented from scratch)
+- [Open-Meteo](https://open-meteo.com) for weather data
