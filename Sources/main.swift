@@ -156,7 +156,6 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         QuickPanel.shared.setUp(openSettings: { [weak self] in self?.openSettings() })  // three-finger click ring, see QuickPanel.swift
         if Wifi.hotspotOn { Wifi.shared.start() }  // hotspot fallback watches link changes, see Wifi.swift
         BatteryMonitor.shared.registerMenuBar()  // see Battery.swift
-        DockWeather.setUp()  // optional Dock weather tile, see Desk/DockWeather.swift
         Onboarding.showIfNeeded()  // first launch walkthrough, see Onboarding.swift
         if Bluetooth.lowAlert > 0, Feature.bluetooth.on { Bluetooth.shared.start() }  // low-battery notch alerts, see Bluetooth.swift
         Bluetooth.shared.onLow = { d, pct in

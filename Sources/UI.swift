@@ -392,7 +392,7 @@ let settingIndex: [(label: String, page: SettingsPage)] = [
     ("Open with a three-finger click", .quickPanel), ("Ring size", .quickPanel), ("Quick panel tiles", .quickPanel),
     ("Hold Fn to dictate", .dictation), ("Microphone", .dictation),
     ("Image format", .fileTools), ("Max size", .fileTools), ("PDF resolution", .fileTools),
-    ("24-hour time", .widgets), ("Show seconds", .widgets), ("Weather city", .widgets), ("Weather in the Dock", .widgets),
+    ("24-hour time", .widgets), ("Show seconds", .widgets), ("Weather city", .widgets),
     ("Per core", .cpu), ("Graph color", .cpu), ("Highlight above", .cpu), ("Update every", .cpu), ("Disk volumes", .disk),
 ]
 

@@ -11,7 +11,12 @@ import UserNotifications
     static let key = "onboarding.done"
     private static var window: NSWindow?
 
-    static func showIfNeeded() { if !Prefs.d.bool(forKey: key) { show() } }
+    /// First launch only: marked done as soon as it's shown, so closing it early doesn't bring it back on every login.
+    static func showIfNeeded() {
+        guard !Prefs.d.bool(forKey: key) else { return }
+        Prefs.d.set(true, forKey: key)
+        show()
+    }
 
     static func show() {
         if window == nil {

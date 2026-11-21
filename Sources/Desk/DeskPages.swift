@@ -22,9 +22,8 @@ struct DeskWidgetsPage: View {
             Section {
                 TextField("City", text: $city, prompt: Text("Current location"))
                     .onSubmit { Weather.shared.relocate() }
-                Toggle("Weather in the Dock", isOn: Binding(get: { DockWeather.on }, set: { DockWeather.set($0) }))
             } header: { Text("Weather") } footer: {
-                Text("Blank uses your location. Press Return to apply. The Dock tile is a small helper app; right-click it › Options › Keep in Dock to pin it.")
+                Text("Blank uses your location. Press Return to apply.")
             }
             Section {
                 LabeledContent("Folder") {
