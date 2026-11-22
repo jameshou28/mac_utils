@@ -9,13 +9,19 @@ import UserNotifications
 // Usage comes from the official CLIs (see Accounts.swift).
 
 let home = FileManager.default.homeDirectoryForCurrentUser
-// MACUTILS_DIRS=/a:/b overrides the config dirs (used for testing).
+/// Claude Code config dirs in `home`: ~/.claude ("Claude Code") plus any ~/.claude-<name> with a sessions folder,
+/// named after the suffix (~/.claude-work → "Work"). MACUTILS_DIRS=/a:/b overrides them (used for testing).
+func claudeAccounts(in home: URL) -> [(name: String, dir: URL)] {
+    let fm = FileManager.default
+    let extra = ((try? fm.contentsOfDirectory(atPath: home.path)) ?? []).sorted()
+        .filter { $0.hasPrefix(".claude-") && fm.fileExists(atPath: home.appendingPathComponent("\($0)/sessions").path) }
+        .map { (String($0.dropFirst(8)).capitalized, home.appendingPathComponent($0)) }
+    return [(defaultAccount, home.appendingPathComponent(".claude"))] + extra
+}
+let defaultAccount = "Claude Code"
 let accounts: [(name: String, dir: URL)] = ProcessInfo.processInfo.environment["MACUTILS_DIRS"].map {
     $0.split(separator: ":").map { (URL(fileURLWithPath: String($0)).lastPathComponent, URL(fileURLWithPath: String($0))) }
-} ?? [
-    ("Personal", home.appendingPathComponent(".claude")),
-    ("Work", home.appendingPathComponent(".claude-work")),
-]
+} ?? claudeAccounts(in: home)
 
 struct Session: Equatable {
     let id: String, pid: pid_t, name: String, cwd: String, account: String
@@ -279,7 +285,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
             case "running": ("◯", "running in terminal")
             default: ("✳", "ready")
             }
-            let acct = accounts.count > 1 && s.account != "Personal" ? s.account : nil
+            let acct = s.account != defaultAccount ? s.account : nil
             // drawn at the menu's fixed width (long names truncate in the middle) so it's as wide as the other menus
             let row = HoverRow(action: { [weak self] in self?.menu.cancelTracking(); AgentHub.shared.focus(s) }) {
                 HStack(spacing: 8) {
@@ -439,8 +445,16 @@ func selftest() {
     assert(ringSlice(angle: -.pi / 2, count: 4) == 0 && ringSlice(angle: 0, count: 4) == 1)
     assert(ringSlice(angle: .pi / 2, count: 4) == 2 && ringSlice(angle: .pi, count: 4) == 3 && ringSlice(angle: -.pi + 0.01, count: 4) == 3)
     assert(ringSlice(angle: -.pi / 2 - 0.3, count: 4) == 0 && ringSlice(angle: 1.2, count: 1) == 0)
+    do {  // account detection: only .claude-* dirs Claude Code has written sessions into
+        let h = FileManager.default.temporaryDirectory.appendingPathComponent("acct-\(UUID().uuidString)")
+        for d in [".claude-work/sessions", ".claude-junk", ".claudex/sessions"] {
+            try? FileManager.default.createDirectory(at: h.appendingPathComponent(d), withIntermediateDirectories: true)
+        }
+        defer { try? FileManager.default.removeItem(at: h) }
+        assert(claudeAccounts(in: h).map(\.name) == [defaultAccount, "Work"])
+    }
     func s(_ id: String, _ st: String, _ w: String? = nil) -> Session {
-        Session(id: id, pid: 1, name: id, cwd: "", account: "Personal", status: st, waitingFor: w, since: Date())
+        Session(id: id, pid: 1, name: id, cwd: "", account: defaultAccount, status: st, waitingFor: w, since: Date())
     }
     let prev = ["a": "busy", "b": "busy", "c": "idle", "d": "busy", "e": "waiting"]
     let ev = events(previous: prev, current: [s("a", "idle"), s("b", "waiting", "dialog open"), s("c", "busy"),

@@ -381,7 +381,7 @@ func featureShots(_ shot: (AnyView, String) -> Void) {
     shot(AnyView(SoundPanel(mixer: .shared) {}.background(menuBg)), "sound-panel")
     shot(AnyView(BatteryPage().frame(width: 640, height: 700)), "battery-page")
     if let screen = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.main {
-        IslandState.shared.show(IslandBanner(icon: "sparkle", tint: .orange, title: "menuBar_ai is ready", subtitle: "Personal"), seconds: 60)
+        IslandState.shared.show(IslandBanner(icon: "sparkle", tint: .orange, title: "menuBar_ai is ready", subtitle: defaultAccount), seconds: 60)
         let vm = IslandVM(screen: screen)
         shot(AnyView(IslandView(vm: vm).frame(width: vm.size.width + 80, height: 120).background(Color(white: 0.55))), "island-banner")
         IslandState.shared.dismissBanner()
