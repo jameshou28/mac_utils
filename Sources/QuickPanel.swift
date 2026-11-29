@@ -237,7 +237,7 @@ struct RingView: View {
                 .scaleEffect(shown ? 1 : 0.4).opacity(shown ? 1 : 0)
             // the whole donut is the hit area: each tile owns the wedge around it, not just its circle
             if let h = hover, let i = tiles.firstIndex(of: h), tiles.count > 1 {
-                Wedge(index: i, count: tiles.count, inner: 36, outer: radius + 30)
+                Wedge(index: i, count: tiles.count, inner: 36, outer: radius)  // stop at the disc edge
                     .fill(accent.opacity(0.22)).allowsHitTesting(false)
             }
             Color.clear.contentShape(Wedge(index: 0, count: 1, inner: 36, outer: radius + 50))
