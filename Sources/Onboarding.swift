@@ -162,7 +162,7 @@ struct OnboardingView: View {
                     }
                 }
             }
-            .formStyle(.grouped).scrollContentBackground(.hidden).padding(.horizontal, -20)
+            .formStyle(.grouped).toggleStyle(AccentSwitch()).scrollContentBackground(.hidden).padding(.horizontal, -20)
         }
     }
 
@@ -176,7 +176,7 @@ struct OnboardingView: View {
                     launchAtLogin = SMAppService.mainApp.status == .enabled
                 }))
             }
-            .formStyle(.grouped).scrollContentBackground(.hidden).padding(.horizontal, -20)
+            .formStyle(.grouped).toggleStyle(AccentSwitch()).scrollContentBackground(.hidden).padding(.horizontal, -20)
             VStack(alignment: .leading, spacing: 6) {
                 Text("Tips").font(.headline)
                 Label("Click the Claude icon in the menu bar for usage and sessions", systemImage: "menubar.rectangle")

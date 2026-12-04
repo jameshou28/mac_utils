@@ -455,7 +455,7 @@ struct SettingsView: View {
         }
         .frame(width: 900, height: 660)
         .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in tick += 1 }
-        .tint(Color(nsColor: NSColor(hex: accentHex) ?? accentNS))  // switches, sliders, selection follow the app accent
+        .tint(Color(nsColor: NSColor(hex: accentHex) ?? accentNS))  // sliders, selection follow the app accent
     }
 }
 
@@ -543,7 +543,8 @@ extension SettingsPage {
 
 struct SettingsPageView: View {
     let page: SettingsPage
-    var body: some View {
+    var body: some View { content.toggleStyle(AccentSwitch()) }
+    @ViewBuilder private var content: some View {
         switch page {
         case .fileTools: FileToolsView()
         case .agents: AgentWorkspace()
@@ -878,6 +879,34 @@ struct NotificationsPage: View {
             UNUserNotificationCenter.current().getNotificationSettings { s in
                 DispatchQueue.main.async { notificationsBlocked = s.authorizationStatus != .authorized }
             }
+        }
+    }
+}
+
+/// Switch whose track fills with the accent when on. ponytail: the system switch ignores `.tint` here and draws on/off both gray.
+struct AccentSwitch: ToggleStyle {
+    var tint: Color?  // nil = the app accent, live
+    @AppStorage("accent") private var accentHex = accentPresets[0].hex
+    @Environment(\.controlSize) private var size
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration c: Configuration) -> some View {
+        let h: CGFloat = size == .mini ? 14 : size == .small ? 18 : 22
+        let w = h * 1.75
+        HStack {
+            c.label
+            Spacer(minLength: 0)
+            Capsule()
+                .fill(c.isOn ? tint ?? Color(nsColor: NSColor(hex: accentHex) ?? accentNS) : Color.primary.opacity(0.15))
+                .overlay(alignment: c.isOn ? .trailing : .leading) {
+                    Circle().fill(.white).shadow(color: .black.opacity(0.25), radius: 1, y: 0.5).padding(2)
+                }
+                .frame(width: w, height: h)
+                .opacity(enabled ? 1 : 0.5)
+                .animation(.snappy(duration: 0.15), value: c.isOn)
+                .contentShape(Capsule())
+                .onTapGesture { c.isOn.toggle() }
+                .accessibilityElement().accessibilityLabel(Text("Switch")).accessibilityValue(c.isOn ? "On" : "Off")
+                .accessibilityAddTraits(.isButton).accessibilityAction { c.isOn.toggle() }
         }
     }
 }

@@ -362,7 +362,7 @@ struct WifiMenuHeader: View {
             Text("Wi-Fi").font(.system(size: 13, weight: .bold))
             Spacer()
             if wifi.scanning { ProgressView().controlSize(.mini) }
-            Toggle("", isOn: Binding(get: { wifi.power }, set: { wifi.setPower($0) })).toggleStyle(.switch).labelsHidden().controlSize(.small)
+            Toggle("", isOn: Binding(get: { wifi.power }, set: { wifi.setPower($0) })).toggleStyle(AccentSwitch()).labelsHidden().controlSize(.small)
         }
         .padding(.horizontal, 8).padding(.vertical, 4)
     }
@@ -421,7 +421,7 @@ struct WifiView: View {
                 Spacer()
                 if wifi.scanning { ProgressView().controlSize(.small) }
                 else { Button { wifi.scan() } label: { Image(systemName: "arrow.clockwise") }.buttonStyle(.plain).foregroundStyle(.secondary).help("Scan again") }
-                Toggle("", isOn: Binding(get: { wifi.power }, set: { wifi.setPower($0) })).toggleStyle(.switch).labelsHidden().controlSize(.small)
+                Toggle("", isOn: Binding(get: { wifi.power }, set: { wifi.setPower($0) })).toggleStyle(AccentSwitch()).labelsHidden().controlSize(.small)
             }
             if wifi.location != .authorized && wifi.location != .authorizedAlways {
                 HStack {
