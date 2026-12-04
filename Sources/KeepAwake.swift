@@ -50,9 +50,13 @@ func claudeLink(statuses: [String], lastWorking: Date, now: Date, grace: TimeInt
 func timeLeft(_ t: TimeInterval) -> String { t < 60 ? "\(max(0, Int(t)))s" : duration(t) }
 
 /// One admin prompt: installs /etc/sudoers.d/<file> letting this user run exactly `commands` (full argv) with `sudo -n`.
-/// Already allowed (`sudo -l` checks without running anything) → no prompt.
+/// Already allowed (a NOPASSWD line in `sudo -l`) → no prompt.
 func installSudoRule(file: String, commands: [String], why: String) -> Bool {
-    let test = { commands.allSatisfy { runQuiet("/usr/bin/sudo", ["-n", "-l"] + $0.split(separator: " ").map(String.init)) } }
+    // `sudo -l <cmd>` succeeds for any admin even when a password is needed, so look for each command on a NOPASSWD line.
+    let test = { () -> Bool in
+        let nopasswd = output("/usr/bin/sudo", ["-n", "-l"]).split(separator: "\n").filter { $0.contains("NOPASSWD:") }
+        return commands.allSatisfy { c in nopasswd.contains { $0.contains(c) } }
+    }
     if test() { return true }
     let user = NSUserName()
     guard user.range(of: "^[A-Za-z0-9._-]+$", options: .regularExpression) != nil else { return false }
