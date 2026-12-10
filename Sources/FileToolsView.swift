@@ -47,32 +47,54 @@ struct FileToolsView: View {
             }
             .background(targeted ? accent.opacity(0.12) : Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(targeted ? accent : .secondary.opacity(0.3)))
-            HStack(alignment: .top, spacing: 16) {
-                field("Format") {
-                    Picker("Format", selection: $model.format) {
-                        ForEach(model.formats) { Text($0.rawValue).tag($0) }
-                    }.labelsHidden().fixedSize()
-                }
-                field("Max size") {
-                    Picker("Max size", selection: $model.maxEdge) {
-                        Text("Original size").tag(0)
-                        ForEach([1024, 1920, 2560, 4096, 8192], id: \.self) { Text("\($0) px").tag($0) }
-                    }.labelsHidden().fixedSize()
-                }
-                if model.files.contains(where: FileConverter.isPDF), model.format.type != nil {
-                    field("PDF resolution") {
-                        Picker("PDF resolution", selection: $model.dpi) {
-                            ForEach([72, 150, 300], id: \.self) { Text("\($0) DPI").tag($0) }
+            if !model.hasVideos || !model.stills.isEmpty {  // image settings, unless the shelf only has videos
+                HStack(alignment: .top, spacing: 16) {
+                    field("Format") {
+                        Picker("Format", selection: $model.format) {
+                            ForEach(model.formats) { Text($0.rawValue).tag($0) }
                         }.labelsHidden().fixedSize()
                     }
-                }
-            }.disabled(model.busy)
-            if model.format == .jpeg || model.format == .heic {
-                field("Image quality") {
-                    HStack {
-                        Slider(value: $model.quality, in: 0.1...1).accessibilityLabel("Image quality")
-                        Text("\(Int(model.quality * 100))%").font(.callout).monospacedDigit().frame(width: 44, alignment: .trailing)
+                    field("Max size") {
+                        Picker("Max size", selection: $model.maxEdge) {
+                            Text("Original size").tag(0)
+                            ForEach([1024, 1920, 2560, 4096, 8192], id: \.self) { Text(verbatim: "\($0) px").tag($0) }  // verbatim: no "1,024"
+                        }.labelsHidden().fixedSize()
                     }
+                    if model.files.contains(where: FileConverter.isPDF), model.format.type != nil {
+                        field("PDF resolution") {
+                            Picker("PDF resolution", selection: $model.dpi) {
+                                ForEach([72, 150, 300], id: \.self) { Text("\($0) DPI").tag($0) }
+                            }.labelsHidden().fixedSize()
+                        }
+                    }
+                }.disabled(model.busy)
+                if model.format == .jpeg || model.format == .heic {
+                    field("Image quality") {
+                        HStack {
+                            Slider(value: $model.quality, in: 0.1...1).accessibilityLabel("Image quality")
+                            Text("\(Int(model.quality * 100))%").font(.callout).monospacedDigit().frame(width: 44, alignment: .trailing)
+                        }
+                    }.disabled(model.busy)
+                }
+            }
+            if model.hasVideos {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .top, spacing: 16) {
+                        field("Video size") {
+                            Picker("Video size", selection: $model.videoEdge) {
+                                Text("Original size").tag(0)
+                                ForEach(FileConverter.videoEdges, id: \.self) { Text(verbatim: $0 == 2160 ? "4K" : "\($0)p").tag($0) }
+                            }.labelsHidden().fixedSize().help("The shorter side, in pixels. Videos are never made bigger.")
+                        }
+                        field("Fit under") {
+                            Picker("Fit under", selection: $model.videoLimit) {
+                                Text("No limit").tag(0)
+                                ForEach(FileConverter.videoLimits, id: \.self) { Text(ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file)).tag($0) }
+                            }.labelsHidden().fixedSize().help("Each video comes out under this size.")
+                        }
+                    }
+                    Text(model.videoLimit > 0 ? "Saved as MP4. To fit, quality drops first, then size if it has to." : "Saved as MP4, playable anywhere.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }.disabled(model.busy)
             }
             HStack {
@@ -92,15 +114,22 @@ struct FileToolsView: View {
                         model.message = "Copied."
                     }
                     Spacer()
-                    Button(model.busy ? "Exporting…" : model.format == .pdf ? "Create PDF" : "Convert files") { model.run() }
+                    let videosOnly = model.hasVideos && model.stills.isEmpty
+                    Button(model.busy ? "Exporting…" : videosOnly ? (model.convertible.count == 1 ? "Export video" : "Export videos")
+                           : model.format == .pdf && !model.hasVideos ? "Create PDF" : "Convert files") { model.run() }
                         .buttonStyle(.borderedProminent).disabled(model.busy || model.convertible.isEmpty).keyboardShortcut(.return, modifiers: .command)
                 }
             }
-            if model.busy { ProgressView().progressViewStyle(.linear).accessibilityLabel("Export in progress") }
+            if model.busy {
+                HStack(spacing: 10) {
+                    ProgressView(value: model.fraction).progressViewStyle(.linear).accessibilityLabel("Export in progress")
+                    Button("Cancel") { model.cancel() }.keyboardShortcut(.cancelAction)
+                }
+            }
             if !model.message.isEmpty {
                 HStack(spacing: 6) {
-                    if !model.busy { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
-                    Text(model.message).foregroundStyle(.secondary).textSelection(.enabled)
+                    if !model.busy && model.message != FileTools.cancelled { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
+                    Text(model.message + (model.fraction.map { " \(Int($0 * 100))%" } ?? "")).foregroundStyle(.secondary).textSelection(.enabled).monospacedDigit()
                     if !model.output.isEmpty { Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting(model.output) }.buttonStyle(.link) }
                 }.font(.callout)
             }
@@ -154,7 +183,8 @@ final class FileDropWheel {
         guard Feature.fileTools.on, !FileTools.shared.busy, !latched, event.modifierFlags.contains(.shift),
               board.changeCount != boardChange,
               let files = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
-              !files.isEmpty, (try? FileConverter.validate(files)) != nil else { return }
+              !files.isEmpty, !files.contains(where: FileConverter.isVideo),  // ponytail: the ring is image/PDF formats; videos go through the shelf
+              (try? FileConverter.validate(files)) != nil else { return }
         latched = true
         let point = NSEvent.mouseLocation
         let frame = NSScreen.screens.first(where: { $0.frame.contains(point) })?.visibleFrame ?? NSScreen.main?.visibleFrame ?? .zero

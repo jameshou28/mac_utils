@@ -79,7 +79,7 @@ The notch becomes a live island with now playing, calendar, agents, weather, vol
 - **Clipboard history** on <kbd>⌃⌥⌘V</kbd>
 - **OCR**: copy text from anywhere on screen
 - **Dictation**: hold <kbd>Fn</kbd> to type by voice, on-device
-- **File Tools**: convert and merge images and PDFs
+- **File Tools**: convert and merge images and PDFs; shrink videos to 1080p or 720p, or under a size like 10 MB
 - **Wi-Fi, Bluetooth and Battery** menus and tools
 
 Don't need something? Switch it off in **Settings › Features** and it disappears completely.
