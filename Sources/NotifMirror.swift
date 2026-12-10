@@ -54,7 +54,7 @@ final class NotifMirror: ObservableObject {
                sqlite3_step(top) == SQLITE_ROW { maxID = min(last, sqlite3_column_int64(top, 0)) }
         }
         lastID = maxID  // first read only arms: nothing from before is shown
-        guard let n = newest, !focusActive(FileManager.default.contents(atPath: Self.focusPath)) else { return }
+        guard let n = newest, !focusOn else { return }
         NSLog("%@", "notify mirror: \(n.app) · \(n.text.title)")
         let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: n.app)
         IslandState.shared.show(IslandBanner(icon: "bell.fill", tint: .white, title: n.text.title, subtitle: n.text.subtitle,
@@ -69,7 +69,11 @@ final class NotifMirror: ObservableObject {
     }
 }
 
-/// A Focus (Do Not Disturb, Sleep…) is on, so macOS holds banners back and so do we.
+/// A Focus (Do Not Disturb, Sleep, a schedule…) is on right now, so macOS holds banners back and so do we.
+/// Reading it needs Full Disk Access; without it this is false and banners show as before.
+var focusOn: Bool { focusActive(FileManager.default.contents(atPath: NotifMirror.focusPath)) }
+
+/// Active Focus assertions, manual or scheduled; ended ones move to `storeInvalidationRecords`.
 /// ponytail: any Focus mutes all apps; per-Focus allowed apps and time-sensitive breakthrough are ignored.
 func focusActive(_ assertions: Data?) -> Bool {
     guard let d = assertions, let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any],

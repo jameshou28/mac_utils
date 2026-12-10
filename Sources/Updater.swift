@@ -36,7 +36,8 @@ import Security
             do {
                 available = try await Self.latest(newerThan: current)
                 status = available.map { "Version \($0.version) is available" } ?? "Up to date"
-                if let r = available, manual || prompted != r.version { prompted = r.version; announce(r, manual: manual) }
+                // during a Focus, wait: the hourly check offers it again afterwards
+                if let r = available, manual || (prompted != r.version && !focusOn) { prompted = r.version; announce(r, manual: manual) }
             } catch { status = "Couldn't check: \(error.localizedDescription)" }
         }
     }

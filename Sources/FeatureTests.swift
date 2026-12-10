@@ -263,6 +263,13 @@ func featureSelftests() {
     assert(mirrorBanner(["req": [String: Any]()], appName: "Slack") == nil && mirrorBanner([:], appName: "x") == nil, "no text → nothing")
     let fj = { (recs: String) in #"{"data":[{"storeAssertionRecords":\#(recs),"storeInvalidationRecords":[{}]}]}"#.data(using: .utf8) }
     assert(focusActive(fj(#"[{"assertionUUID":"x"}]"#)) && !focusActive(fj("[]")) && !focusActive(nil) && !focusActive(Data("x".utf8)), "Focus on/off/unreadable")
+    // unprompted banners (agents, low battery, updates) wait out a Focus; show() is for answers to what you just did
+    st.alert(IslandBanner(icon: "sparkle", tint: .orange, title: "t"), seconds: 0)
+    assert((st.banner != nil) == !focusOn, "alert follows Focus (on now: \(focusOn))")
+    st.dismissBanner()
+    st.show(IslandBanner(icon: "sparkle", tint: .orange, title: "t"), seconds: 0)
+    assert(st.banner != nil, "show ignores Focus")
+    st.dismissBanner()
     // Dictation: hold Fn ≥ 0.25 s records; a tap or Fn+key never does
     var fh = FnHold(), t1 = Date(timeIntervalSince1970: 0)
     assert(fh.fn(down: true, at: t1) == nil && fh.tick(t1 + 0.1) == nil, "not yet")

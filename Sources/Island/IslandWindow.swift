@@ -101,6 +101,9 @@ final class IslandState: ObservableObject {
         bannerTimer?.cancel()
         if seconds > 0 { scheduleDismiss(b.id, after: seconds) }
     }
+    /// A banner nobody asked for (agent ready, low battery, update, hotspot switch): skipped during a Focus, like macOS's own.
+    /// Banners answering something you just did (export, OCR, dictation) use `show`.
+    func alert(_ b: IslandBanner, seconds: Double = Prefs.bannerSeconds) { if !focusOn { show(b, seconds: seconds) } }
     func dismissBanner() {
         bannerTimer?.cancel()
         withAnimation(.spring(response: 0.4, dampingFraction: 1)) { banner = nil }
