@@ -69,6 +69,7 @@ kbd {
   background: var(--bg);
   white-space: nowrap;
 }
+::selection { background: oklch(0.84 0.17 151 / 0.35); }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: 6px; }
 .hero :focus-visible, .end :focus-visible { outline-color: var(--green-bright); }
 
