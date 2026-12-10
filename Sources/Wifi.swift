@@ -232,7 +232,7 @@ final class Wifi: NSObject, ObservableObject, CLLocationManagerDelegate, CWEvent
                     self.join(n)
                     DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
                         if self.current == name || self.rssi != 0 {
-                            IslandState.shared.show(IslandBanner(icon: "personalhotspot", tint: .green, title: "Switched to \(name)",
+                            IslandState.shared.alert(IslandBanner(icon: "personalhotspot", tint: .green, title: "Switched to \(name)",
                                                                  subtitle: "Wi-Fi dropped while an agent was working"))
                         } else if attempt < 3 { self.checkHotspot(attempt: attempt + 1) }
                     }

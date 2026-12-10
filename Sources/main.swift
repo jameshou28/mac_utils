@@ -165,7 +165,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         Onboarding.showIfNeeded()  // first launch walkthrough, see Onboarding.swift
         if Bluetooth.lowAlert > 0, Feature.bluetooth.on { Bluetooth.shared.start() }  // low-battery notch alerts, see Bluetooth.swift
         Bluetooth.shared.onLow = { d, pct in
-            IslandState.shared.show(IslandBanner(icon: d.icon, tint: .red, title: "\(d.name) battery low", subtitle: "\(pct)% left"))
+            IslandState.shared.alert(IslandBanner(icon: d.icon, tint: .red, title: "\(d.name) battery low", subtitle: "\(pct)% left"))
         }
         Mixer.shared.registerMenuBar()  // Sound icon → mixer panel, see Mixer.swift
         keepAwake = KeepAwakeItem(openSettings: { [weak self] in self?.openSettings() })  // second menu bar icon, see KeepAwake.swift
@@ -372,7 +372,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
                     openSettingsPage(.agents)
                 } else { AgentHub.shared.focus(s) }
             }
-            IslandState.shared.show(b)
+            IslandState.shared.alert(b)  // system notifications below follow Focus on their own
         }
         guard to.system else { return }
         switch e {
