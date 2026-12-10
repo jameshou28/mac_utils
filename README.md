@@ -132,6 +132,7 @@ MacUtils --test-tap                          # check the per-app audio pipeline
 | `Sources/Desk/` | Desktop widgets |
 | `Sources/Agents/` | Claude Code and Codex session tracking |
 | `icon.swift` | Draws the app icon |
+| `site/` | The landing page: static files, deployed by Vercel (`vercel.json` at the root) |
 
 ## Acknowledgements
 

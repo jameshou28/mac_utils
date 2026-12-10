@@ -229,7 +229,7 @@ kbd {
 .facts code { padding: 0.05em 0.3em; border-radius: 5px; background: var(--surface); }
 
 .shot img { border-radius: 0.9rem; box-shadow: 0 0 0 1px oklch(0 0 0 / 0.06), 0 1.5rem 3rem -1.25rem oklch(0.15 0.04 264 / 0.45); }
-.shot-menu img { width: min(100%, 26rem); margin-inline: auto; }
+.shot-menu img { width: min(100%, 22rem); margin-inline: auto; }
 
 /* the notch hangs from the top of a desktop, like on screen */
 .shot-island {
@@ -266,24 +266,26 @@ kbd {
 
 /* ---------- toolbox ---------- */
 
-.toolbox { max-width: var(--wrap); margin: 0 auto; padding: var(--section) var(--gutter); }
+.toolbox { max-width: var(--wrap); margin: 0 auto; padding: calc(var(--section) * 0.6) var(--gutter) var(--section); }
 .tiles {
   display: grid; gap: clamp(1.75rem, 3vw, 2.5rem) clamp(1.25rem, 2.5vw, 2rem);
   margin-top: clamp(2.5rem, 5vw, 3.5rem);
 }
 @media (min-width: 46rem) { .tiles { grid-template-columns: 1fr 1fr; } }
+/* each tile wears its screenshot's own background, so the UI sits on it seamlessly.
+   Screenshots are 2x renders of ~300 pt views: shown at that size they stay sharp. */
 .tile-art {
   display: grid; place-items: center;
-  aspect-ratio: 1 / 1; border-radius: 1.25rem; overflow: hidden;
-  padding: clamp(1.5rem, 4vw, 3rem);
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);  /* a definite cell, so max-height: 100% holds */
+  height: clamp(19rem, 27vw, 23rem); border-radius: 1.25rem; overflow: hidden;
+  padding: 1.5rem;
 }
-.tile-art img { max-height: 100%; width: auto; object-fit: contain; }
-.t-quick .tile-art { padding: 0; background: linear-gradient(180deg, #707cf7, #5fcfde); }
-.t-quick .tile-art img { width: 100%; height: 100%; object-fit: cover; }
+.tile-art img { width: auto; height: auto; max-width: min(100%, 19rem); max-height: 100%; }
+.t-quick .tile-art { background: #1e2a48; }
+.t-quick .tile-art img { max-width: min(100%, 20rem); }
 .t-stats .tile-art { background: #1e1e1e; }
-.t-widgets .tile-art, .t-notepad .tile-art { aspect-ratio: 4 / 3; }
-.t-widgets .tile-art { background: var(--navy); }
-.t-widgets .tile-art img { filter: drop-shadow(0 1rem 1.5rem oklch(0.1 0.05 264 / 0.5)); }
+.t-widgets .tile-art { background: linear-gradient(160deg, oklch(0.93 0.02 264), oklch(0.86 0.035 264)); }
+.t-widgets .tile-art img { filter: drop-shadow(0 1rem 1.5rem oklch(0.25 0.06 264 / 0.35)); }
 .t-notepad .tile-art { background: #4b4b4b; }
 figcaption { max-width: 32rem; margin-top: 1.1rem; color: var(--muted); }
 figcaption b { color: var(--ink); font-weight: 600; }
