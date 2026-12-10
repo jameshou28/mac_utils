@@ -335,6 +335,7 @@ figcaption b { color: var(--ink); font-weight: 600; }
   font-size: 0.85rem; color: var(--on-navy-muted);
 }
 .legal a { color: var(--on-navy); display: inline-block; padding-block: 0.75rem; margin-block: -0.75rem; }  /* 44 px tap target, same layout */
+.legal a:visited { color: var(--on-navy-muted); }
 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
