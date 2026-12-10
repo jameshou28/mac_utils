@@ -113,6 +113,7 @@ kbd {
 .bar ul { display: flex; align-items: center; gap: 1.5rem; margin: 0; padding: 0; list-style: none; }
 .bar a { color: var(--on-navy-muted); text-decoration: none; transition: color 0.15s; }
 .bar a:hover { color: var(--on-navy); }
+.bar a { display: inline-flex; align-items: center; min-height: 2.75rem; }  /* the whole bar height is the hit area */
 .bar .brand { display: flex; align-items: center; gap: 0.5rem; color: var(--on-navy); font-weight: 700; }
 .bar .brand img { border-radius: 5px; }
 .bar .bar-end { margin-left: auto; }
@@ -332,7 +333,7 @@ figcaption b { color: var(--ink); font-weight: 600; }
   border-top: 1px solid var(--navy-line);
   font-size: 0.85rem; color: var(--on-navy-muted);
 }
-.legal a { color: var(--on-navy); }
+.legal a { color: var(--on-navy); display: inline-block; padding-block: 0.75rem; margin-block: -0.75rem; }  /* 44 px tap target, same layout */
 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
