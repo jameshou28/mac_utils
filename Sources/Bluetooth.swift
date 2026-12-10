@@ -160,7 +160,7 @@ struct BluetoothMenu: View {
             HStack {
                 Text("Bluetooth").font(.system(size: 13, weight: .bold))
                 Spacer()
-                Toggle("", isOn: Binding(get: { bt.power }, set: { bt.setPower($0) })).toggleStyle(.switch).labelsHidden().controlSize(.small)
+                Toggle("", isOn: Binding(get: { bt.power }, set: { bt.setPower($0) })).toggleStyle(AccentSwitch()).labelsHidden().controlSize(.small)
             }
             .padding(.horizontal, 8).padding(.vertical, 4)
             if bt.power {

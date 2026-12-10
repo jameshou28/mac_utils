@@ -276,7 +276,7 @@ struct KeepAwakeMenu: View {
                 }
                 Spacer()
                 Toggle("", isOn: Binding(get: { awake.active }, set: { $0 ? awake.start("∞", until: nil) : awake.stop() }))
-                    .toggleStyle(.switch).labelsHidden().tint(tint)
+                    .toggleStyle(AccentSwitch(tint: tint)).labelsHidden()
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
                 ForEach(Awake.chips, id: \.label) { c in
@@ -299,7 +299,7 @@ struct KeepAwakeMenu: View {
                 Spacer()
                 Toggle("", isOn: Binding(get: { awake.chip == Awake.claudeChip },
                                          set: { $0 ? awake.startClaude() : awake.stop() }))
-                    .toggleStyle(.switch).labelsHidden().controlSize(.mini).tint(tint)
+                    .toggleStyle(AccentSwitch(tint: tint)).labelsHidden().controlSize(.mini)
             }
             .help("Stay awake while Claude Code is working")
         }

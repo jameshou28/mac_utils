@@ -552,7 +552,7 @@ struct IslandAwake: View {
                 islandCaption("Keep Awake")
                 Spacer()
                 Toggle("", isOn: Binding(get: { a.active }, set: { $0 ? a.start("∞", until: nil) : a.stop() }))
-                    .toggleStyle(.switch).labelsHidden().controlSize(.mini).tint(awakeTint)
+                    .toggleStyle(AccentSwitch(tint: awakeTint)).labelsHidden().controlSize(.mini)
             }
             TimelineView(.periodic(from: .now, by: 1)) { ctx in
                 Text(a.status(now: ctx.date)).font(.system(size: 11)).foregroundStyle(.gray).lineLimit(2)
