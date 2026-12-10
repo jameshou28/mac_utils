@@ -391,7 +391,7 @@ let settingIndex: [(label: String, page: SettingsPage)] = [
     ("Island height", .island), ("Workspace height", .island), ("Music (album art and bars)", .island), ("Agent indicator and count", .island),
     ("Open with a three-finger click", .quickPanel), ("Ring size", .quickPanel), ("Quick panel tiles", .quickPanel),
     ("Hold Fn to dictate", .dictation), ("Microphone", .dictation),
-    ("Image format", .fileTools), ("Max size", .fileTools), ("PDF resolution", .fileTools),
+    ("Image format", .fileTools), ("Max size", .fileTools), ("PDF resolution", .fileTools), ("Video size", .fileTools), ("Fit under", .fileTools),
     ("24-hour time", .widgets), ("Show seconds", .widgets), ("Weather city", .widgets),
     ("Per core", .cpu), ("Graph color", .cpu), ("Highlight above", .cpu), ("Update every", .cpu), ("Disk volumes", .disk),
 ]
@@ -507,7 +507,7 @@ extension SettingsPage {
     /// Extra words each page answers to in the sidebar search.
     var keywords: String {
         switch self {
-        case .fileTools: return "convert images png jpeg heic tiff pdf merge export compress resize file drag drop"
+        case .fileTools: return "convert images png jpeg heic tiff pdf merge export compress resize shrink file drag drop video movie mp4 mov 4k 1080p 720p mb size limit"
         case .agents: return "agent sessions monitor permissions approval questions plan connections hooks claude codex antigravity agy"
         case .home: return "login launch accounts sign in claude codex appearance system light dark theme glass widgets tinted clear"
         case .notifications: return "alerts ready needs you sound"

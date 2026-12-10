@@ -31,7 +31,7 @@ enum Feature: String, CaseIterable, Identifiable {
     var detail: String {
         switch self {
         case .claude: return "Sessions, permissions and usage"
-        case .fileTools: return "Convert images and PDFs"
+        case .fileTools: return "Convert images and PDFs, shrink videos"
         case .keepAwake: return "Stop the Mac from sleeping"
         case .notepad: return "Markdown notes from a shortcut"
         case .clipboard: return "Clipboard history"

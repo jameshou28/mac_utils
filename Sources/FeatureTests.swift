@@ -328,6 +328,17 @@ func featureShots(_ shot: (AnyView, String) -> Void) {
         ft.files = ["/System/Library/Desktop Pictures/Mac Blue.heic", "/System/Library/Templates/Data/Library/User Pictures/Animals/Eagle.heic"].map { URL(fileURLWithPath: $0) }
         ft.message = "Exported 2 files. Originals unchanged."; ft.output = ft.files
         shot(AnyView(FileToolsView(inset: 16).frame(width: 640).background(.black).environment(\.colorScheme, .dark)), "files-view")
+        // a screen recording, ready to shrink for a chat app (sparse file: real size, no disk)
+        let movie = FileManager.default.temporaryDirectory.appendingPathComponent("Screen Recording 2026-12-09 at 4.12.08 PM.mov")
+        if FileManager.default.createFile(atPath: movie.path, contents: nil), let handle = try? FileHandle(forWritingTo: movie) {
+            try? handle.truncate(atOffset: 412_300_000); try? handle.close()
+        }
+        let savedVideo = (ft.videoEdge, ft.videoLimit, ft.destination)
+        ft.files = [movie]; ft.videoEdge = 1080; ft.videoLimit = 25_000_000; ft.destination = URL(fileURLWithPath: NSHomeDirectory() + "/Desktop")
+        ft.message = "Exported 1 file, 24.1 MB. Originals unchanged."; ft.output = [movie]
+        shot(AnyView(FileToolsView(inset: 16).frame(width: 640).background(.black).environment(\.colorScheme, .dark)), "files-view-video")
+        (ft.videoEdge, ft.videoLimit, ft.destination) = savedVideo
+        try? FileManager.default.removeItem(at: movie)
         (ft.files, ft.message, ft.output) = saved
     }
     if let screen = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.main {

@@ -1,5 +1,6 @@
 import AppKit
 import ImageIO
+import os
 import PDFKit
 import SwiftUI
 import UniformTypeIdentifiers
@@ -20,6 +21,8 @@ struct FileExportOptions {
     var maxEdge = 0
     var quality = 0.85
     var dpi = 150
+    var videoEdge = 0   // short edge in px, 0 = original
+    var videoLimit = 0  // bytes, 0 = no limit
 }
 
 enum FileConverter {
@@ -27,11 +30,11 @@ enum FileConverter {
     static func isPDF(_ url: URL) -> Bool { url.pathExtension.lowercased() == "pdf" }
     static func canConvert(_ url: URL) -> Bool { (try? validate([url])) != nil }
     static func validate(_ urls: [URL]) throws {
-        guard !urls.isEmpty else { throw failure("Choose at least one image or PDF.") }
+        guard !urls.isEmpty else { throw failure("Choose at least one image, PDF or video.") }
         for url in urls {
             guard url.isFileURL, let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isReadableKey]),
                   values.isRegularFile == true, values.isReadable == true else { throw failure("Can't read \(url.lastPathComponent).") }
-            guard isPDF(url) || CGImageSourceCreateWithURL(url as CFURL, nil).flatMap(CGImageSourceGetType) != nil else { throw failure("\(url.lastPathComponent) isn't a supported image or PDF.") }
+            guard isPDF(url) || isVideo(url) || CGImageSourceCreateWithURL(url as CFURL, nil).flatMap(CGImageSourceGetType) != nil else { throw failure("\(url.lastPathComponent) isn't a supported image, PDF or video.") }
         }
     }
     static func image(_ url: URL, maxEdge: Int) throws -> CGImage {
@@ -84,12 +87,16 @@ enum FileConverter {
         guard CGImageDestinationFinalize(destination) else { throw failure("Couldn't save \(url.lastPathComponent). Check disk space.") }
     }
     /// Write to a private staging directory; publish only a complete batch, straight into the folder, never replacing anything.
-    static func convert(_ urls: [URL], into folder: URL, options: FileExportOptions, progress: (String) -> Void = { _ in }) throws -> [URL] {
+    /// Videos always become MP4s, whatever the image format; `progress` gets a fraction while they encode.
+    static func convert(_ urls: [URL], into folder: URL, options: FileExportOptions, progress: (String, Double?) -> Void = { _, _ in },
+                        cancelled: () -> Bool = { false }) throws -> [URL] {
         let scope = (urls + [folder]).filter { $0.startAccessingSecurityScopedResource() }
         defer { scope.forEach { $0.stopAccessingSecurityScopedResource() } }
         try validate(urls)
         guard options.maxEdge >= 0, options.maxEdge <= 8192, [72, 150, 300].contains(options.dpi),
-              options.quality.isFinite, (0...1).contains(options.quality), FileExport.available.contains(options.format) else { throw failure("Those export settings aren't supported.") }
+              options.quality.isFinite, (0...1).contains(options.quality), FileExport.available.contains(options.format),
+              (0...4320).contains(options.videoEdge), options.videoLimit >= 0 else { throw failure("Those export settings aren't supported.") }
+        let videos = urls.filter(isVideo), others = urls.filter { !isVideo($0) }
         let staging = folder.appendingPathComponent(".mac-utils-export-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? FileManager.default.removeItem(at: staging) }
@@ -98,10 +105,11 @@ enum FileConverter {
             let url = staging.appendingPathComponent("\(staged.count)-\(name)")
             staged.append((url, name)); return url
         }
-        if options.format == .pdf {
+        if options.format == .pdf, !others.isEmpty {  // a videos-only batch makes no PDF
             let merged = PDFDocument()
-            for (index, url) in urls.enumerated() {
-                progress("Adding \(index + 1) of \(urls.count): \(url.lastPathComponent)")
+            for (index, url) in others.enumerated() {
+                if cancelled() { throw CocoaError(.userCancelled) }
+                progress("Adding \(index + 1) of \(others.count): \(url.lastPathComponent)", nil)
                 if isPDF(url) {
                     let document = try pdf(url)
                     for n in 0..<document.pageCount {
@@ -119,7 +127,8 @@ enum FileConverter {
             guard let data = merged.dataRepresentation() else { throw failure("Couldn't create the combined PDF.") }
             try data.write(to: stage("Combined.pdf"), options: .atomic)
         } else {
-            for (index, url) in urls.enumerated() {
+            for (index, url) in others.enumerated() {
+                if cancelled() { throw CocoaError(.userCancelled) }
                 let name = url.deletingPathExtension().lastPathComponent
                 if isPDF(url) {
                     let document = try pdf(url)
@@ -129,7 +138,7 @@ enum FileConverter {
                     } else {
                         for n in 0..<document.pageCount {
                             try autoreleasepool {
-                                progress("\(url.lastPathComponent): page \(n + 1) of \(document.pageCount)")
+                                progress("\(url.lastPathComponent): page \(n + 1) of \(document.pageCount)", nil)
                                 guard let page = document.page(at: n) else { throw failure("Couldn't read a PDF page.") }
                                 try writeImage(render(page, dpi: options.dpi, maxEdge: options.maxEdge), to: stage("\(name)-page-\(n + 1).\(options.format.ext)"), options: options)
                             }
@@ -138,11 +147,18 @@ enum FileConverter {
                 } else {
                     guard options.format != .text else { throw failure("Text export only works on PDFs.") }
                     try autoreleasepool {
-                        progress("Converting \(index + 1) of \(urls.count): \(url.lastPathComponent)")
+                        progress("Converting \(index + 1) of \(others.count): \(url.lastPathComponent)", nil)
                         try writeImage(image(url, maxEdge: options.maxEdge), to: stage(name + "." + options.format.ext), options: options)
                     }
                 }
             }
+        }
+        for (index, url) in videos.enumerated() {
+            let label = videos.count == 1 ? url.lastPathComponent : "\(index + 1) of \(videos.count): \(url.lastPathComponent)"
+            progress("Encoding \(label)", 0)
+            try exportVideo(url, to: stage(url.deletingPathExtension().lastPathComponent + ".mp4"), shortEdge: options.videoEdge, limit: options.videoLimit,
+                            progress: { done, attempt in progress((attempt > 1 ? "Fitting " : "Encoding ") + label, (Double(index) + done) / Double(videos.count)) },
+                            cancelled: cancelled)
         }
         return try staged.map { file in
             let base = (file.name as NSString).deletingPathExtension, ext = (file.name as NSString).pathExtension
@@ -158,7 +174,7 @@ enum FileConverter {
 
 final class FileTools: ObservableObject {
     static let shared = FileTools()
-    /// Doubles as the shelf: holds any file, persisted, drag rows back out. Only images/PDFs get converted.
+    /// Doubles as the shelf: holds any file, persisted, drag rows back out. Only images, PDFs and videos get converted.
     @Published var files: [URL] = (Prefs.d.stringArray(forKey: "island.shelf") ?? []).map { URL(fileURLWithPath: $0) }
         .filter { FileManager.default.fileExists(atPath: $0.path) } {
         didSet { Prefs.d.set(files.map(\.path), forKey: "island.shelf") }
@@ -168,12 +184,20 @@ final class FileTools: ObservableObject {
     @Published var maxEdge = 0
     @Published var quality = 0.85
     @Published var dpi = 150
+    @Published var videoEdge = 0
+    @Published var videoLimit = 0
     @Published private(set) var busy = false
+    @Published private(set) var fraction: Double?  // set while a video encodes
     @Published var message = ""
     @Published var error: String?
     @Published var output: [URL] = []
     @Published var destination: URL?
-    var formats: [FileExport] { let c = convertible; return FileExport.available.filter { $0 != .text || (!c.isEmpty && c.allSatisfy(FileConverter.isPDF)) } }
+    private let stop = OSAllocatedUnfairLock(initialState: false)
+    static let cancelled = "Cancelled. Nothing was exported."
+    var hasVideos: Bool { files.contains(where: FileConverter.isVideo) }
+    /// Images and PDFs: what the format, max size and PDF settings apply to.
+    var stills: [URL] { convertible.filter { !FileConverter.isVideo($0) } }
+    var formats: [FileExport] { let c = stills; return FileExport.available.filter { $0 != .text || (!c.isEmpty && c.allSatisfy(FileConverter.isPDF)) } }
     func add(_ urls: [URL]) {
         guard !busy else { return }
         for url in urls where url.isFileURL && FileManager.default.fileExists(atPath: url.path) && !files.contains(url) { files.append(url) }
@@ -191,24 +215,33 @@ final class FileTools: ObservableObject {
     func run(_ inputs: [URL]? = nil, quick: Bool = false) {
         let inputs = inputs ?? convertible
         guard !busy else { return }
-        guard !inputs.isEmpty else { error = "Nothing here to convert. Add an image or PDF."; return }
+        guard !inputs.isEmpty else { error = "Nothing here to convert. Add an image, PDF or video."; return }
         guard let destination else { chooseDestination(then: inputs, quick: quick); return }
-        let options = FileExportOptions(format: format, maxEdge: maxEdge, quality: quality, dpi: dpi)
-        busy = true; error = nil; output = []; message = "Starting…"
+        let options = FileExportOptions(format: format, maxEdge: maxEdge, quality: quality, dpi: dpi, videoEdge: videoEdge, videoLimit: videoLimit)
+        busy = true; error = nil; output = []; message = "Starting…"; fraction = nil
+        stop.withLock { $0 = false }
         DispatchQueue.global(qos: .userInitiated).async {
-            let result = Result { try FileConverter.convert(inputs, into: destination, options: options) { text in DispatchQueue.main.async { self.message = text } } }
+            let result = Result {
+                try FileConverter.convert(inputs, into: destination, options: options, progress: { text, fraction in
+                    DispatchQueue.main.async { if self.busy && !self.stop.withLock({ $0 }) { self.message = text; self.fraction = fraction } }
+                }, cancelled: { self.stop.withLock { $0 } })
+            }
             DispatchQueue.main.async {
-                self.busy = false
+                self.busy = false; self.fraction = nil
                 switch result {
                 case .success(let output):
-                    self.output = output; self.message = "Exported \(output.count) file\(output.count == 1 ? "" : "s"). Originals unchanged."
+                    let summary = "Exported \(output.count) file\(output.count == 1 ? "" : "s")"
+                    let bytes = output.reduce(0) { $0 + Int64((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
+                    self.output = output; self.message = "\(summary), \(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)). Originals unchanged."
                     if quick {
                         if Island.enabled {
-                            IslandState.shared.show(IslandBanner(icon: "checkmark.circle.fill", tint: .green, title: self.message.components(separatedBy: ".")[0],
+                            IslandState.shared.show(IslandBanner(icon: "checkmark.circle.fill", tint: .green, title: summary,
                                                                  subtitle: output.count == 1 ? output[0].lastPathComponent : destination.lastPathComponent,
                                                                  action: { NSWorkspace.shared.activateFileViewerSelecting(output) }))
                         } else { NSWorkspace.shared.activateFileViewerSelecting(output) }
                     }
+                case .failure(CocoaError.userCancelled):
+                    self.message = FileTools.cancelled
                 case .failure(let error):
                     if quick { self.add(inputs); Island.shared.openFiles() }  // add() clears error, so set it after
                     self.error = error.localizedDescription; self.message = ""
@@ -216,6 +249,8 @@ final class FileTools: ObservableObject {
             }
         }
     }
+    /// Stops at the next frame or file; the half-done batch is thrown away.
+    func cancel() { guard busy else { return }; stop.withLock { $0 = true }; message = "Cancelling…"; fraction = nil }
     @discardableResult func receive(_ providers: [NSItemProvider], convertTo format: FileExport? = nil) -> Bool {
         guard !busy, !providers.isEmpty else { return false }
         let group = DispatchGroup(), lock = NSLock()
