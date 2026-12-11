@@ -110,7 +110,7 @@ cd mac_utils
 Everything runs on your Mac.
 
 - **Usage limits** come from each tool's own CLI: `claude /usage`, which makes no model call, and the Codex app server. No private APIs are called.
-- **Your keychain is never read**, and Claude Code's settings are never edited. Sign-in uses each CLI's own login.
+- **Your keychain is never read.** Sign-in uses each CLI's own login. Connecting an agent (Settings › Agents) adds Mac Utils' hooks to its settings file, after a backup; disconnecting removes them.
 - **The only network calls** are those CLIs, [Open-Meteo](https://open-meteo.com) for weather, and GitHub to check for updates.
 - **No analytics** and no accounts.
 
@@ -132,6 +132,7 @@ MacUtils --test-tap                          # check the per-app audio pipeline
 | `Sources/Desk/` | Desktop widgets |
 | `Sources/Agents/` | Claude Code and Codex session tracking |
 | `icon.swift` | Draws the app icon |
+| `site/` | The landing page: static files, deployed by Vercel (`vercel.json` at the root) |
 
 ## Acknowledgements
 
