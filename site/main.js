@@ -37,3 +37,18 @@
   // one banner on arrival, then back to a notch
   setTimeout(() => { if (!island.classList.contains("open")) { show(0); closer = setTimeout(close, 3400); } }, 900);
 })();
+
+// The menu bar clock, in macOS's format ("Thu Dec 11  9:41 AM"), on the visitor's own time.
+(() => {
+  const clock = document.querySelector(".clock");
+  if (!clock) return;
+  const tick = () => {
+    const d = new Date();
+    const day = d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }).replace(",", "");
+    const time = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+    clock.textContent = `${day}  ${time}`;
+    clock.dateTime = d.toISOString();
+  };
+  tick();
+  setInterval(tick, 15000);
+})();

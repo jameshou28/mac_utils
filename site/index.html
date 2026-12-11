@@ -33,18 +33,22 @@
   <a class="skip" href="#main">Skip to content</a>
 
   <div class="menubar">
-    <nav class="bar" aria-label="Main">
-      <a class="brand" href="/" aria-label="Mac Utils home"><img src="/img/icon-64.png" alt="" width="20" height="20">Mac Utils</a>
-      <ul class="bar-links">
-        <li class="wide"><a href="#agents">Agents</a></li>
-        <li class="wide"><a href="#files">Files</a></li>
-        <li class="wide"><a href="#island">Island</a></li>
-      </ul>
-      <ul class="bar-links bar-end">
-        <li class="wide"><a href="#privacy">Privacy</a></li>
-        <li><a href="https://github.com/jameshou28/mac_utils">GitHub</a></li>
-        <li><a class="bar-download" href="https://github.com/jameshou28/mac_utils/releases/latest">Download</a></li>
-      </ul>
+    <nav class="bar" aria-label="Menu bar">
+      <div class="bar-left">
+        <img class="apple" src="/img/bar/apple.png" width="13" height="24" alt="">
+        <a class="app" href="/">Mac Utils</a>
+        <span class="menus" aria-hidden="true"><span>File</span><span>Edit</span><span>View</span><span>Window</span><span>Help</span></span>
+      </div>
+      <div class="bar-right" aria-hidden="true">
+        <span class="it wide"><img src="/img/bar/cpu.png" width="55" height="24" alt=""></span>
+        <span class="it wide"><img src="/img/bar/memory.png" width="56" height="24" alt=""></span>
+        <span class="it"><img src="/img/bar/awake.png" width="20" height="24" alt=""></span>
+        <span class="it"><img src="/img/bar/claude.png" width="47" height="24" alt=""></span>
+        <span class="it mid"><img src="/img/bar/wifi.png" width="18" height="24" alt=""></span>
+        <span class="it mid"><img src="/img/bar/battery.png" width="58" height="24" alt=""></span>
+        <span class="it wide"><img src="/img/bar/control.png" width="16" height="24" alt=""></span>
+        <time class="clock">&nbsp;</time>
+      </div>
     </nav>
 
     <!-- The notch. Point at it (or tap) and it opens, like the real island. Decorative: every message is also said in the page. -->
@@ -143,58 +147,12 @@
       </figure>
     </section>
 
-    <section class="toolbox" aria-labelledby="toolbox-title">
-      <h2 id="toolbox-title">The rest of the toolbox.</h2>
-      <div class="tiles">
-        <figure class="tile t-quick">
-          <div class="tile-art"><img src="/img/quick-ring.webp" width="696" height="696" loading="lazy" decoding="async"
-               alt="The Quick Panel: a ring of tiles for Notepad, Clipboard, the mixer, Wi-Fi, Keep Awake, play and pause, OCR, Settings and Safari."></div>
-          <figcaption><b>Quick Panel.</b> Three-finger click anywhere for a ring of apps, links and actions.</figcaption>
-        </figure>
-        <figure class="tile t-stats">
-          <div class="tile-art"><img src="/img/stats-menu-cpu.webp" width="571" height="600" loading="lazy" decoding="async"
-               alt="The CPU menu: a usage graph, user and system split, load average and top processes."></div>
-          <figcaption><b>System stats.</b> CPU, GPU, memory, disk and network in the menu bar, with graphs and top processes.</figcaption>
-        </figure>
-        <figure class="tile t-widgets">
-          <div class="tile-art"><img src="/img/widget-stats.webp" width="600" height="291" loading="lazy" decoding="async"
-               alt="The stats widget: rings for CPU at 25%, memory at 75%, 80 GB of disk and battery at 81%."></div>
-          <figcaption><b>Desktop widgets.</b> Clock, calendar, weather, stats, music, timer and notes, in Liquid Glass.</figcaption>
-        </figure>
-        <figure class="tile t-notepad">
-          <div class="tile-art"><img src="/img/notepad-panel.webp" width="600" height="428" loading="lazy" decoding="async"
-               alt="Notepad with three tabs, showing a markdown grocery list."></div>
-          <figcaption><b>Notepad.</b> Markdown notes from any app with <kbd>⌃⌥N</kbd>. Saves to your Obsidian vault if you have one.</figcaption>
-        </figure>
-      </div>
-
-      <h3 class="small-title">And the small stuff</h3>
-      <dl class="small">
-        <div><dt>Keep Awake</dt><dd>On a timer, while an agent works, or with the lid closed.</dd></div>
-        <div><dt>Volume Mixer</dt><dd>Volume and output device for each app.</dd></div>
-        <div><dt>Clipboard history</dt><dd><kbd>⌃⌥⌘V</kbd> brings back anything you copied.</dd></div>
-        <div><dt>OCR</dt><dd>Copy text from anywhere on screen.</dd></div>
-        <div><dt>Dictation</dt><dd>Hold <kbd>Fn</kbd> and talk. Transcribed on your Mac.</dd></div>
-        <div><dt>Wi-Fi, Bluetooth, Battery</dt><dd>Menus in Apple’s layout, plus a hotspot fallback and low-battery alerts.</dd></div>
-      </dl>
-      <p class="note">Don’t need something? Switch it off in Settings&nbsp;›&nbsp;Features and it’s gone.</p>
-    </section>
-
-    <section class="privacy" id="privacy" aria-labelledby="privacy-title">
-      <h2 id="privacy-title">Everything runs on your Mac.</h2>
-      <ul class="privacy-list">
-        <li><b>No accounts, no analytics.</b> No tracking of any kind.</li>
-        <li><b>Your keys stay yours.</b> Usage comes from each tool’s own CLI; the keychain is never read. Connecting an agent adds hooks to its settings, after a backup.</li>
-        <li><b>Three kinds of network call.</b> Those CLIs, Open-Meteo for the weather where you are, and GitHub to check for updates.</li>
-        <li><b>Open source.</b> MIT licensed, so you can check every line of this.</li>
-      </ul>
-    </section>
   </main>
 
   <footer class="end">
     <img class="app-icon" src="/img/icon-256.png" alt="" width="80" height="80" loading="lazy">
     <h2>Put it in your menu bar.</h2>
-    <p>Free, and it updates itself. A short setup lets you pick features and asks only for the permissions they need.</p>
+    <p>Free and open source. Everything runs on your Mac: no accounts, no analytics. A short setup asks only for the permissions the features you pick need.</p>
     <a class="btn btn-primary" href="https://github.com/jameshou28/mac_utils/releases/latest">
       <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v10m0 0-4-4m4 4 4-4M4 16.5h12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
       Download for Mac
