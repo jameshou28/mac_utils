@@ -253,30 +253,6 @@ kbd {
 }
 .shot-island img { width: min(100%, 30rem); border-radius: 0; box-shadow: none; }
 
-/* ---------- the video band: black, like the app's own panels ---------- */
-
-.video { background: #000; color: #fff; }
-.video-inner {
-  display: grid; gap: clamp(2.5rem, 6vw, 4.5rem); align-items: center;
-  max-width: var(--wrap); margin: 0 auto;
-  padding: var(--section) var(--gutter);
-}
-@media (min-width: 56rem) { .video-inner { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); } }
-.video .feature-text > p { color: oklch(0.8 0 0); }
-.video em { font-style: normal; color: #fff; font-weight: 600; }
-.new {
-  display: inline-block; margin: 0 0 1rem !important;
-  padding: 0.25rem 0.7rem; border-radius: 999px;
-  background: oklch(0.84 0.17 151 / 0.14); color: var(--green-bright) !important;
-  font-size: 0.85rem !important; font-weight: 600;
-}
-.spec { margin: 2rem 0 0; border-top: 1px solid oklch(1 0 0 / 0.16); }
-.spec div { display: grid; grid-template-columns: 7.5rem 1fr; gap: 1rem; padding: 0.85rem 0; border-bottom: 1px solid oklch(1 0 0 / 0.16); }
-.spec dt { font-weight: 600; }
-.spec dd { margin: 0; color: oklch(0.8 0 0); }
-.video .aside { font-size: 0.95rem; color: oklch(0.7 0 0); }
-.shot-files img { border-radius: 1rem; box-shadow: 0 0 0 1px oklch(1 0 0 / 0.12); }
-
 /* ---------- the rest: a plain list, not twelve cards ---------- */
 
 .more { max-width: var(--wrap); margin: 0 auto; padding: var(--section) var(--gutter); }
