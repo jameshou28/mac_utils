@@ -287,7 +287,7 @@ kbd {
 .more-list div { padding: 1rem 0 1.1rem; border-top: 1px solid var(--line); }
 .more-list dt { font-weight: 600; }
 .more-list dd { margin: 0.3rem 0 0; color: var(--muted); font-size: 0.975rem; }
-.more-note { margin-top: 2rem; color: var(--muted); }
+.more-note { margin-top: 2.5rem; color: var(--muted); text-align: center; }
 
 /* ---------- end ---------- */
 
