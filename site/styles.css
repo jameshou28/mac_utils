@@ -277,6 +277,18 @@ kbd {
 .video .aside { font-size: 0.95rem; color: oklch(0.7 0 0); }
 .shot-files img { border-radius: 1rem; box-shadow: 0 0 0 1px oklch(1 0 0 / 0.12); }
 
+/* ---------- the rest: a plain list, not twelve cards ---------- */
+
+.more { max-width: var(--wrap); margin: 0 auto; padding: var(--section) var(--gutter); }
+.more h2 { max-width: 34rem; }
+.more-list { display: grid; column-gap: clamp(1.5rem, 4vw, 3rem); margin: 2.5rem 0 0; }
+@media (min-width: 40rem) { .more-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 64rem) { .more-list { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.more-list div { padding: 1rem 0 1.1rem; border-top: 1px solid var(--line); }
+.more-list dt { font-weight: 600; }
+.more-list dd { margin: 0.3rem 0 0; color: var(--muted); font-size: 0.975rem; }
+.more-note { margin-top: 2rem; color: var(--muted); }
+
 /* ---------- end ---------- */
 
 .end {
