@@ -243,6 +243,7 @@ kbd {
 
 .shot img { border-radius: 0.9rem; box-shadow: 0 0 0 1px oklch(0 0 0 / 0.06), 0 1.5rem 3rem -1.25rem oklch(0.15 0.04 264 / 0.45); }
 .shot-menu img { width: min(100%, 22rem); margin-inline: auto; }
+.shot-widgets img { width: min(100%, 28rem); margin-inline: auto; }
 
 /* the notch hangs from the top of a desktop, like on screen */
 .shot-island {
