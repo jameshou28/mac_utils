@@ -812,6 +812,8 @@ if let i = CommandLine.arguments.firstIndex(of: "--snapshot"), i + 1 < CommandLi
                     .clipShape(RoundedRectangle(cornerRadius: 22)), "widget-\(k.rawValue)", dark: dark)
         }
         Clipboard.shared.setUp()
+        shot(FileDropTargets(presets: DropPreset.video, count: 1, videos: true), "drop-ring-video", dark: dark)
+        shot(FileDropTargets(presets: DropPreset.stills(pdfOnly: false), count: 2, videos: false), "drop-ring-files", dark: dark)
         shot(ClipboardView(store: .shared).frame(width: 640, height: 420).background(Color(nsColor: .windowBackgroundColor)), "clipboard-panel", dark: dark)
         featureShots { v, name in shot(v, name, dark: dark) }  // FeatureTests.swift
         shot(KeepAwakeMenu(awake: .shared).padding(.vertical, 6).background(Color(nsColor: .windowBackgroundColor)), "keep-awake-menu", dark: dark)

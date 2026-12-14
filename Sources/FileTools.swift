@@ -219,6 +219,9 @@ final class FileTools: ObservableObject {
         guard let destination else { chooseDestination(then: inputs, quick: quick); return }
         let options = FileExportOptions(format: format, maxEdge: maxEdge, quality: quality, dpi: dpi, videoEdge: videoEdge, videoLimit: videoLimit)
         busy = true; error = nil; output = []; message = "Starting…"; fraction = nil
+        if quick, Island.enabled, inputs.contains(where: FileConverter.isVideo) {  // encodes take a while; say it started
+            IslandState.shared.show(IslandBanner(icon: "film", tint: .secondary, title: "Exporting \(inputs.count == 1 ? inputs[0].lastPathComponent : "\(inputs.count) videos")…"))
+        }
         stop.withLock { $0 = false }
         DispatchQueue.global(qos: .userInitiated).async {
             let result = Result {
@@ -251,7 +254,7 @@ final class FileTools: ObservableObject {
     }
     /// Stops at the next frame or file; the half-done batch is thrown away.
     func cancel() { guard busy else { return }; stop.withLock { $0 = true }; message = "Cancelling…"; fraction = nil }
-    @discardableResult func receive(_ providers: [NSItemProvider], convertTo format: FileExport? = nil) -> Bool {
+    @discardableResult func receive(_ providers: [NSItemProvider], preset: DropPreset? = nil) -> Bool {
         guard !busy, !providers.isEmpty else { return false }
         let group = DispatchGroup(), lock = NSLock()
         var loaded: [Int: URL] = [:]
@@ -266,8 +269,8 @@ final class FileTools: ObservableObject {
             guard !self.busy else { return }
             let urls = loaded.keys.sorted().compactMap { loaded[$0] }
             guard !urls.isEmpty else { self.error = "Couldn't read those files."; return }
-            guard let format else { self.add(urls); return }
-            self.format = format
+            guard let preset else { self.add(urls); return }
+            preset.apply(self)
             do { try FileConverter.validate(urls); self.run(urls, quick: true) } catch { self.add(urls); self.error = error.localizedDescription; Island.shared.openFiles() }
         }
         return true

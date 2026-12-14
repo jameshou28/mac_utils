@@ -183,45 +183,68 @@ final class FileDropWheel {
         guard Feature.fileTools.on, !FileTools.shared.busy, !latched, event.modifierFlags.contains(.shift),
               board.changeCount != boardChange,
               let files = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
-              !files.isEmpty, !files.contains(where: FileConverter.isVideo),  // ponytail: the ring is image/PDF formats; videos go through the shelf
-              (try? FileConverter.validate(files)) != nil else { return }
+              !files.isEmpty, (try? FileConverter.validate(files)) != nil else { return }
+        let videos = files.filter(FileConverter.isVideo).count
+        guard videos == 0 || videos == files.count else { return }  // ponytail: mixed image + video drags go through the shelf
+        let presets = videos > 0 ? DropPreset.video : DropPreset.stills(pdfOnly: files.allSatisfy(FileConverter.isPDF))
         latched = true
         let point = NSEvent.mouseLocation
         let frame = NSScreen.screens.first(where: { $0.frame.contains(point) })?.visibleFrame ?? NSScreen.main?.visibleFrame ?? .zero
-        let origin = NSPoint(x: min(max(frame.minX, point.x - 130), frame.maxX - 260), y: min(max(frame.minY, point.y - 130), frame.maxY - 260))
-        let panel = NSPanel(contentRect: NSRect(origin: origin, size: NSSize(width: 260, height: 260)), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        let size = FileDropTargets.size
+        let origin = NSPoint(x: min(max(frame.minX, point.x - size / 2), frame.maxX - size), y: min(max(frame.minY, point.y - size / 2), frame.maxY - size))
+        let panel = NSPanel(contentRect: NSRect(origin: origin, size: NSSize(width: size, height: size)), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isOpaque = false; panel.backgroundColor = .clear; panel.hasShadow = true
         panel.level = .popUpMenu
-        panel.contentView = NSHostingView(rootView: FileDropTargets(formats: FileExport.available.filter { $0 != .text || files.allSatisfy(FileConverter.isPDF) }, count: files.count))
+        panel.contentView = NSHostingView(rootView: FileDropTargets(presets: presets, count: files.count, videos: videos > 0))
         panel.orderFrontRegardless()
         self.panel = panel
     }
 }
 
-private struct FileDropTargets: View {
-    let formats: [FileExport]
+/// One target in the Shift-drag ring: its label and the settings it converts with.
+struct DropPreset: Identifiable {
+    let label: String
+    let apply: (FileTools) -> Void
+    var id: String { label }
+    static func stills(pdfOnly: Bool) -> [DropPreset] {
+        FileExport.available.filter { $0 != .text || pdfOnly }.map { format in DropPreset(label: format.rawValue) { $0.format = format } }
+    }
+    /// Short-edge sizes, then file-size caps (at the original resolution, quality drops first).
+    static let video: [DropPreset] =
+        [1080, 720, 480].map { edge in DropPreset(label: "\(edge)p") { $0.videoEdge = edge; $0.videoLimit = 0 } }
+        + [25, 10].map { mb in DropPreset(label: "≤ \(mb) MB") { $0.videoEdge = 0; $0.videoLimit = mb * 1_000_000 } }
+}
+
+struct FileDropTargets: View {
+    static let size: CGFloat = 280
+    let presets: [DropPreset]
     let count: Int
+    let videos: Bool
     var body: some View {
-        let points = ringPositions(formats.count, radius: 86)
+        let points = ringPositions(presets.count, radius: 92)
         ZStack {
-            RoundedRectangle(cornerRadius: 18).fill(Color(nsColor: .windowBackgroundColor))
-            VStack(spacing: 4) { Text("Drop to convert").font(.callout.weight(.semibold)); Text("\(count) file\(count == 1 ? "" : "s")").font(.caption).foregroundStyle(.secondary) }
-            ForEach(Array(formats.enumerated()), id: \.element.id) { index, format in
-                FileFormatTarget(format: format).frame(width: 72, height: 44).position(x: 130 + points[index].x, y: 130 + points[index].y)
+            Circle().fill(Color(nsColor: .windowBackgroundColor))
+                .overlay(Circle().strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
+            VStack(spacing: 4) {
+                Text(videos ? "Drop to resize" : "Drop to convert").font(.callout.weight(.semibold))
+                Text(videos ? "\(count) video\(count == 1 ? "" : "s"), as MP4" : "\(count) file\(count == 1 ? "" : "s")").font(.caption).foregroundStyle(.secondary)
             }
-        }.frame(width: 260, height: 260)
+            ForEach(Array(presets.enumerated()), id: \.element.id) { index, preset in
+                FileDropTarget(preset: preset).frame(width: 72, height: 44).position(x: Self.size / 2 + points[index].x, y: Self.size / 2 + points[index].y)
+            }
+        }.frame(width: Self.size, height: Self.size)
     }
 }
 
-private struct FileFormatTarget: View {
-    var format: FileExport
+private struct FileDropTarget: View {
+    var preset: DropPreset
     @State private var targeted = false
     var body: some View {
-        Button(format.rawValue) { FileTools.shared.format = format; FileDropWheel.shared.hide(); Island.shared.openFiles() }
+        Button(preset.label) { preset.apply(FileTools.shared); FileDropWheel.shared.hide(); Island.shared.openFiles() }
             .buttonStyle(.bordered).tint(targeted ? accent : .secondary)
-            .accessibilityLabel("Drop files to convert to \(format.rawValue)")
+            .accessibilityLabel("Drop files to convert to \(preset.label)")
             .onDrop(of: [.fileURL], isTargeted: $targeted) { providers in
-                let accepted = FileTools.shared.receive(providers, convertTo: format)  // converts right away; the notch opens only on errors
+                let accepted = FileTools.shared.receive(providers, preset: preset)  // converts right away; the notch opens only on errors
                 FileDropWheel.shared.hide()
                 return accepted
             }
