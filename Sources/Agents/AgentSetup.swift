@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 enum AgentSetup {
@@ -67,13 +68,27 @@ enum AgentSetup {
                                   destination: URL = executable) throws {
         guard source.path != destination.path else { throw AgentBridge.failure("Connect agents from the Mac Utils app.") }
         let data = try Data(contentsOf: source, options: .mappedIfSafe)
-        if (try? Data(contentsOf: destination, options: .mappedIfSafe)) == data,
+        // The copy gets re-signed (below), so "unchanged" means the recorded source hash matches.
+        let stamp = destination.appendingPathExtension("source"), hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        if (try? String(contentsOf: stamp, encoding: .utf8)) == hash,
            FileManager.default.isExecutableFile(atPath: destination.path) { return }
         try AgentBridge.prepare(destination.deletingLastPathComponent())
         let temporary = destination.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: temporary) }
-        guard FileManager.default.createFile(atPath: temporary.path, contents: data, attributes: [.posixPermissions: 0o700]),
-              rename(temporary.path, destination.path) == 0 else { throw AgentBridge.failure("Couldn't refresh the hook executable. Retry launching Mac Utils.") }
+        guard FileManager.default.createFile(atPath: temporary.path, contents: data, attributes: [.posixPermissions: 0o700]) else {
+            throw AgentBridge.failure("Couldn't refresh the hook executable. Retry launching Mac Utils.")
+        }
+        // Mach-O 64 / fat magic as read little-endian. A hardened-runtime binary outside its bundle fails its signature (the seal names the bundle's Info.plist) and is killed; ad-hoc re-sign the copy.
+        if [0xfeedfacf, 0xbebafeca].contains(data.prefix(4).withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }) {
+            let sign = Process()
+            sign.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+            sign.arguments = ["--force", "--sign", "-", "--identifier", "com.jameshou.macutils.agent-bridge", temporary.path]
+            sign.standardError = FileHandle.nullDevice
+            try sign.run(); sign.waitUntilExit()
+            guard sign.terminationStatus == 0 else { throw AgentBridge.failure("Couldn't sign the hook executable. Retry launching Mac Utils.") }
+        }
+        guard rename(temporary.path, destination.path) == 0 else { throw AgentBridge.failure("Couldn't refresh the hook executable. Retry launching Mac Utils.") }
+        try hash.write(to: stamp, atomically: true, encoding: .utf8)
     }
     static func set(_ provider: AgentProvider, connect: Bool, at url: URL? = nil, copyExecutable: Bool = true) throws {
         let url = url ?? provider.config

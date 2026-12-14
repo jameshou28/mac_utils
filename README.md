@@ -134,6 +134,18 @@ MacUtils --test-tap                          # check the per-app audio pipeline
 | `icon.swift` | Draws the app icon |
 | `site/` | The landing page: static files, deployed by Vercel (`vercel.json` at the root) |
 
+<details>
+<summary><b>Releasing</b></summary>
+
+`./release.sh 1.2.0 ["notes"]` builds from a clean, pushed `main`, signs with Developer ID, notarizes, staples and publishes GitHub release `v1.2.0`. Installed copies check for it at launch and hourly, verify the signature matches their own, swap themselves and relaunch. `scripts/update-test.sh` runs that flow offline against a fake release.
+
+One-time setup:
+1. Xcode › Settings › Accounts › Manage Certificates › + › **Developer ID Application**. `build.sh` signs with it once it's in your keychain.
+2. Make an app-specific password at account.apple.com, then run `xcrun notarytool store-credentials mac-utils --apple-id <you> --team-id ML2FCSKM46`.
+3. The repo must be public, since the app reads releases without signing in to GitHub.
+
+</details>
+
 ## Acknowledgements
 
 - [Vorssaint](https://github.com/vorssaint/vorssaint-utils)
