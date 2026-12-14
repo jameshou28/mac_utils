@@ -7,9 +7,9 @@
   <meta name="description" content="Agent usage and alerts, a notch island, system stats, widgets, clipboard history, file and video tools, and more in one native Mac app. Free, open source, and it all runs on your Mac.">
   <meta name="theme-color" content="#1b2a4a">
   <meta name="color-scheme" content="light dark">
-  <link rel="icon" href="/favicon.ico" sizes="48x48">
-  <link rel="icon" href="/img/icon-64.png" type="image/png">
-  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="icon" href="favicon.ico" sizes="48x48">
+  <link rel="icon" href="img/icon-64.png" type="image/png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Mac Utils">
   <meta property="og:description" content="A dozen small Mac utilities in one native app. Free, open source, on-device.">
@@ -18,9 +18,9 @@
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Mac Utils: a dozen small utilities, one native app.">
   <meta name="twitter:card" content="summary_large_image">
-  <link rel="preload" as="image" href="/img/hero.webp" fetchpriority="high">
-  <link rel="stylesheet" href="/styles.css">
-  <script src="/main.js" defer></script>
+  <link rel="preload" as="image" href="img/hero.webp" fetchpriority="high">
+  <link rel="stylesheet" href="styles.css">
+  <script src="main.js" defer></script>
   <script type="application/ld+json">
   {"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Mac Utils",
    "operatingSystem": "macOS 26 or later", "applicationCategory": "UtilitiesApplication",
@@ -33,18 +33,22 @@
   <a class="skip" href="#main">Skip to content</a>
 
   <div class="menubar">
-    <nav class="bar" aria-label="Main">
-      <a class="brand" href="/" aria-label="Mac Utils home"><img src="/img/icon-64.png" alt="" width="20" height="20">Mac Utils</a>
-      <ul class="bar-links">
-        <li class="wide"><a href="#agents">Agents</a></li>
-        <li class="wide"><a href="#files">Files</a></li>
-        <li class="wide"><a href="#island">Island</a></li>
-      </ul>
-      <ul class="bar-links bar-end">
-        <li class="wide"><a href="#privacy">Privacy</a></li>
-        <li><a href="https://github.com/jameshou28/mac_utils">GitHub</a></li>
-        <li><a class="bar-download" href="https://github.com/jameshou28/mac_utils/releases/latest">Download</a></li>
-      </ul>
+    <nav class="bar" aria-label="Menu bar">
+      <div class="bar-left">
+        <img class="apple" src="img/bar/apple.png" width="13" height="24" alt="">
+        <a class="app" href="./">Mac Utils</a>
+        <span class="menus" aria-hidden="true"><span>File</span><span>Edit</span><span>View</span><span>Window</span><span>Help</span></span>
+      </div>
+      <div class="bar-right" aria-hidden="true">
+        <span class="it wide"><img src="img/bar/cpu.png" width="55" height="24" alt=""></span>
+        <span class="it wide"><img src="img/bar/memory.png" width="56" height="24" alt=""></span>
+        <span class="it"><img src="img/bar/awake.png" width="20" height="24" alt=""></span>
+        <span class="it"><img src="img/bar/claude.png" width="47" height="24" alt=""></span>
+        <span class="it mid"><img src="img/bar/wifi.png" width="18" height="24" alt=""></span>
+        <span class="it mid"><img src="img/bar/battery.png" width="58" height="24" alt=""></span>
+        <span class="it wide"><img src="img/bar/control.png" width="16" height="24" alt=""></span>
+        <time class="clock">&nbsp;</time>
+      </div>
     </nav>
 
     <!-- The notch. Point at it (or tap) and it opens, like the real island. Decorative: every message is also said in the page. -->
@@ -71,10 +75,10 @@
 
   <header class="hero">
     <div class="hero-copy">
-      <img class="app-icon" src="/img/icon-256.png" alt="" width="96" height="96">
+      <img class="app-icon" src="img/icon-256.png" alt="" width="96" height="96">
       <p class="name">Mac Utils</p>
       <h1><span>A dozen small utilities.</span> <span class="accent">One native app.</span></h1>
-      <p class="lede">Mac Utils brings agent usage, a notch island, system stats, clipboard history, file tools and more into one app with one settings window. It all runs on your Mac.</p>
+      <p class="lede">The agent usage meter, notch island, system stats, clipboard history and file tools you’d otherwise install one at a time, in a single app with one settings window. Everything runs on your Mac.</p>
       <div class="ctas">
         <a class="btn btn-primary" href="https://github.com/jameshou28/mac_utils/releases/latest">
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v10m0 0-4-4m4 4 4-4M4 16.5h12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -86,7 +90,7 @@
     </div>
 
     <figure class="hero-shot">
-      <img src="/img/hero.webp" width="1600" height="790" fetchpriority="high"
+      <img src="img/hero.webp" width="1600" height="790" fetchpriority="high"
            alt="A Mac desktop with Mac Utils widgets for the clock, weather, calendar, system stats, a note, Claude usage and a timer, and the notch island open with now playing and the week’s calendar.">
     </figure>
   </header>
@@ -95,7 +99,7 @@
     <section class="feature after-hero" id="agents" aria-labelledby="agents-title">
       <div class="feature-text">
         <h2 id="agents-title">Know when Claude is done.</h2>
-        <p>Claude Code and Codex sessions sit in the menu bar next to your 5-hour and weekly limits. When an agent finishes or needs an answer, the notch lets you know, and one click opens its terminal.</p>
+        <p>Claude Code and Codex sessions sit in the menu bar next to your 5-hour and weekly limits. When an agent finishes or needs an answer, the notch tells you, and one click takes you to its terminal.</p>
         <ul class="facts">
           <li>Limits come from each CLI’s own <code>/usage</code>, which makes no model call.</li>
           <li>Approve or deny an agent’s request without switching windows.</li>
@@ -103,98 +107,66 @@
         </ul>
       </div>
       <figure class="shot shot-menu">
-        <img src="/img/menu-full.webp" width="600" height="472" loading="lazy" decoding="async"
+        <img src="img/menu-full.webp" width="600" height="472" loading="lazy" decoding="async"
              alt="The Claude menu: 5-hour and weekly usage bars with reset times, and Codex’s monthly usage.">
       </figure>
     </section>
 
-    <section class="video" id="files" aria-labelledby="files-title">
-      <div class="video-inner">
-        <div class="feature-text">
-          <p class="new">New in File Tools</p>
-          <h2 id="files-title">Shrink a video to fit.</h2>
-          <p>Drop a 400&nbsp;MB screen recording on the shelf, choose <em>Fit under 25&nbsp;MB</em>, and send it. Mac Utils picks the resolution and bitrate, encodes on your Mac, and leaves the original alone.</p>
-          <dl class="spec">
-            <div><dt>Video size</dt><dd>4K, 1080p, 720p or 480p. Never upscaled.</dd></div>
-            <div><dt>Fit under</dt><dd>10, 25, 50 or 100&nbsp;MB</dd></div>
-            <div><dt>Output</dt><dd>MP4 (H.264 and AAC). Phone videos stay upright, HDR becomes SDR.</dd></div>
-          </dl>
-          <p class="aside">The same shelf converts images to PNG, JPEG, HEIC or TIFF, merges images and PDFs into one PDF, and pulls the text out of PDFs.</p>
-        </div>
-        <figure class="shot shot-files">
-          <img src="/img/files-video.webp" width="1280" height="606" loading="lazy" decoding="async"
-               alt="File Tools with a 412.3 MB screen recording on the shelf, Video size set to 1080p and Fit under set to 25 MB. Below: Exported 1 file, 24.1 MB. Originals unchanged.">
-        </figure>
-      </div>
-    </section>
-
     <section class="feature flip" id="island" aria-labelledby="island-title">
       <div class="feature-text">
-        <h2 id="island-title">Your notch, put to work.</h2>
+        <h2 id="island-title">The notch, but useful.</h2>
         <p>Point at the notch for what’s playing, this week’s calendar, your agents, weather, volume and battery. Drag files onto it to keep them on a shelf until you need them.</p>
         <ul class="facts">
-          <li>Pick the modules, and small or full size for each.</li>
-          <li>Banners for agents, low Bluetooth battery and finished exports.</li>
+          <li>Choose which modules show, and whether each one is small or full size.</li>
+          <li>Banners for agents, low Bluetooth battery and finished exports. The unprompted ones stay quiet during Do Not Disturb.</li>
         </ul>
       </div>
       <figure class="shot shot-island">
-        <img src="/img/island.webp" width="700" height="233" loading="lazy" decoding="async"
+        <img src="img/island.webp" width="700" height="233" loading="lazy" decoding="async"
              alt="The notch island open: a Not Playing control on the left and this week’s calendar on the right.">
       </figure>
     </section>
 
-    <section class="toolbox" aria-labelledby="toolbox-title">
-      <h2 id="toolbox-title">The rest of the toolbox.</h2>
-      <div class="tiles">
-        <figure class="tile t-quick">
-          <div class="tile-art"><img src="/img/quick-ring.webp" width="696" height="696" loading="lazy" decoding="async"
-               alt="The Quick Panel: a ring of tiles for Notepad, Clipboard, the mixer, Wi-Fi, Keep Awake, play and pause, OCR, Settings and Safari."></div>
-          <figcaption><b>Quick Panel.</b> Three-finger click anywhere for a ring of apps, links and actions.</figcaption>
-        </figure>
-        <figure class="tile t-stats">
-          <div class="tile-art"><img src="/img/stats-menu-cpu.webp" width="571" height="600" loading="lazy" decoding="async"
-               alt="The CPU menu: a usage graph, user and system split, load average and top processes."></div>
-          <figcaption><b>System stats.</b> CPU, GPU, memory, disk and network in the menu bar, with graphs and top processes.</figcaption>
-        </figure>
-        <figure class="tile t-widgets">
-          <div class="tile-art"><img src="/img/widget-stats.webp" width="600" height="291" loading="lazy" decoding="async"
-               alt="The stats widget: rings for CPU at 25%, memory at 75%, 80 GB of disk and battery at 81%."></div>
-          <figcaption><b>Desktop widgets.</b> Clock, calendar, weather, stats, music, timer and notes, in Liquid Glass.</figcaption>
-        </figure>
-        <figure class="tile t-notepad">
-          <div class="tile-art"><img src="/img/notepad-panel.webp" width="600" height="428" loading="lazy" decoding="async"
-               alt="Notepad with three tabs, showing a markdown grocery list."></div>
-          <figcaption><b>Notepad.</b> Markdown notes from any app with <kbd>⌃⌥N</kbd>. Saves to your Obsidian vault if you have one.</figcaption>
-        </figure>
+    <section class="feature" id="widgets" aria-labelledby="widgets-title">
+      <div class="feature-text">
+        <h2 id="widgets-title">Widgets you’ll actually look at.</h2>
+        <p>Put a clock, calendar, weather, system stats, music, a timer, a note or your Claude limits on the desktop. They update live and sit behind your windows, like Apple’s own.</p>
+        <ul class="facts">
+          <li>Four sizes, in clear or tinted Liquid Glass.</li>
+          <li>Open Settings to drag them around. They snap to a grid.</li>
+        </ul>
       </div>
+      <figure class="shot shot-widgets">
+        <img src="img/widgets.webp" width="747" height="747" loading="lazy" decoding="async"
+             alt="Mac Utils desktop widgets: clock, now playing, weather, a month calendar, CPU, memory, disk and battery rings, a desktop note, Claude usage and a 15-minute timer.">
+      </figure>
+    </section>
 
-      <h3 class="small-title">And the small stuff</h3>
-      <dl class="small">
-        <div><dt>Keep Awake</dt><dd>On a timer, while an agent works, or with the lid closed.</dd></div>
-        <div><dt>Volume Mixer</dt><dd>Volume and output device for each app.</dd></div>
-        <div><dt>Clipboard history</dt><dd><kbd>⌃⌥⌘V</kbd> brings back anything you copied.</dd></div>
-        <div><dt>OCR</dt><dd>Copy text from anywhere on screen.</dd></div>
+    <section class="more" id="more" aria-labelledby="more-title">
+      <h2 id="more-title">And the rest of the box.</h2>
+      <dl class="more-list">
+        <div><dt>File Tools</dt><dd>Convert images, merge PDFs, and shrink a video to fit under a size you pick.</dd></div>
+        <div><dt>Quick Panel</dt><dd>Three-finger click anywhere for a ring of apps, links and actions.</dd></div>
+        <div><dt>System stats</dt><dd>CPU, GPU, memory, disk and network in the menu bar, with live graphs and top processes.</dd></div>
+        <div><dt>Notifications in the notch</dt><dd>Every app’s notifications as island banners. Off by default, since it needs Full Disk Access.</dd></div>
+        <div><dt>Notepad</dt><dd>Markdown notes from any app on <kbd>⌃⌥N</kbd>. Saves to your Obsidian vault if you have one.</dd></div>
+        <div><dt>Clipboard history</dt><dd>What you copied earlier, on <kbd>⌃⌥⌘V</kbd>.</dd></div>
+        <div><dt>OCR</dt><dd>Copy the text out of anything on screen.</dd></div>
         <div><dt>Dictation</dt><dd>Hold <kbd>Fn</kbd> and talk. Transcribed on your Mac.</dd></div>
-        <div><dt>Wi-Fi, Bluetooth, Battery</dt><dd>Menus in Apple’s layout, plus a hotspot fallback and low-battery alerts.</dd></div>
+        <div><dt>Keep Awake</dt><dd>Stops your Mac from sleeping, even with the lid closed.</dd></div>
+        <div><dt>Volume mixer</dt><dd>Per-app volume and the output device in one menu.</dd></div>
+        <div><dt>Wi-Fi and Bluetooth</dt><dd>A quick switch to your Personal Hotspot, and a heads-up when a device’s battery runs low.</dd></div>
+        <div><dt>Battery</dt><dd>A battery menu with Energy Mode one click away.</dd></div>
       </dl>
-      <p class="note">Don’t need something? Switch it off in Settings&nbsp;›&nbsp;Features and it’s gone.</p>
+      <p class="more-note">Don’t need one? Turn it off in Settings › Features and it’s gone, menu bar item and all.</p>
     </section>
 
-    <section class="privacy" id="privacy" aria-labelledby="privacy-title">
-      <h2 id="privacy-title">Everything runs on your Mac.</h2>
-      <ul class="privacy-list">
-        <li><b>No accounts, no analytics.</b> No tracking of any kind.</li>
-        <li><b>Your keys stay yours.</b> Usage comes from each tool’s own CLI; the keychain is never read. Connecting an agent adds hooks to its settings, after a backup.</li>
-        <li><b>Three kinds of network call.</b> Those CLIs, Open-Meteo for the weather where you are, and GitHub to check for updates.</li>
-        <li><b>Open source.</b> MIT licensed, so you can check every line of this.</li>
-      </ul>
-    </section>
   </main>
 
   <footer class="end">
-    <img class="app-icon" src="/img/icon-256.png" alt="" width="80" height="80" loading="lazy">
+    <img class="app-icon" src="img/icon-256.png" alt="" width="80" height="80" loading="lazy">
     <h2>Put it in your menu bar.</h2>
-    <p>Free, and it updates itself. A short setup lets you pick features and asks only for the permissions they need.</p>
+    <p>Free and open source, with no account and no analytics. Setup only asks for the permissions that the features you turn on actually use.</p>
     <a class="btn btn-primary" href="https://github.com/jameshou28/mac_utils/releases/latest">
       <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v10m0 0-4-4m4 4 4-4M4 16.5h12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
       Download for Mac
