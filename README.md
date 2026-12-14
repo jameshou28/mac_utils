@@ -141,7 +141,7 @@ MacUtils --test-tap                          # check the per-app audio pipeline
 
 One-time setup:
 1. Xcode › Settings › Accounts › Manage Certificates › + › **Developer ID Application**. `build.sh` signs with it once it's in your keychain.
-2. Make an app-specific password at account.apple.com, then run `xcrun notarytool store-credentials mac-utils --apple-id <you> --team-id 3KFNZ8GCK4`.
+2. Make an app-specific password at account.apple.com, then run `xcrun notarytool store-credentials mac-utils --apple-id <you> --team-id ML2FCSKM46`.
 3. The repo must be public, since the app reads releases without signing in to GitHub.
 
 </details>
