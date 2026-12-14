@@ -92,6 +92,13 @@ func fileToolSelftests() {
         assert(!Island.shared.filesOpen, "Quick convert doesn't open the Files view")
         assert(tools.files == [note], "Quick convert doesn't touch the shelf")
         (tools.files, tools.destination, tools.format) = saved
+        let savedVideo = (tools.videoEdge, tools.videoLimit)
+        DropPreset.video.first { $0.label == "720p" }!.apply(tools)
+        assert(tools.videoEdge == 720 && tools.videoLimit == 0, "A size preset clears the file-size cap")
+        DropPreset.video.first { $0.label == "≤ 10 MB" }!.apply(tools)
+        assert(tools.videoEdge == 0 && tools.videoLimit == 10_000_000, "A cap preset keeps the original resolution")
+        assert(!DropPreset.stills(pdfOnly: false).contains { $0.label == FileExport.text.rawValue } && DropPreset.stills(pdfOnly: true).contains { $0.label == FileExport.text.rawValue }, "PDF text only for PDFs")
+        (tools.videoEdge, tools.videoLimit) = savedVideo
         let unchanged = try Data(contentsOf: input)
         assert(unchanged == original, "Original bytes remain unchanged")
         assert(after.allSatisfy { !$0.hasPrefix(".mac-utils-export-") })
