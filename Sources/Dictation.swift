@@ -134,8 +134,15 @@ final class Dictation: ObservableObject {
         NSLog("dictation: begin (mic %d)", AVCaptureDevice.authorizationStatus(for: .audio).rawValue)
         guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { throw DictationError.noMic }
         let tr = try await Dictation.transcriber()
-        let st = await AssetInventory.status(forModules: [tr])
+        var st = await AssetInventory.status(forModules: [tr])
         NSLog("dictation: model %@", "\(st)")
+        // Status is per app: a model already on disk reads .supported until this app reserves it (lost on reinstall).
+        // The install request reserves it, and takes a few seconds when nothing needs downloading.
+        if st == .supported, let req = try? await AssetInventory.assetInstallationRequest(supporting: [tr]) {
+            try? await req.downloadAndInstall()
+            st = await AssetInventory.status(forModules: [tr])
+            NSLog("dictation: model after reserve %@", "\(st)")
+        }
         guard st == .installed else { throw DictationError.noModel }
         guard let fmt = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [tr]) else { throw DictationError.unsupported }
         NSLog("dictation: analyzer format %@", fmt.description)

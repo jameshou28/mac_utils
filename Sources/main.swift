@@ -478,6 +478,12 @@ func selftest() {
     assert(cl[0].resetsAt == ISO8601DateFormatter().date(from: "2026-11-01T17:20:00Z"), "12:20pm EST = 17:20Z: \(cl[0].resetsAt)")
     assert(cl[1].resetsAt == ISO8601DateFormatter().date(from: "2026-11-05T07:00:00Z"), "2am EST: \(cl[1].resetsAt)")
     assert(parseClaudeUsage("Current session: 0% used", now: now).first?.resetsAt == .distantFuture)
+    let newer = parseClaudeUsage("""
+    Current session: 8% used · 55m of 5h · resets Nov 1 at 12:20pm (America/New_York)
+    Current week (all models): 39% used · day 6 of 7 · resets Nov 5 at 2am (America/New_York)
+    """, now: now)
+    assert(newer.map(\.label) == ["5-hour", "Weekly"] && newer.map(\.pct) == [8, 39], "\(newer)")
+    assert(newer[0].resetsAt == cl[0].resetsAt && newer[1].resetsAt == cl[1].resetsAt, "progress segment skipped")
     assert(parseResetTime("Jan 2 at 9am", tz: "UTC", now: ISO8601DateFormatter().date(from: "2026-12-30T00:00:00Z")!)
            == ISO8601DateFormatter().date(from: "2027-01-02T09:00:00Z"), "rolls into next year")
     // Codex app-server rateLimits → limits

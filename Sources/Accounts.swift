@@ -36,9 +36,10 @@ func runTool(_ name: String, _ args: [String], timeout: TimeInterval = 20) -> St
 /// Flags keep the poll invisible: no saved transcript, no user settings (so no hooks/plugins), no MCP servers.
 let claudeUsageArgs = ["-p", "/usage", "--no-session-persistence", "--setting-sources", "", "--strict-mcp-config"]
 
-/// Parses lines like `Current session: 35% used · resets Nov 1 at 12:20pm (America/New_York)`.
+/// Parses lines like `Current session: 35% used · resets Nov 1 at 12:20pm (America/New_York)`; skips extra
+/// `· 55m of 5h ·` / `· day 6 of 7 ·` segments newer CLIs add before `resets`.
 func parseClaudeUsage(_ text: String, now: Date = Date()) -> [Limit] {
-    let re = try! NSRegularExpression(pattern: #"^\s*(.+?):\s*(\d+(?:\.\d+)?)% used(?:\s*·\s*resets (.+?)(?: \(([^)]+)\))?)?\s*$"#,
+    let re = try! NSRegularExpression(pattern: #"^\s*(.+?):\s*(\d+(?:\.\d+)?)% used(?:\s*·(?!\s*resets )[^·\n]*?)*(?:\s*·\s*resets (.+?)(?: \(([^)]+)\))?)?\s*$"#,
                                       options: .anchorsMatchLines)
     return re.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { m in
         func g(_ i: Int) -> String? { Range(m.range(at: i), in: text).map { String(text[$0]) } }

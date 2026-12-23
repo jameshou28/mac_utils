@@ -63,7 +63,7 @@ struct Permission: Identifiable {
                        else { settings("Privacy_Microphone") }
                    }),
         Permission(id: "Location", icon: "location", why: "Local weather in widgets (or type a city later)", features: [.widgets],
-                   granted: { [.authorizedAlways, .authorized].contains(CLLocationManager().authorizationStatus) },
+                   granted: { CLLocationManager().authorizationStatus.allowed },
                    request: {
                        if CLLocationManager().authorizationStatus == .notDetermined { Weather.shared.start() }
                        else { settings("Privacy_LocationServices") }
@@ -187,4 +187,9 @@ struct OnboardingView: View {
             .foregroundStyle(.secondary)
         }
     }
+}
+
+// ponytail: anything past "not asked / refused" counts, so a when-in-use grant isn't shown as missing.
+extension CLAuthorizationStatus {
+    var allowed: Bool { ![.notDetermined, .denied, .restricted].contains(self) }
 }
