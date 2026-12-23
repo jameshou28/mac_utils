@@ -289,7 +289,11 @@ final class Island {
         if let g = NSEvent.addGlobalMonitorForEvents(matching: events, handler: { [weak self] _ in self?.track(NSEvent.mouseLocation) }) { monitors.append(g) }
         if let l = NSEvent.addLocalMonitorForEvents(matching: events, handler: { [weak self] e in self?.track(NSEvent.mouseLocation); return e }) { monitors.append(l) }
         // two-finger swipe (or wheel) over a banner dismisses it; the panel only gets scrolls while the pointer is on it
-        if let s = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel, handler: { [weak self] e in self?.swipe(e) ?? e }) { monitors.append(s) }
+        // (not `self?.swipe(e) ?? e`: optional chaining turns swipe's nil, "consume it", back into e)
+        if let s = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel, handler: { [weak self] e in
+            guard let self else { return e }
+            return self.swipe(e)
+        }) { monitors.append(s) }
     }
 
     private var swiped: CGFloat = 0
