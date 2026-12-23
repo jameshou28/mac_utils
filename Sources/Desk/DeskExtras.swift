@@ -245,9 +245,9 @@ struct BluetoothWidget: View {
 
 // MARK: - Notes (markdown notepads saved in the personal Obsidian vault)
 
-/// The vault Obsidian actually opens (see ~/Library/Application Support/obsidian/obsidian.json).
-/// "Desktop Notes" in your open Obsidian vault (~/Documents without Obsidian), same rule as the Notepad default.
-let notesDir = (obsidianVaults().first ?? home.appendingPathComponent("Documents")).appendingPathComponent("Desktop Notes")
+/// "Desktop Notes" in the vault the Notepad folder is in (Settings › Notepad), so opening another vault in Obsidian
+/// doesn't move it. Else the open vault, or ~/Documents without Obsidian.
+let notesDir = (vault(containing: notepadDir) ?? obsidianVaults().first ?? home.appendingPathComponent("Documents")).appendingPathComponent("Desktop Notes")
 
 /// The Notes widget's tabs: same store as the Notepad, different folder.
 let deskNotes = NoteStore(dir: notesDir, key: "notes", base: "Note")

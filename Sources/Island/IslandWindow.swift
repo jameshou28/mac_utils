@@ -288,6 +288,18 @@ final class Island {
         let events: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged]
         if let g = NSEvent.addGlobalMonitorForEvents(matching: events, handler: { [weak self] _ in self?.track(NSEvent.mouseLocation) }) { monitors.append(g) }
         if let l = NSEvent.addLocalMonitorForEvents(matching: events, handler: { [weak self] e in self?.track(NSEvent.mouseLocation); return e }) { monitors.append(l) }
+        // two-finger swipe (or wheel) over a banner dismisses it; the panel only gets scrolls while the pointer is on it
+        if let s = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel, handler: { [weak self] e in self?.swipe(e) ?? e }) { monitors.append(s) }
+    }
+
+    private var swiped: CGFloat = 0
+    private func swipe(_ e: NSEvent) -> NSEvent? {
+        let p = NSEvent.mouseLocation
+        guard IslandState.shared.banner != nil, islands.contains(where: { !$0.vm.open && $0.vm.hitRect.contains(p) }) else { return e }
+        if e.phase == .began { swiped = 0 }
+        swiped += abs(e.scrollingDeltaX) + abs(e.scrollingDeltaY) * (e.hasPreciseScrollingDeltas ? 1 : 10)
+        if swiped > 30 { swiped = 0; IslandState.shared.dismissBanner() }  // ponytail: any direction; follow-the-finger drag if it feels abrupt
+        return nil
     }
 
     static func frame(_ screen: NSRect) -> NSRect {
