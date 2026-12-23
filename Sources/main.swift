@@ -172,6 +172,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         statsItems = StatsItems(openSettings: { [weak self] in self?.openSettings() })  // CPU/GPU/Memory/Disk, see StatsUI.swift
         Feature.observe()  // Settings › Features on/off, see Features.swift
         MenuBar.shared.start()  // creates every registered item in the user's order
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { if MenuBar.shared.hiddenBySystem { MenuBar.shared.offerToUnhide() } }
         // Settings changes (symbols, colors, % toggle) show up immediately.
         var shownSources = Prefs.sources.filter(Prefs.shows)
         NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { _ in
@@ -190,6 +191,12 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
                 Timer.scheduledTimer(withTimeInterval: 180, repeats: true) { _ in self.fetchUsage() }
             }
         }
+    }
+
+    /// Opening the app again (Finder, Spotlight) is the only way in when its menu bar items are gone.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if MenuBar.shared.hiddenBySystem { MenuBar.shared.offerToUnhide() } else { openSettings() }
+        return false
     }
 
     func applicationWillTerminate(_ n: Notification) { EmbeddedTerminals.shared.stopAll(); KeepAwake.shared.stop(); Mixer.shared.stopAll() }  // release assertion, undo lid setting

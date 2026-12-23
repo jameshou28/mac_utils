@@ -62,6 +62,7 @@ final class Dictation: ObservableObject {
     private var fn = FnHold()
     private var monitors: [Any] = []
     private var engine: AVAudioEngine?
+    private var configObserver: NSObjectProtocol?
     private var analyzer: SpeechAnalyzer?
     private var input: AsyncStream<AnalyzerInput>.Continuation?
     private var text: Task<String, Error>?
@@ -155,7 +156,7 @@ final class Dictation: ObservableObject {
         // the mic's real format can differ from what the node reports (a Bluetooth headset drops to 16 kHz once its
         // mic opens), so build the converter from the buffers that actually arrive
         var conv: AVAudioConverter?
-        node.installTap(onBus: 0, bufferSize: 4096, format: nil) { buf, _ in
+        func tap() { node.installTap(onBus: 0, bufferSize: 4096, format: nil) { buf, _ in
             if conv?.inputFormat != buf.format { conv = AVAudioConverter(from: buf.format, to: fmt) }
             if let c = conv, let out = convert(buf, c, to: fmt) { cont.yield(AnalyzerInput(buffer: out)) }
             let lv = micLevel(buf)
@@ -166,6 +167,16 @@ final class Dictation: ObservableObject {
                 self.lastLevel = Date()
                 self.level = l
             }
+        } }
+        tap()
+        // Opening a Bluetooth headset's mic switches it to 16 kHz; macOS then stops the engine (config change)
+        // ~20 ms in, and without a restart no buffers ever arrive. Re-tap with the new format and start again.
+        configObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: eng, queue: .main) { _ in
+            NSLog("dictation: audio config changed, restarting")
+            node.removeTap(onBus: 0)
+            tap()
+            eng.prepare()
+            do { try eng.start() } catch { NSLog("dictation: restart failed %@", "\(error)") }
         }
         eng.prepare()
         try eng.start()
@@ -204,6 +215,7 @@ final class Dictation: ObservableObject {
     }
 
     private func stopAudio() {
+        if let o = configObserver { NotificationCenter.default.removeObserver(o); configObserver = nil }
         engine?.inputNode.removeTap(onBus: 0)
         engine?.stop()
         engine = nil

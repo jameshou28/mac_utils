@@ -159,6 +159,32 @@ final class MenuBar {
         }
     }
 
+    /// macOS 26: dragging our icons out of the menu bar turns Mac Utils off in System Settings › Menu Bar. The items still
+    /// exist in AppKit, but no menu bar window sits where they think they are, and with no Dock icon there's no way back.
+    /// (Control Center owns every item's window on macOS 26, so match by frame, not by our pid.)
+    var hiddenBySystem: Bool {
+        let ours = items.values.compactMap { $0.button?.window?.frame }.filter { $0.width > 0 }
+        guard !ours.isEmpty else { return false }
+        let level = Int(CGWindowLevelForKey(.statusWindow))
+        let bar = (CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as? [[String: Any]] ?? []).compactMap { w -> CGRect? in
+            guard w[kCGWindowLayer as String] as? Int == level, let b = w[kCGWindowBounds as String] as? NSDictionary else { return nil }
+            return CGRect(dictionaryRepresentation: b)
+        }
+        return !ours.contains { f in bar.contains { abs($0.minX - f.minX) < 1 && abs($0.width - f.width) < 1 } }
+    }
+
+    /// Point at the switch only macOS can flip back.
+    func offerToUnhide() {
+        let a = NSAlert()
+        a.messageText = "Mac Utils is hidden from the menu bar"
+        a.informativeText = "macOS turns an app off when its icons are dragged out of the menu bar. Turn Mac Utils back on under System Settings › Menu Bar › Allow in the Menu Bar."
+        a.addButton(withTitle: "Open Menu Bar Settings")
+        a.addButton(withTitle: "Not Now")
+        NSApp.activate(ignoringOtherApps: true)
+        guard a.runModal() == .alertFirstButtonReturn else { return }
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.ControlCenter-Settings.extension")!)
+    }
+
     /// A menu that belongs to one of our menu bar items (or one of its submenus).
     func ownsMenu(_ m: NSMenu) -> Bool {
         var top = m
