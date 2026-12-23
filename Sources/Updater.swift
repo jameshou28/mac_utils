@@ -47,7 +47,9 @@ import Security
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         req.cachePolicy = .reloadIgnoringLocalCacheData
         let (data, resp) = try await URLSession.shared.data(for: req)
-        if (resp as? HTTPURLResponse)?.statusCode == 404 { return nil }  // no releases yet
+        let code = (resp as? HTTPURLResponse)?.statusCode ?? 200
+        if code == 404 { return nil }  // no releases yet
+        if let problem = feedProblem(code) { throw fail(problem) }
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let tag = json["tag_name"] as? String else { throw URLError(.cannotParseResponse) }
         let assets = json["assets"] as? [[String: Any]] ?? []
@@ -56,6 +58,15 @@ import Security
               let zip = (asset["browser_download_url"] as? String).flatMap(URL.init(string:)) else { return nil }
         return Release(version: tag.trimmingCharacters(in: CharacterSet(charactersIn: "vV")),
                        notes: json["body"] as? String ?? "", zip: zip, bytes: asset["size"] as? Int ?? 0)
+    }
+
+    /// Why GitHub sent no release. 403/429 is its hourly limit per IP address, easy to hit on shared networks and VPNs.
+    nonisolated static func feedProblem(_ code: Int) -> String? {
+        switch code {
+        case 200: return nil
+        case 403, 429: return "GitHub is limiting requests from this network. Try again in an hour."
+        default: return "GitHub returned an error (\(code)). Try again later."
+        }
     }
 
     /// Notch banner (tap → prompt) when the island is on, else straight to the prompt.
@@ -154,6 +165,7 @@ import Security
 func updateSelftests() {
     precondition(Updater.isNewer("v1.10.0", than: "1.9.2") && Updater.isNewer("1.0.1", than: "1.0"))
     precondition(!Updater.isNewer("v1.0.0", than: "1.0.0") && !Updater.isNewer("0.9", than: "1.0"))
+    precondition(Updater.feedProblem(200) == nil && Updater.feedProblem(403)!.contains("limiting") && Updater.feedProblem(500)!.contains("500"))
     let env = ProcessInfo.processInfo.environment
     guard let target = env["MACUTILS_UPDATE_TARGET"], let current = Updater.current else { print("update selftests ok: version compare"); return }
     var result: Result<String, Error>?
