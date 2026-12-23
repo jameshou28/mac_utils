@@ -245,15 +245,22 @@ struct BluetoothWidget: View {
 
 // MARK: - Notes (markdown notepads saved in the personal Obsidian vault)
 
+private let notesFallback = home.appendingPathComponent("Documents/Desktop Notes")
+
+/// Whether the saved notes folder stays put. A folder whose vault Obsidian no longer lists (renamed, moved, deleted) is
+/// resolved again, not recreated empty; the ~/Documents fallback was never in a vault, so a first vault doesn't move it.
+func keepsNotesDir(_ saved: URL, vaults: [URL]) -> Bool {
+    vaults.isEmpty || saved.standardizedFileURL.path == notesFallback.path || vault(containing: saved, in: vaults) != nil
+}
+
 /// "Desktop Notes", saved the first time it's resolved (`notes.dir`) so neither opening another vault in Obsidian nor an
 /// update moves it: in the vault the Notepad folder is in (Settings › Notepad), else the open vault, else ~/Documents.
 let notesDir: URL = {
-    // a saved folder whose vault Obsidian no longer lists (renamed, moved, deleted) is resolved again, not recreated empty
     if let saved = Prefs.d.string(forKey: "notes.dir"), !saved.isEmpty {
-        let url = URL(fileURLWithPath: saved), vaults = obsidianVaults()
-        if vaults.isEmpty || vault(containing: url, in: vaults) != nil { return url }
+        let url = URL(fileURLWithPath: saved)
+        if keepsNotesDir(url, vaults: obsidianVaults()) { return url }
     }
-    let dir = (vault(containing: notepadDir) ?? obsidianVaults().first ?? home.appendingPathComponent("Documents")).appendingPathComponent("Desktop Notes")
+    let dir = (vault(containing: notepadDir) ?? obsidianVaults().first)?.appendingPathComponent("Desktop Notes") ?? notesFallback
     Prefs.d.set(dir.path, forKey: "notes.dir")
     return dir
 }()
