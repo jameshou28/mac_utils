@@ -81,7 +81,7 @@ struct Snapshot {
     }
 }
 
-struct Sample { let t: Date, cpuUser: Double, cpuSys: Double, gpu: Double, mem: Double, read: Double, write: Double, netIn: Double, netOut: Double }
+struct Sample { let t: Date, on: Set<Metric> /* metrics with a real reading; the rest are 0 */, cpuUser: Double, cpuSys: Double, gpu: Double, mem: Double, read: Double, write: Double, netIn: Double, netOut: Double }
 
 struct Proc: Identifiable {
     let pid: pid_t, name: String
@@ -347,6 +347,8 @@ final class Sampler {
         var s = Snapshot(), now = Date()
         // CPU
         let t = on.contains(.cpu) || wantProcs ? cpuTicks() : []
+        var read = wantProcs ? on.union([.cpu, .gpu]) : on
+        if ticks.isEmpty { read.remove(.cpu) }  // nothing to compare with yet (first read, or CPU was hidden): not a real 0%
         let per = cpuUsage(prev: ticks, cur: t)
         ticks = t
         s.cores = per.map { $0.user + $0.sys }
@@ -427,7 +429,7 @@ final class Sampler {
         }
         if wantNet { netTop.refreshIfNeeded() } else { netTop.clear() }
 
-        let sample = Sample(t: now, cpuUser: s.cpuUser, cpuSys: s.cpuSys, gpu: s.gpuUtil, mem: s.memPct, read: s.diskRead, write: s.diskWrite,
+        let sample = Sample(t: now, on: read, cpuUser: s.cpuUser, cpuSys: s.cpuSys, gpu: s.gpuUtil, mem: s.memPct, read: s.diskRead, write: s.diskWrite,
                             netIn: s.netIn, netOut: s.netOut)
         return (s, sample, wantProcs ? processes(gpu: gpuNow, now: now) : nil)
     }

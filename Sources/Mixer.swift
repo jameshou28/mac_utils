@@ -329,8 +329,7 @@ final class Mixer: ObservableObject {
     func reconcile() {
         let defaultUID = devices.first { $0.id == output }?.uid
         var keep = Set<String>()
-        var wanted = false
-        error = nil
+        var wanted = false, failed: String?
         for a in apps {
             let g = Mixer.gain(a.bundleID), route = Mixer.route(a.bundleID).flatMap { r in devices.contains { $0.uid == r } ? r : nil }
             guard g < 0.999 || route != nil, let uid = route ?? defaultUID else { continue }
@@ -343,11 +342,12 @@ final class Mixer: ObservableObject {
             engines.removeValue(forKey: a.bundleID)?.stop()
             do { engines[a.bundleID] = try TapEngine(objects: a.objects, deviceUID: uid, gain: g) }
             catch {
-                self.error = "Couldn't control \(a.name)'s audio (\(error)). Allow System Audio Recording for Mac Utils in Privacy & Security."
+                failed = "Couldn't control \(a.name)'s audio (\(error)). Allow System Audio Recording for Mac Utils in Privacy & Security."
                 NSLog("mixer: \(a.name): \(error)")
             }
         }
         for (bid, e) in engines where !keep.contains(bid) { e.stop(); engines.removeValue(forKey: bid) }
+        if failed != error { error = failed }
         // Process-list events don't fire on play/pause, so poll IsRunningOutput while any app has a setting.
         // Only IsRunningOutput is read each second (one HAL call per process object); the full refresh, which
         // re-enumerates every device and process, runs only when an app starts or stops playing.
@@ -362,7 +362,9 @@ final class Mixer: ObservableObject {
         let flipped = apps.contains { a in
             a.active != a.objects.contains { (caGet($0, caAddr(kAudioProcessPropertyIsRunningOutput), UInt32(0)) ?? 0) != 0 }
         }
-        if flipped { refresh() }
+        // Live taps: note who is still playing and release after the grace. Failed ones: retry (permission may be on now).
+        // Works from the cached lists, so nothing is re-enumerated.
+        if flipped { refresh() } else if !engines.isEmpty || error != nil { reconcile() }
     }
 
     var activeEngines: Int { engines.count }

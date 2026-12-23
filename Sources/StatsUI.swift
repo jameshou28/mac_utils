@@ -68,7 +68,7 @@ func statsImage(_ m: Metric, _ s: Snapshot, _ history: [Sample],
 
     if style.hasPrefix("graph") {
         let w: CGFloat = 32, gh: CGFloat = 15
-        let pts = graphSeries(m, Array(history.suffix(Int(w))))
+        let pts = graphSeries(m, Array(history.filter { $0.on.contains(m) }.suffix(Int(w))))
         parts.append((w, { x in
             let box = NSRect(x: x, y: (h - gh) / 2, width: w, height: gh)
             NSColor.labelColor.withAlphaComponent(0.12).setFill()
@@ -299,7 +299,7 @@ struct StatsChart: View {
 
     var points: [ChartPoint] {
         let cut = Date().addingTimeInterval(-range)
-        let recent = samples.filter { $0.t >= cut }
+        let recent = samples.filter { $0.t >= cut && $0.on.contains(metric) }
         // ponytail: plot at most ~300 samples; Charts gets slow redrawing thousands every tick
         let stride = max(1, recent.count / 300)
         return Swift.stride(from: 0, to: recent.count, by: stride).flatMap { i -> [ChartPoint] in
