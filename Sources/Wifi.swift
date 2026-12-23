@@ -302,7 +302,7 @@ final class WifiMenu: NSObject, NSMenuDelegate {
         menu.removeAllItems()
         menu.addItem(view(WifiMenuHeader(wifi: wifi)))
         if wifi.power {
-            if wifi.location != .authorized && wifi.location != .authorizedAlways {
+            if !wifi.location.allowed {
                 menu.addItem(view(HStack {
                     Text("Network names need Location access.").font(.system(size: 11)).foregroundStyle(.secondary)
                     Spacer()
@@ -423,7 +423,7 @@ struct WifiView: View {
                 else { Button { wifi.scan() } label: { Image(systemName: "arrow.clockwise") }.buttonStyle(.plain).foregroundStyle(.secondary).help("Scan again") }
                 Toggle("", isOn: Binding(get: { wifi.power }, set: { wifi.setPower($0) })).toggleStyle(AccentSwitch()).labelsHidden().controlSize(.small)
             }
-            if wifi.location != .authorized && wifi.location != .authorizedAlways {
+            if !wifi.location.allowed {
                 HStack {
                     Text("Network names need Location access.").font(.system(size: 11)).foregroundStyle(.secondary)
                     Spacer()
