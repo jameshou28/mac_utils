@@ -53,7 +53,8 @@ func battery() -> Battery? {
     return nil
 }
 
-/// Live numbers for the System DeskStats widget, refreshed every 2 s.
+/// Live numbers for the System widget: sampled every 3 s only while the widget is on screen, and published only when
+/// a value it shows changes (whole CPU %, memory to 0.1 GB, battery), so a steady system doesn't redraw it.
 final class DeskStats: ObservableObject {
     static let shared = DeskStats()
     @Published var cpu = 0.0
@@ -62,21 +63,45 @@ final class DeskStats: ObservableObject {
     @Published var battery: Battery?
     private var last = deskCpuTicks()
     private var timer: Timer?
+    private var wanted = false, visible = true  // visible until Desk reports otherwise (snapshots have no window)
 
-    func start() {
-        guard timer == nil else { return }
-        tick()
-        timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.tick() }
+    func start() { wanted = true; schedule() }
+    func setVisible(_ v: Bool) { if v != visible { visible = v; schedule() } }
+
+    private func schedule() {
+        if wanted && visible, timer == nil {
+            tick()
+            let t = Timer(timeInterval: 3, repeats: true) { [weak self] _ in self?.tick() }
+            t.tolerance = 0.5
+            RunLoop.main.add(t, forMode: .common)
+            timer = t
+        } else if !(wanted && visible) {
+            timer?.invalidate()
+            timer = nil
+        }
     }
 
-    private var diskAt = Date.distantPast
+    private var diskAt = Date.distantPast, diskBusy = false
     func tick() {
         if let now = deskCpuTicks() {
-            if let last { cpu = cpuPercent(last, now) }
+            if let last { let c = cpuPercent(last, now).rounded(); if c != cpu { cpu = c } }
             last = now
         }
-        if let m = memory() { mem = m }
-        if Date().timeIntervalSince(diskAt) > 30, let d = MacUtils.disk() { disk = d; diskAt = Date() }  // a filesystem query; barely changes
-        battery = MacUtils.battery()
+        if let m = memory(), m.used / 100_000_000 != mem.used / 100_000_000 || m.total != mem.total { mem = m }
+        let b = MacUtils.battery()
+        if b != battery { battery = b }
+        // free space "for important usage" asks the CacheDelete daemon to size purgeable files (5-40 ms): off the
+        // main thread, every 10 min
+        if !diskBusy, Date().timeIntervalSince(diskAt) > 600 {
+            diskBusy = true
+            DispatchQueue.global(qos: .utility).async {
+                let d = MacUtils.disk()
+                DispatchQueue.main.async {
+                    self.diskBusy = false
+                    self.diskAt = Date()
+                    if let d, d.free / 1_000_000_000 != self.disk.free / 1_000_000_000 || d.total != self.disk.total { self.disk = d }
+                }
+            }
+        }
     }
 }

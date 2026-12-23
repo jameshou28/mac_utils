@@ -63,7 +63,7 @@ final class Weather: NSObject, ObservableObject, CLLocationManagerDelegate {
         lm.delegate = self
         lm.desiredAccuracy = kCLLocationAccuracyKilometer
         relocate()
-        Timer.scheduledTimer(withTimeInterval: 900, repeats: true) { [weak self] _ in self?.fetch() }
+        Timer.scheduledTimer(withTimeInterval: 900, repeats: true) { [weak self] _ in self?.fetch() }.tolerance = 90  // tolerance: macOS may batch wakeups
     }
 
     /// A city typed in Settings wins; otherwise the Mac's location.
@@ -426,6 +426,7 @@ final class NowPlaying: ObservableObject {
         if Self.hasAdapter { startStream() } else {
             refresh()
             timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.refresh() }
+            timer?.tolerance = 0.3
         }
     }
 
@@ -497,6 +498,7 @@ final class NowPlaying: ObservableObject {
         let watch = !earlier.isEmpty && reported?.playing != true
         if watch, fallbackTimer == nil {
             fallbackTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.resolve() }
+            fallbackTimer?.tolerance = 0.3
         } else if !watch { fallbackTimer?.invalidate(); fallbackTimer = nil }
     }
 
@@ -624,7 +626,7 @@ struct NowPlayingWidget: View {
     }
 
     func progress(_ t: Track) -> some View {
-        TimelineView(.periodic(from: .now, by: 1)) { ctx in
+        DeskTimeline(every: t.playing ? 1 : nil) { ctx in  // paused: redrawn only when the track or state changes
             let pos = min(t.duration, t.position + (t.playing ? ctx.date.timeIntervalSince(np.fetchedAt) : 0))
             VStack(spacing: 3) {
                 Capsule().fill(.primary.opacity(0.12)).frame(height: 4)
@@ -739,7 +741,7 @@ struct TimerWidget: View {
     static let presets: [Double] = [1, 5, 10, 15, 25, 45].map { $0 * 60 }
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: t.running ? 0.5 : 3600)) { ctx in  // idle: redrawn by TimerModel changes only
+        DeskTimeline(every: t.running ? 1 : nil) { ctx in  // idle: redrawn by TimerModel changes only
             let left = t.remaining(ctx.date)
             Group {
                 switch size {
@@ -774,8 +776,7 @@ struct TimerWidget: View {
             Circle().stroke(.primary.opacity(0.12), lineWidth: d * 0.07)
             Circle().trim(from: 0, to: t.finished ? 1 : left / max(t.total, left, 1))
                 .stroke(accent, style: StrokeStyle(lineWidth: d * 0.07, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-                .animation(.linear(duration: 0.5), value: left)
+                .rotationEffect(.degrees(-90))  // steps once a second: an animation here redrew at the display's frame rate
             VStack(spacing: 2) {
                 Text(t.finished ? "Done" : clockString(left))
                     .font(.system(size: d * 0.24, weight: .medium, design: .rounded)).monospacedDigit()

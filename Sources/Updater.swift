@@ -27,6 +27,7 @@ import Security
         guard Self.current != nil, timer == nil else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { self.check(manual: false) }
         timer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { _ in Task { @MainActor in Updater.shared.check(manual: false) } }
+        timer?.tolerance = 300
     }
 
     func check(manual: Bool) {

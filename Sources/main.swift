@@ -1,5 +1,6 @@
 import AppKit
 import Carbon
+import Combine
 import SwiftUI
 import UserNotifications
 
@@ -115,6 +116,9 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
     let menu = NSMenu()
     var lastStatus: [String: String] = [:]
     var sessions: [Session] = []
+    private var hubSub: AnyCancellable?
+    private var lastTitle: NSAttributedString?
+    private var usagePaused = false  // screens asleep or session locked: nobody can see the numbers
     var usage: [Usage] = []
     var notificationsAllowed = false
     var settingsWindow: NSWindow?
@@ -177,7 +181,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         var shownSources = Prefs.sources.filter(Prefs.shows)
         NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { _ in
             self.updateTitle()
-            // a provider was just turned on: fetch it now instead of waiting for the next 3-minute round
+            // a provider was just turned on: fetch it now instead of waiting for the next 5-minute round
             let now = Prefs.sources.filter(Prefs.shows)
             if now != shownSources { shownSources = now; self.fetchUsage() }
         }
@@ -187,8 +191,24 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
                 self.notificationsAllowed = ok
                 self.refresh()
                 self.fetchUsage()
-                Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { _ in self.refresh() }
-                Timer.scheduledTimer(withTimeInterval: 180, repeats: true) { _ in self.fetchUsage() }
+                // sessions: follow AgentHub's changes (it reads them every 2 s) instead of polling it
+                self.hubSub = AgentHub.shared.objectWillChange.debounce(for: .milliseconds(100), scheduler: DispatchQueue.main)
+                    .sink { [weak self] _ in self?.refresh() }
+                // usage: every 5 min, paused while the screens sleep or the session is locked, refreshed on return
+                let usage = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { _ in if !self.usagePaused { self.fetchUsage() } }
+                usage.tolerance = 30
+                let pause = { (on: Bool) in
+                    { (_: Notification) in
+                        let was = self.usagePaused
+                        self.usagePaused = on
+                        if was && !on { self.fetchUsage() }
+                    }
+                }
+                let ws = NSWorkspace.shared.notificationCenter, dn = DistributedNotificationCenter.default()
+                ws.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main, using: pause(true))
+                ws.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main, using: pause(false))
+                dn.addObserver(forName: .init("com.apple.screenIsLocked"), object: nil, queue: .main, using: pause(true))
+                dn.addObserver(forName: .init("com.apple.screenIsUnlocked"), object: nil, queue: .main, using: pause(false))
             }
         }
     }
@@ -242,6 +262,9 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
     func updateTitle() {
         guard let item else { return }
         let title = menuTitle()
+        // every change re-snapshots the item for the menu bar on all displays: skip identical titles
+        if let lastTitle, lastTitle.isEqual(to: title), item.button?.attributedTitle.isEqual(to: title) == true { return }
+        lastTitle = title
         item.button?.attributedTitle = title
         // ponytail: variableLength pads a text title ~11.5pt per side; fix the width to the text
         item.length = ceil(title.size().width) + 0

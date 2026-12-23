@@ -62,7 +62,7 @@ struct Snapshot {
     var netInTotal: UInt64 = 0, netOutTotal: UInt64 = 0
     var netIface = "", netIP: String?, netRouter: String?
 
-    var cpu: Double { cpuUser + cpuSys }
+    var cpu: Double { min(100, cpuUser + cpuSys) }  // per-core sums can round a hair past 100
     var memUsed: UInt64 { memApp + memWired + memCompressed }
     var memPct: Double { memTotal > 0 ? Double(memUsed) / Double(memTotal) * 100 : 0 }
     var root: Volume? { volumes.first }
@@ -174,6 +174,33 @@ func ioServices(_ cls: String, _ body: (io_registry_entry_t, [String: Any]) -> V
     }
 }
 
+/// Registry entries of a class, matched once and kept (the full property copy `ioServices` makes costs ~100× a single
+/// property read). Re-matched when a read fails or the set changes (an external disk or eGPU plugged in).
+final class IOEntries {
+    let cls: String
+    private(set) var entries: [io_registry_entry_t] = []
+    private var matchedAt = Date.distantPast
+    init(_ cls: String) { self.cls = cls }
+    deinit { entries.forEach { IOObjectRelease($0) } }
+
+    /// `body` returns false for an entry that's gone stale; the set is then matched again for the next call.
+    func each(_ body: (io_registry_entry_t) -> Bool) {
+        if entries.isEmpty || Date().timeIntervalSince(matchedAt) > 60 { rematch() }  // hot-plug: refresh once a minute
+        var stale = false
+        for e in entries where !body(e) { stale = true }
+        if stale { matchedAt = .distantPast }
+    }
+    private func rematch() {
+        entries.forEach { IOObjectRelease($0) }
+        entries = []
+        matchedAt = Date()
+        var it: io_iterator_t = 0
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching(cls), &it) == KERN_SUCCESS else { return }
+        defer { IOObjectRelease(it) }
+        while case let s = IOIteratorNext(it), s != 0 { entries.append(s) }
+    }
+}
+
 func ioProp(_ e: io_registry_entry_t, _ key: String) -> Any? {
     IORegistryEntryCreateCFProperty(e, key as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue()
 }
@@ -219,8 +246,15 @@ func interfaceBytes() -> (rx: UInt64, tx: UInt64) {
             let h = p.loadUnaligned(fromByteOffset: i, as: if_msghdr.self)
             if Int32(h.ifm_type) == RTM_IFINFO2 {
                 let m = p.loadUnaligned(fromByteOffset: i, as: if_msghdr2.self)
-                var name = [CChar](repeating: 0, count: Int(IF_NAMESIZE))
-                if if_indextoname(UInt32(m.ifm_index), &name) != nil, countsAsNetwork(String(cString: name)) {
+                // the name is in the link-level address right after the header (if_indextoname is a syscall per interface)
+                let sdl = i + MemoryLayout<if_msghdr2>.size
+                var name = ""
+                if sdl + MemoryLayout<sockaddr_dl>.size <= len {
+                    let a = p.loadUnaligned(fromByteOffset: sdl, as: sockaddr_dl.self)
+                    let n = Int(a.sdl_nlen), at = sdl + MemoryLayout<sockaddr_dl>.offset(of: \sockaddr_dl.sdl_data)!
+                    if n > 0, at + n <= len { name = String(decoding: UnsafeRawBufferPointer(rebasing: p[at..<at + n]), as: UTF8.self) }
+                }
+                if countsAsNetwork(name) {
                     rx += m.ifm_data.ifi_ibytes
                     tx += m.ifm_data.ifi_obytes
                 }
@@ -233,8 +267,9 @@ func interfaceBytes() -> (rx: UInt64, tx: UInt64) {
 }
 
 /// Primary interface + router from the system configuration store.
+private let netStore = SCDynamicStoreCreate(nil, "MacUtils" as CFString, nil, nil)  // one session, reused every tick
 func primaryNetwork() -> (iface: String, router: String?) {
-    guard let st = SCDynamicStoreCreate(nil, "MacUtils" as CFString, nil, nil),
+    guard let st = netStore,
           let d = SCDynamicStoreCopyValue(st, "State:/Network/Global/IPv4" as CFString) as? [String: Any] else { return ("", nil) }
     return (d["PrimaryInterface"] as? String ?? "", d["Router"] as? String)
 }
@@ -304,6 +339,9 @@ final class Sampler {
     private var gpuPrev: (times: [pid_t: UInt64], t: Date)?
     private var ioPrev: (bytes: [pid_t: (UInt64, UInt64)], t: Date)?
     private var lastVolumes = Date.distantPast, vols: [Volume] = []
+    private let accel = IOEntries("IOAccelerator"), blocks = IOEntries("IOBlockStorageDriver")
+    private lazy var pCores = Int(sysctlValue("hw.perflevel0.logicalcpu", Int32(0)))  // constant
+    private var gpuName: String?
 
     func sample(procs wantProcs: Bool, net wantNet: Bool = false, metrics on: Set<Metric> = Set(Metric.allCases)) -> (Snapshot, Sample, [Proc]?) {
         var s = Snapshot(), now = Date()
@@ -314,20 +352,22 @@ final class Sampler {
         s.cores = per.map { $0.user + $0.sys }
         s.cpuUser = per.isEmpty ? 0 : per.map(\.user).reduce(0, +) / Double(per.count)
         s.cpuSys = per.isEmpty ? 0 : per.map(\.sys).reduce(0, +) / Double(per.count)
-        s.pCores = Int(sysctlValue("hw.perflevel0.logicalcpu", Int32(0)))
+        s.pCores = pCores
         var la = [0.0, 0, 0]
         if getloadavg(&la, 3) == 3 { s.load = la }
 
         // GPU
         var gpuNow: [pid_t: UInt64] = [:]
-        if on.contains(.gpu) || wantProcs { ioServices("IOAccelerator") { e, d in
-            guard let perf = d["PerformanceStatistics"] as? [String: Any] else { return }
-            s.gpuName = d["model"] as? String ?? "GPU"
+        if on.contains(.gpu) || wantProcs { accel.each { e in
+            guard let perf = ioProp(e, "PerformanceStatistics") as? [String: Any] else { return true }  // skip, don't retry (would count twice)
+            if gpuName == nil { gpuName = ioProp(e, "model") as? String ?? "GPU" }
+            s.gpuName = gpuName ?? "GPU"
             s.gpuUtil = (perf["Device Utilization %"] as? NSNumber)?.doubleValue ?? 0
             s.gpuRenderer = (perf["Renderer Utilization %"] as? NSNumber)?.doubleValue ?? 0
             s.gpuTiler = (perf["Tiler Utilization %"] as? NSNumber)?.doubleValue ?? 0
             s.gpuMem = (perf["In use system memory"] as? NSNumber)?.uint64Value ?? 0
             if wantProcs { gpuNow.merge(gpuTimes(e), uniquingKeysWith: +) }
+            return true
         } }
 
         // Memory (Activity Monitor's definition: app + wired + compressed)
@@ -346,16 +386,19 @@ final class Sampler {
         s.swapTotal = swap.xsu_total
         s.pressure = sysctlValue("kern.memorystatus_vm_pressure_level", Int32(1))
 
-        // Disk: capacity every 30s (it barely moves), I/O every tick
+        // Disk: capacity every 5 min, I/O every tick
         if on.contains(.disk) {
-        if now.timeIntervalSince(lastVolumes) > 30 { vols = volumes(); lastVolumes = now }
+        if now.timeIntervalSince(lastVolumes) > 300 { vols = volumes(); lastVolumes = now }  // "important usage" sizes purgeable space via CacheDelete: slow, and free space barely moves
         s.volumes = vols
         var r: UInt64 = 0, w: UInt64 = 0
-        ioServices("IOBlockStorageDriver") { _, d in
-            guard let st = d["Statistics"] as? [String: Any] else { return }
-            r += (st["Bytes (Read)"] as? NSNumber)?.uint64Value ?? 0
-            w += (st["Bytes (Write)"] as? NSNumber)?.uint64Value ?? 0
+        var rr: UInt64 = 0, ww: UInt64 = 0
+        blocks.each { e in
+            guard let st = ioProp(e, "Statistics") as? [String: Any] else { return true }  // some drivers have none
+            rr += (st["Bytes (Read)"] as? NSNumber)?.uint64Value ?? 0
+            ww += (st["Bytes (Write)"] as? NSNumber)?.uint64Value ?? 0
+            return true
         }
+        r = rr; w = ww
         if let disk, now > disk.t {
             let dt = now.timeIntervalSince(disk.t)
             s.diskRead = Double(r &- disk.r) / dt
@@ -428,8 +471,10 @@ final class Sampler {
         gpuPrev = (gpu, now)
         ioPrev = (io, now)
         // ps -c gives a 16-char process name; prefer the app's display name when there is one
+        let names = Dictionary(NSWorkspace.shared.runningApplications.compactMap { a in a.localizedName.map { (a.processIdentifier, $0) } },
+                               uniquingKeysWith: { a, _ in a })  // one snapshot, not a lookup per pid
         for i in list.indices {
-            if let app = NSRunningApplication(processIdentifier: list[i].pid), let n = app.localizedName {
+            if let n = names[list[i].pid] {
                 list[i] = Proc(pid: list[i].pid, name: n, cpu: list[i].cpu, mem: list[i].mem, gpu: list[i].gpu, read: list[i].read, write: list[i].write,
                                netIn: list[i].netIn, netOut: list[i].netOut)
             }
@@ -463,17 +508,25 @@ final class Stats: ObservableObject {
     init() {
         reschedule()
         NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
-            if Stats.intervalPref != self?.interval { self?.reschedule() }
+            guard let self else { return }
+            if Stats.intervalPref != self.interval { self.reschedule() } else if self.timer == nil { self.tick() }  // an item added
         }
     }
 
     private func reschedule() {
         interval = Stats.intervalPref
         timer?.invalidate()
-        let t = Timer(timeInterval: interval, repeats: true) { [weak self] _ in self?.tick() }
-        RunLoop.main.add(t, forMode: .common)  // keep ticking while a menu is open
-        timer = t
-        tick()
+        timer = nil
+        tick()  // starts the timer if anything is on screen
+    }
+
+    /// Metrics something shows right now: a menu bar item, an open dropdown, or the Settings page. Nothing else reads
+    /// Stats, so with none of these the sampler doesn't run at all (a hidden metric's graph starts when it's shown).
+    private var needed: Set<Metric> {
+        var m = Set(MenuBar.order.compactMap { Metric(rawValue: $0.rawValue) }.filter(\.enabled))
+        m.formUnion(menuMetrics)
+        if let p = visiblePage() { m.insert(p) }
+        return m
     }
 
     /// A stats dropdown opened/closed (`m` = its metric; Battery's energy list passes .cpu).
@@ -483,7 +536,15 @@ final class Stats: ObservableObject {
     }
 
     func tick() {
-        let procs = wantProcs, net = wantNet, on = Set(Metric.allCases.filter(\.enabled))
+        let on = needed
+        guard !on.isEmpty else { timer?.invalidate(); timer = nil; return }
+        if timer == nil {
+            let t = Timer(timeInterval: interval, repeats: true) { [weak self] _ in self?.tick() }
+            t.tolerance = interval * 0.1
+            RunLoop.main.add(t, forMode: .common)  // keep ticking while a menu is open
+            timer = t
+        }
+        let procs = wantProcs, net = wantNet
         q.async { [sampler] in
             let (s, sample, ps) = sampler.sample(procs: procs, net: net, metrics: on)
             DispatchQueue.main.async {

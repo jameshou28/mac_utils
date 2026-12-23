@@ -611,7 +611,7 @@ struct HomePage: View {
                         Spacer()
                         Button("Refresh") { accounts.refresh() }.buttonStyle(.link).font(.caption)
                     }
-                    Text("Refreshes every 3 minutes.")
+                    Text("Refreshes every 5 minutes, and when you open it.")
                         .font(.caption).fontWeight(.regular).foregroundStyle(.secondary)
                 }
             }

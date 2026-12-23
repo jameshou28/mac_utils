@@ -96,6 +96,7 @@ final class NoteStore: ObservableObject {
             guard self.pendingSave == nil, self.modified() != self.seenModified else { return }
             if self.exists(self.current) { self.load() } else { self.close(self.current) }
         }
+        watcher?.tolerance = 0.5
     }
 
     func exists(_ name: String) -> Bool { FileManager.default.fileExists(atPath: file(name).path) }

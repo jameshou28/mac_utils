@@ -74,12 +74,26 @@ final class Bluetooth: ObservableObject {
     private var warned: Set<String> = []
     static var lowAlert: Int { Prefs.d.object(forKey: "bt.lowAlert") as? Int ?? 20 }  // 0 = off
 
+    /// Each refresh spawns system_profiler, so the background poll (it only feeds the low-battery alert) runs every
+    /// 10 min; every minute while the widget is on screen. The menu and widget refresh when they appear.
     func start() {
         guard timer == nil else { return refresh() }
-        let t = Timer(timeInterval: 60, repeats: true) { [weak self] _ in self?.refresh() }
+        schedule()
+        refresh()
+    }
+    private var widgetVisible = false
+    func setWidgetVisible(_ v: Bool) {
+        guard v != widgetVisible else { return }
+        widgetVisible = v
+        if timer != nil { schedule(); if v { refresh() } }
+    }
+    private func schedule() {
+        timer?.invalidate()
+        let every: TimeInterval = widgetVisible ? 60 : 600
+        let t = Timer(timeInterval: every, repeats: true) { [weak self] _ in self?.refresh() }
+        t.tolerance = every * 0.1
         RunLoop.main.add(t, forMode: .common)
         timer = t
-        refresh()
     }
 
     func stop() { timer?.invalidate(); timer = nil }

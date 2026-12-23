@@ -1,9 +1,10 @@
 import AppKit
+import Combine
 import SwiftUI
 
 // MARK: - Widget
 
-/// Sessions read here every 2 s; usage is pushed in by App.fetchUsage (one CLI poll for the menu bar and the widget).
+/// Sessions follow AgentHub (no polling of its own); usage is pushed in by App.fetchUsage (one CLI poll for the menu bar and the widget).
 final class ClaudeStore: ObservableObject {
     static let shared = ClaudeStore()
     @Published var sessions: [Session] = []
@@ -12,18 +13,20 @@ final class ClaudeStore: ObservableObject {
     var refreshUsage: () -> Void = {}
     var frozen = false  // --snapshot keeps its sample data
     private var started = false, lastKey = ""
+    private var hub: AnyCancellable?
 
     func start() {
         guard !started, !frozen else { return }
         started = true
         tick()
-        Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.tick() }
+        // AgentHub publishes when its sessions change; read them after the change lands
+        hub = AgentHub.shared.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.tick() }
     }
 
     func tick() {
         let s = readSessions()
         let key = s.map { $0.id + $0.status + ($0.waitingFor ?? "") + $0.name + $0.cwd }.joined()
-        if key != lastKey || s.contains(where: { $0.status == "busy" }) { sessions = s; lastKey = key }  // busy rows show a running time
+        if key != lastKey { sessions = s; lastKey = key }  // running times tick in the widget's own 30 s timeline
     }
 }
 
@@ -32,7 +35,7 @@ struct ClaudeWidget: View {
     @ObservedObject private var c = ClaudeStore.shared
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 30)) { ctx in
+        DeskTimeline(every: 30) { ctx in  // elapsed times show minutes; sessions redraw on change
             Group {
                 switch size {
                 case .small: small(ctx.date)
