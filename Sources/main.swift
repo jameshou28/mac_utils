@@ -544,6 +544,8 @@ func selftest() {
     assert(keepsNotesDir(home.appendingPathComponent("Documents/Desktop Notes"), vaults: vaults), "a first vault doesn't move ~/Documents notes")
     assert(keepsNotesDir(URL(fileURLWithPath: "/u/Docs/Personal/Desktop Notes"), vaults: vaults))
     assert(!keepsNotesDir(URL(fileURLWithPath: "/u/Docs/Gone/Desktop Notes"), vaults: vaults), "its vault is gone")
+    assert(!keepsNotesDir(URL(fileURLWithPath: "/u/Docs/Gone/Desktop Notes"), vaults: []), "its vault is gone and was the only one")
+    assert(keepsNotesDir(FileManager.default.temporaryDirectory, vaults: []) && keepsNotesDir(home.appendingPathComponent("Documents/Desktop Notes"), vaults: []))
     assert(defaultNotepadDir.lastPathComponent == "Notepad")
     // shortcut recorder
     assert(Shortcut.from(code: 45, flags: [.control, .option], chars: "n")?.label == "⌃⌥N")

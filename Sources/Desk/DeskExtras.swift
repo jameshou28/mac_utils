@@ -248,9 +248,11 @@ struct BluetoothWidget: View {
 private let notesFallback = home.appendingPathComponent("Documents/Desktop Notes")
 
 /// Whether the saved notes folder stays put. A folder whose vault Obsidian no longer lists (renamed, moved, deleted) is
-/// resolved again, not recreated empty; the ~/Documents fallback was never in a vault, so a first vault doesn't move it.
+/// resolved again, not recreated empty; with no vaults listed at all, it stays while it exists. The ~/Documents fallback was
+/// never in a vault, so a first vault doesn't move it.
 func keepsNotesDir(_ saved: URL, vaults: [URL]) -> Bool {
-    vaults.isEmpty || saved.standardizedFileURL.path == notesFallback.path || vault(containing: saved, in: vaults) != nil
+    if saved.standardizedFileURL.path == notesFallback.path { return true }  // before any disk access: ~/Documents can prompt
+    return vaults.isEmpty ? FileManager.default.fileExists(atPath: saved.path) : vault(containing: saved, in: vaults) != nil
 }
 
 /// "Desktop Notes", saved the first time it's resolved (`notes.dir`) so neither opening another vault in Obsidian nor an
