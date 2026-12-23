@@ -276,7 +276,8 @@ struct ProcRow: View {
 }
 
 struct ChartPoint: Identifiable {
-    let t: Date, v: Double, series: String
+    let t: Date, v: Double, series: String, run: Int
+    var line: String { "\(series) \(run)" }  // one line per uninterrupted run, so gaps stay empty
     var id: String { "\(series)\(t.timeIntervalSinceReferenceDate)" }
 }
 
@@ -299,17 +300,26 @@ struct StatsChart: View {
 
     var points: [ChartPoint] {
         let cut = Date().addingTimeInterval(-range)
-        let recent = samples.filter { $0.t >= cut && $0.on.contains(metric) }
+        // A run ends where the metric wasn't read, or where nothing was sampled for a while (30 s+ so timer jitter or a
+        // changed interval doesn't split it).
+        let gap = max(30, Stats.intervalPref * 3)
+        var recent: [(s: Sample, run: Int)] = [], run = 0, last: Date?
+        for s in samples where s.t >= cut {
+            guard s.on.contains(metric) else { last = nil; continue }
+            if last.map({ s.t.timeIntervalSince($0) > gap }) ?? true { run += 1 }
+            last = s.t
+            recent.append((s, run))
+        }
         // ponytail: plot at most ~300 samples; Charts gets slow redrawing thousands every tick
         let stride = max(1, recent.count / 300)
         return Swift.stride(from: 0, to: recent.count, by: stride).flatMap { i -> [ChartPoint] in
-            let s = recent[i]
+            let (s, run) = recent[i]
             switch metric {
-            case .cpu: return [ChartPoint(t: s.t, v: s.cpuSys, series: "System"), ChartPoint(t: s.t, v: s.cpuUser, series: "User")]
-            case .gpu: return [ChartPoint(t: s.t, v: s.gpu, series: "GPU")]
-            case .memory: return [ChartPoint(t: s.t, v: s.mem, series: "Used")]
-            case .disk: return [ChartPoint(t: s.t, v: s.read, series: "Read"), ChartPoint(t: s.t, v: s.write, series: "Write")]
-            case .network: return [ChartPoint(t: s.t, v: s.netIn, series: "Download"), ChartPoint(t: s.t, v: s.netOut, series: "Upload")]
+            case .cpu: return [ChartPoint(t: s.t, v: s.cpuSys, series: "System", run: run), ChartPoint(t: s.t, v: s.cpuUser, series: "User", run: run)]
+            case .gpu: return [ChartPoint(t: s.t, v: s.gpu, series: "GPU", run: run)]
+            case .memory: return [ChartPoint(t: s.t, v: s.mem, series: "Used", run: run)]
+            case .disk: return [ChartPoint(t: s.t, v: s.read, series: "Read", run: run), ChartPoint(t: s.t, v: s.write, series: "Write", run: run)]
+            case .network: return [ChartPoint(t: s.t, v: s.netIn, series: "Download", run: run), ChartPoint(t: s.t, v: s.netOut, series: "Upload", run: run)]
             }
         }
     }
@@ -318,11 +328,11 @@ struct StatsChart: View {
         let c = metric.swiftColor, now = Date()
         Chart(points) { p in
             if metric.isRate {
-                LineMark(x: .value("Time", p.t), y: .value("Bytes/s", p.v))
+                LineMark(x: .value("Time", p.t), y: .value("Bytes/s", p.v), series: .value("Run", p.line))
                     .foregroundStyle(by: .value("Series", p.series))
                     .interpolationMethod(.monotone)
             } else {
-                AreaMark(x: .value("Time", p.t), y: .value("%", p.v), stacking: .standard)
+                AreaMark(x: .value("Time", p.t), y: .value("%", p.v), series: .value("Run", p.line), stacking: .standard)
                     .foregroundStyle(by: .value("Series", p.series))
                     .interpolationMethod(.monotone)
             }

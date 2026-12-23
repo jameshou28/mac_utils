@@ -154,7 +154,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         // stats views that are on screen decide what gets sampled (see Stats.visiblePage)
         Stats.shared.visiblePage = { [weak self] in
             guard self?.settingsWindow?.isVisible == true else { return nil }
-            return SettingsPage(rawValue: Prefs.d.string(forKey: "settingsPage") ?? "")?.metric
+            let m = SettingsPage(rawValue: Prefs.d.string(forKey: "settingsPage") ?? "")?.metric
+            return m?.enabled == true ? m : nil  // not tracked: the page only shows its toggle
         }
         Mixer.shared.viewers.append { [weak self] in
             self?.settingsWindow?.isVisible == true && Prefs.d.string(forKey: "settingsPage") == SettingsPage.mixer.rawValue
@@ -696,6 +697,18 @@ func selftest() {
     let cpuOnly = sm.sample(procs: false, metrics: [.cpu]).1
     _ = sm.sample(procs: false, metrics: [.memory])
     assert(!sm.sample(procs: false, metrics: [.cpu]).1.on.contains(.cpu), "CPU's first read after being hidden has no baseline")
+    // disk and network rates need a baseline too: none on first display, after being hidden, or after sampling stopped
+    let rates: Set<Metric> = [.disk, .network], rs = Sampler()
+    func rated() -> Set<Metric> { Thread.sleep(forTimeInterval: 0.05); return rs.sample(procs: false, metrics: rates).1.on }
+    assert(rated().isEmpty && rated() == rates, "first display")
+    _ = rs.sample(procs: false, metrics: [.memory])
+    assert(rated().isEmpty && rated() == rates, "hidden, then shown")
+    rs.forget()
+    assert(rated().isEmpty && rated() == rates, "stopped, then started")
+    // the chart breaks its line where the metric wasn't read, or nothing was sampled for a while
+    func at(_ ago: Double, _ on: Set<Metric>) -> Sample { Sample(t: Date().addingTimeInterval(-ago), on: on, cpuUser: 0, cpuSys: 0, gpu: 0, mem: 50, read: 0, write: 0, netIn: 0, netOut: 0) }
+    let runs = StatsChart(metric: .memory, samples: [at(200, [.memory]), at(198, [.memory]), at(196, [.cpu]), at(194, [.memory]), at(100, [.memory]), at(98, [.memory])], range: 300).points.map(\.run)
+    assert(runs == [1, 1, 2, 3, 3], "chart runs \(runs)")
     func pts(_ m: Metric) -> Int { StatsChart(metric: m, samples: [smp, cpuOnly], range: 120).points.count }
     assert(pts(.memory) == 1 && pts(.gpu) == 1 && pts(.cpu) == 4, "chart points \(pts(.memory)) \(pts(.gpu)) \(pts(.cpu))")
     let procs = ps ?? []

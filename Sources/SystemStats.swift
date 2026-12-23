@@ -343,6 +343,9 @@ final class Sampler {
     private lazy var pCores = Int(sysctlValue("hw.perflevel0.logicalcpu", Int32(0)))  // constant
     private var gpuName: String?
 
+    /// Sampling stopped: the next reading starts a new baseline instead of averaging over the time in between.
+    func forget() { ticks = []; disk = nil; net = nil }
+
     func sample(procs wantProcs: Bool, net wantNet: Bool = false, metrics on: Set<Metric> = Set(Metric.allCases)) -> (Snapshot, Sample, [Proc]?) {
         var s = Snapshot(), now = Date()
         // CPU
@@ -405,11 +408,11 @@ final class Sampler {
             let dt = now.timeIntervalSince(disk.t)
             s.diskRead = Double(r &- disk.r) / dt
             s.diskWrite = Double(w &- disk.w) / dt
-        }
+        } else { read.remove(.disk) }  // no baseline yet, as for CPU
         disk = (r, w, now)
         s.diskReadTotal = r
         s.diskWriteTotal = w
-        }
+        } else { disk = nil }
 
         // Network: interface counters every tick
         if on.contains(.network) {
@@ -418,7 +421,7 @@ final class Sampler {
             let dt = now.timeIntervalSince(net.t)
             s.netIn = Double(nb.rx - net.rx) / dt
             s.netOut = Double(nb.tx - net.tx) / dt
-        }
+        } else { read.remove(.network) }
         net = (nb.rx, nb.tx, now)
         s.netInTotal = nb.rx
         s.netOutTotal = nb.tx
@@ -426,7 +429,7 @@ final class Sampler {
         s.netIface = pn.iface
         s.netRouter = pn.router
         s.netIP = pn.iface.isEmpty ? nil : ipv4(pn.iface)
-        }
+        } else { net = nil }
         if wantNet { netTop.refreshIfNeeded() } else { netTop.clear() }
 
         let sample = Sample(t: now, on: read, cpuUser: s.cpuUser, cpuSys: s.cpuSys, gpu: s.gpuUtil, mem: s.memPct, read: s.diskRead, write: s.diskWrite,
@@ -539,7 +542,7 @@ final class Stats: ObservableObject {
 
     func tick() {
         let on = needed
-        guard !on.isEmpty else { timer?.invalidate(); timer = nil; return }
+        guard !on.isEmpty else { timer?.invalidate(); timer = nil; q.async { [sampler] in sampler.forget() }; return }
         if timer == nil {
             let t = Timer(timeInterval: interval, repeats: true) { [weak self] _ in self?.tick() }
             t.tolerance = interval * 0.1
