@@ -173,16 +173,20 @@ final class MenuBar {
         return !ours.contains { f in bar.contains { abs($0.minX - f.minX) < 1 && abs($0.width - f.width) < 1 } }
     }
 
-    /// Point at the switch only macOS can flip back.
-    func offerToUnhide() {
+    /// "Not Now" on the alert below: launch stops asking until the items are visible again.
+    static let hiddenNotNowKey = "menubar.hiddenNotNow"
+
+    /// Point at the switch only macOS can flip back. True if the user went to Menu Bar settings.
+    @discardableResult func offerToUnhide() -> Bool {
         let a = NSAlert()
         a.messageText = "Mac Utils is hidden from the menu bar"
         a.informativeText = "macOS turns an app off when its icons are dragged out of the menu bar. Turn Mac Utils back on under System Settings › Menu Bar › Allow in the Menu Bar."
         a.addButton(withTitle: "Open Menu Bar Settings")
         a.addButton(withTitle: "Not Now")
         NSApp.activate(ignoringOtherApps: true)
-        guard a.runModal() == .alertFirstButtonReturn else { return }
+        guard a.runModal() == .alertFirstButtonReturn else { Prefs.d.set(true, forKey: Self.hiddenNotNowKey); return false }
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.ControlCenter-Settings.extension")!)
+        return true
     }
 
     /// A menu that belongs to one of our menu bar items (or one of its submenus).

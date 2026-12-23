@@ -172,7 +172,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         statsItems = StatsItems(openSettings: { [weak self] in self?.openSettings() })  // CPU/GPU/Memory/Disk, see StatsUI.swift
         Feature.observe()  // Settings › Features on/off, see Features.swift
         MenuBar.shared.start()  // creates every registered item in the user's order
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { if MenuBar.shared.hiddenBySystem { MenuBar.shared.offerToUnhide() } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) {  // ask until "Not Now"; once the items show again, a later hide asks again
+            let hidden = MenuBar.shared.hiddenBySystem, notNow = Prefs.d.bool(forKey: MenuBar.hiddenNotNowKey)
+            if !hidden, notNow { Prefs.d.removeObject(forKey: MenuBar.hiddenNotNowKey) } else if hidden, !notNow { MenuBar.shared.offerToUnhide() }
+        }
         // Settings changes (symbols, colors, % toggle) show up immediately.
         var shownSources = Prefs.sources.filter(Prefs.shows)
         NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { _ in
@@ -193,9 +196,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         }
     }
 
-    /// Opening the app again (Finder, Spotlight) is the only way in when its menu bar items are gone.
+    /// Opening the app again (Finder, Spotlight) is the only way in when its menu bar items are gone: offer the fix,
+    /// then open Settings unless the user went to System Settings to make it.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        if MenuBar.shared.hiddenBySystem { MenuBar.shared.offerToUnhide() } else { openSettings() }
+        if !MenuBar.shared.hiddenBySystem || !MenuBar.shared.offerToUnhide() { openSettings() }
         return false
     }
 
@@ -537,6 +541,11 @@ func selftest() {
     assert(vault(containing: URL(fileURLWithPath: "/u/Docs/Personal"), in: vaults) == vaults[0])
     assert(vault(containing: URL(fileURLWithPath: "/u/Docs/PersonalOld/Notepad"), in: vaults) == nil, "prefix of a different folder")
     assert(vault(containing: URL(fileURLWithPath: "/u/Docs/Notepad"), in: []) == nil, "no Obsidian")
+    assert(keepsNotesDir(home.appendingPathComponent("Documents/Desktop Notes"), vaults: vaults), "a first vault doesn't move ~/Documents notes")
+    assert(keepsNotesDir(URL(fileURLWithPath: "/u/Docs/Personal/Desktop Notes"), vaults: vaults))
+    assert(!keepsNotesDir(URL(fileURLWithPath: "/u/Docs/Gone/Desktop Notes"), vaults: vaults), "its vault is gone")
+    assert(!keepsNotesDir(URL(fileURLWithPath: "/u/Docs/Gone/Desktop Notes"), vaults: []), "its vault is gone and was the only one")
+    assert(keepsNotesDir(FileManager.default.temporaryDirectory, vaults: []) && keepsNotesDir(home.appendingPathComponent("Documents/Desktop Notes"), vaults: []))
     assert(defaultNotepadDir.lastPathComponent == "Notepad")
     // shortcut recorder
     assert(Shortcut.from(code: 45, flags: [.control, .option], chars: "n")?.label == "⌃⌥N")
@@ -758,6 +767,26 @@ if let i = CommandLine.arguments.firstIndex(of: "--dictate-test") {
     let end = Date().addingTimeInterval(20)
     while !done, d.phase != nil || Date() < end, Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
     exit(0)
+}
+// `--dictate-cancel-test`: cancel at points through startup (Fn turned out to be a shortcut); nothing may keep recording
+if CommandLine.arguments.contains("--dictate-cancel-test") {
+    let d = Dictation.shared
+    // control: an uncancelled start must really record, or a pass below proves nothing (no mic access / no model)
+    d.start()
+    RunLoop.main.run(until: Date().addingTimeInterval(1.5))
+    guard d.capturing else { print("FAIL: dictation never started recording (mic access or speech model missing)"); exit(2) }
+    d.cancel()
+    var leaked = false
+    for delay in [0.0, 0.05, 0.1, 0.2, 0.3] {
+        d.start()
+        RunLoop.main.run(until: Date().addingTimeInterval(delay))
+        d.cancel()
+        RunLoop.main.run(until: Date().addingTimeInterval(1.5))  // let a stray startup run to its end
+        print("cancel after \(delay)s: recording \(d.capturing), phase \(String(describing: d.phase))")
+        leaked = leaked || d.capturing
+    }
+    print(leaked ? "FAIL: mic still recording after cancel" : "ok: nothing left recording")
+    exit(leaked ? 1 : 0)
 }
 // `--test-tap`: tap a short afplay loop at 20% for 2 s through the real engine, then tear down.
 if CommandLine.arguments.contains("--test-tap") {

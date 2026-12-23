@@ -58,6 +58,8 @@ final class Dictation: ObservableObject {
     private var buffers = 0, peak: CGFloat = 0
     var onText: ((String) -> Void)?  // --dictate-test: print instead of typing
     var activity: IslandActivity? { phase.map { .dictation(recording: $0 == .recording) } }
+    /// `--dictate-cancel-test`: is an engine of ours still recording?
+    var capturing: Bool { engine?.isRunning == true }
 
     private var fn = FnHold()
     private var monitors: [Any] = []
@@ -127,7 +129,12 @@ final class Dictation: ObservableObject {
         if !Island.enabled { NSSound(named: "Tink")?.play() }
         starting = Task { @MainActor in
             buffers = 0; peak = 0
-            do { try await begin() } catch { NSLog("dictation: begin failed %@", "\(error)"); fail(error); throw error }
+            do { try await begin() } catch {
+                // cancelled (Fn was a shortcut, or dictation turned off): cancel() already cleaned up and a newer
+                // session may be running, so don't tear down or report anything
+                if error is CancellationError || Task.isCancelled { NSLog("dictation: begin cancelled"); throw error }
+                NSLog("dictation: begin failed %@", "\(error)"); fail(error); throw error
+            }
         }
     }
 
@@ -137,26 +144,36 @@ final class Dictation: ObservableObject {
         let tr = try await Dictation.transcriber()
         var st = await AssetInventory.status(forModules: [tr])
         NSLog("dictation: model %@", "\(st)")
-        // Status is per app: a model already on disk reads .supported until this app reserves it (lost on reinstall).
-        // The install request reserves it, and takes a few seconds when nothing needs downloading.
-        if st == .supported, let req = try? await AssetInventory.assetInstallationRequest(supporting: [tr]) {
-            try? await req.downloadAndInstall()
+        // Status is per app: a model already on disk reads .supported until this app reserves its locale (lost on
+        // reinstall). Reserve only; a real download stays the explicit Install in Settings › Dictation, with progress.
+        if st == .supported, let loc = await SpeechTranscriber.supportedLocale(equivalentTo: .current) {
+            _ = try? await AssetInventory.reserve(locale: loc)
             st = await AssetInventory.status(forModules: [tr])
             NSLog("dictation: model after reserve %@", "\(st)")
         }
+        try Task.checkCancellation()
         guard st == .installed else { throw DictationError.noModel }
         guard let fmt = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [tr]) else { throw DictationError.unsupported }
         NSLog("dictation: analyzer format %@", fmt.description)
         let (stream, cont) = AsyncStream<AnalyzerInput>.makeStream()
         let an = SpeechAnalyzer(modules: [tr])
         try await an.prepareToAnalyze(in: fmt)
-        text = Task { var s = ""; for try await r in tr.results { s += String(r.text.characters) }; return s }
-        try await an.start(inputSequence: stream)
+        try Task.checkCancellation()
+        let results = Task { var s = ""; for try await r in tr.results { s += String(r.text.characters) }; return s }
+        do {
+            try await an.start(inputSequence: stream)
+            try Task.checkCancellation()  // cancelled while starting: leave nothing running
+        } catch {
+            results.cancel()
+            await an.cancelAndFinishNow()
+            throw error
+        }
+        // no awaits from here on, so a cancel can't land halfway: it finds the engine and stops it
         let eng = AVAudioEngine(), node = eng.inputNode, micFmt = node.inputFormat(forBus: 0)
         // the mic's real format can differ from what the node reports (a Bluetooth headset drops to 16 kHz once its
         // mic opens), so build the converter from the buffers that actually arrive
         var conv: AVAudioConverter?
-        func tap() { node.installTap(onBus: 0, bufferSize: 4096, format: nil) { buf, _ in
+        func tap(_ node: AVAudioInputNode) { node.installTap(onBus: 0, bufferSize: 4096, format: nil) { buf, _ in
             if conv?.inputFormat != buf.format { conv = AVAudioConverter(from: buf.format, to: fmt) }
             if let c = conv, let out = convert(buf, c, to: fmt) { cont.yield(AnalyzerInput(buffer: out)) }
             let lv = micLevel(buf)
@@ -168,20 +185,25 @@ final class Dictation: ObservableObject {
                 self.level = l
             }
         } }
-        tap()
+        tap(node)
         // Opening a Bluetooth headset's mic switches it to 16 kHz; macOS then stops the engine (config change)
         // ~20 ms in, and without a restart no buffers ever arrive. Re-tap with the new format and start again.
-        configObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: eng, queue: .main) { _ in
-            NSLog("dictation: audio config changed, restarting")
-            node.removeTap(onBus: 0)
-            tap()
-            eng.prepare()
-            do { try eng.start() } catch { NSLog("dictation: restart failed %@", "\(error)") }
+        // Weak, and only for the current engine: the observer must never keep an old engine alive or restart it.
+        if let o = configObserver { NotificationCenter.default.removeObserver(o) }
+        configObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: eng, queue: .main) { [weak eng] _ in
+            MainActor.assumeIsolated {  // queue: .main
+                guard let eng, Dictation.shared.engine === eng else { return }
+                NSLog("dictation: audio config changed, restarting")
+                eng.inputNode.removeTap(onBus: 0)
+                tap(eng.inputNode)
+                eng.prepare()
+                do { try eng.start() } catch { NSLog("dictation: restart failed %@", "\(error)") }
+            }
         }
+        (engine, analyzer, input, text) = (eng, an, cont, results)  // before start: a failed start is cleaned up by fail()
         eng.prepare()
         try eng.start()
         NSLog("dictation: recording, mic format %@", micFmt.description)
-        (engine, analyzer, input) = (eng, an, cont)
     }
 
     func finish() {
@@ -227,6 +249,10 @@ final class Dictation: ObservableObject {
     }
     @MainActor private func fail(_ e: Error) {
         stopAudio()
+        input?.finish()  // same teardown as cancel(): a failed start mustn't leave the analyzer running
+        let an = analyzer
+        Task { await an?.cancelAndFinishNow() }
+        text?.cancel()
         reset()
         report(false, "Dictation failed", e.localizedDescription)
     }
