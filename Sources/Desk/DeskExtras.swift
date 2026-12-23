@@ -248,7 +248,11 @@ struct BluetoothWidget: View {
 /// "Desktop Notes", saved the first time it's resolved (`notes.dir`) so neither opening another vault in Obsidian nor an
 /// update moves it: in the vault the Notepad folder is in (Settings › Notepad), else the open vault, else ~/Documents.
 let notesDir: URL = {
-    if let saved = Prefs.d.string(forKey: "notes.dir"), !saved.isEmpty { return URL(fileURLWithPath: saved) }
+    // a saved folder whose vault Obsidian no longer lists (renamed, moved, deleted) is resolved again, not recreated empty
+    if let saved = Prefs.d.string(forKey: "notes.dir"), !saved.isEmpty {
+        let url = URL(fileURLWithPath: saved), vaults = obsidianVaults()
+        if vaults.isEmpty || vault(containing: url, in: vaults) != nil { return url }
+    }
     let dir = (vault(containing: notepadDir) ?? obsidianVaults().first ?? home.appendingPathComponent("Documents")).appendingPathComponent("Desktop Notes")
     Prefs.d.set(dir.path, forKey: "notes.dir")
     return dir

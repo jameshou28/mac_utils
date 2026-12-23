@@ -766,6 +766,11 @@ if let i = CommandLine.arguments.firstIndex(of: "--dictate-test") {
 // `--dictate-cancel-test`: cancel at points through startup (Fn turned out to be a shortcut); nothing may keep recording
 if CommandLine.arguments.contains("--dictate-cancel-test") {
     let d = Dictation.shared
+    // control: an uncancelled start must really record, or a pass below proves nothing (no mic access / no model)
+    d.start()
+    RunLoop.main.run(until: Date().addingTimeInterval(1.5))
+    guard d.capturing else { print("FAIL: dictation never started recording (mic access or speech model missing)"); exit(2) }
+    d.cancel()
     var leaked = false
     for delay in [0.0, 0.05, 0.1, 0.2, 0.3] {
         d.start()

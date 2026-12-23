@@ -249,6 +249,10 @@ final class Dictation: ObservableObject {
     }
     @MainActor private func fail(_ e: Error) {
         stopAudio()
+        input?.finish()  // same teardown as cancel(): a failed start mustn't leave the analyzer running
+        let an = analyzer
+        Task { await an?.cancelAndFinishNow() }
+        text?.cancel()
         reset()
         report(false, "Dictation failed", e.localizedDescription)
     }
