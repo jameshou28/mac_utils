@@ -599,7 +599,7 @@ struct NotepadView: View {
             MarkdownEditor(text: notes.text, fileID: "\(notes.current)#\(notes.loads)", style: MDStyle(size: size, mono: mono, raw: raw)) { notes.edit($0) }
                 .overlay(alignment: .topLeading) {
                     if notes.text.isEmpty {
-                        Text("Type anything. It saves by itself.").font(.system(size: size)).foregroundStyle(.secondary)
+                        Text("Type anything.").font(.system(size: size)).foregroundStyle(.secondary)
                             .padding(.top, 2).allowsHitTesting(false)
                     }
                 }

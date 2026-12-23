@@ -290,14 +290,14 @@ struct NotesWidget: View {
             }
             if editing {
                 // static text while arranging, so the whole widget can be dragged
-                Text(notes.text.isEmpty ? "Type anything. It saves by itself." : notes.text).font(.system(size: 14))
+                Text(notes.text.isEmpty ? "Type anything." : notes.text).font(.system(size: 14))
                     .foregroundStyle(notes.text.isEmpty ? .secondary : .primary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } else {
                 MarkdownEditor(text: notes.text, fileID: "\(notes.current)#\(notes.loads)", style: MDStyle(accent: accentNS)) { notes.edit($0) }
                     .overlay(alignment: .topLeading) {
                         if notes.text.isEmpty {
-                            Text("Type anything. It saves by itself.").font(.system(size: 14)).foregroundStyle(.secondary)
+                            Text("Type anything.").font(.system(size: 14)).foregroundStyle(.secondary)
                                 .padding(.top, 2).allowsHitTesting(false)
                         }
                     }
