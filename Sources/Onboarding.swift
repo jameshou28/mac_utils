@@ -62,14 +62,11 @@ struct Permission: Identifiable {
                        if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined { AVCaptureDevice.requestAccess(for: .audio) { _ in } }
                        else { settings("Privacy_Microphone") }
                    }),
-        Permission(id: "Location", icon: "location", why: "Local weather in widgets (or type a city later)", features: [.widgets],
-                   granted: { CLLocationManager().authorizationStatus.allowed },
-                   request: {
-                       if CLLocationManager().authorizationStatus == .notDetermined { Weather.shared.start() }
-                       else { settings("Privacy_LocationServices") }
-                   }),
+        Permission(id: "Location", icon: "location", why: "Wi-Fi network names, local weather in widgets (or type a city later)", features: [.wifi, .widgets],
+                   granted: { CLLocationManager().authorizationStatus.allowed }, request: { Wifi.shared.requestLocation() }),
         Permission(id: "Notifications", icon: "bell.badge", why: "Tells you when an agent finishes or needs you", features: [.claude],
-                   granted: { notificationsGranted }, request: { settings("Notifications") }),
+                   granted: { notificationsGranted },
+                   request: { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!) }),  // asked at launch; its own pane, not Privacy
     ]
 
     /// UNUserNotificationCenter is async-only; cached by the onboarding timer.

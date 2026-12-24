@@ -48,7 +48,10 @@ import Security
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         req.cachePolicy = .reloadIgnoringLocalCacheData
         let (data, resp) = try await URLSession.shared.data(for: req)
-        if (resp as? HTTPURLResponse)?.statusCode == 404 { return nil }  // no releases yet
+        if let http = resp as? HTTPURLResponse {
+            if http.statusCode == 404 { return nil }  // no releases yet
+            if let problem = feedProblem(http, data) { throw fail(problem) }
+        }
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let tag = json["tag_name"] as? String else { throw URLError(.cannotParseResponse) }
         let assets = json["assets"] as? [[String: Any]] ?? []
@@ -57,6 +60,19 @@ import Security
               let zip = (asset["browser_download_url"] as? String).flatMap(URL.init(string:)) else { return nil }
         return Release(version: tag.trimmingCharacters(in: CharacterSet(charactersIn: "vV")),
                        notes: json["body"] as? String ?? "", zip: zip, bytes: asset["size"] as? Int ?? 0)
+    }
+
+    /// Why GitHub sent no release. Its limits are per IP address, easy to hit on shared networks and VPNs: the hourly one
+    /// (nothing remaining, a reset time) or a short one (Retry-After). Any other 403 is a refusal, e.g. a network that blocks GitHub.
+    nonisolated static func feedProblem(_ r: HTTPURLResponse, _ body: Data) -> String? {
+        if r.statusCode == 200 { return nil }
+        let num = { (h: String) in r.value(forHTTPHeaderField: h).flatMap(Double.init) }
+        let message = (try? JSONSerialization.jsonObject(with: body) as? [String: Any])?["message"] as? String ?? ""
+        let spent = num("X-RateLimit-Remaining") == 0, wait = num("Retry-After")
+        guard r.statusCode == 429 || r.statusCode == 403 && (spent || wait != nil || message.localizedCaseInsensitiveContains("rate limit"))
+        else { return "GitHub returned an error (\(r.statusCode)). Try again later." }
+        let until = wait.map { Date().addingTimeInterval($0) } ?? (spent ? num("X-RateLimit-Reset").map(Date.init(timeIntervalSince1970:)) : nil)
+        return "GitHub is limiting requests from this network. Try again " + (until.map { "after \($0.formatted(date: .omitted, time: .shortened))." } ?? "later.")
     }
 
     /// Notch banner (tap → prompt) when the island is on, else straight to the prompt.
@@ -155,6 +171,14 @@ import Security
 func updateSelftests() {
     precondition(Updater.isNewer("v1.10.0", than: "1.9.2") && Updater.isNewer("1.0.1", than: "1.0"))
     precondition(!Updater.isNewer("v1.0.0", than: "1.0.0") && !Updater.isNewer("0.9", than: "1.0"))
+    func problem(_ code: Int, _ headers: [String: String] = [:], _ body: String = "") -> String? {
+        Updater.feedProblem(HTTPURLResponse(url: Updater.feed, statusCode: code, httpVersion: nil, headerFields: headers)!, Data(body.utf8))
+    }
+    let soon = Date().addingTimeInterval(1800), clock = soon.formatted(date: .omitted, time: .shortened)
+    precondition(problem(200) == nil && problem(500)!.contains("(500)") && problem(403, [:], "<html>Blocked</html>")!.contains("(403)"))
+    precondition(problem(403, ["X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "\(Int(soon.timeIntervalSince1970))"])!.contains("after \(clock)"))
+    precondition(problem(403, ["Retry-After": "60", "X-RateLimit-Remaining": "42"])!.contains("limiting") && problem(429)!.hasSuffix("again later."))
+    precondition(problem(403, ["X-RateLimit-Remaining": "42"], #"{"message":"You have exceeded a secondary rate limit."}"#)!.contains("limiting"))
     let env = ProcessInfo.processInfo.environment
     guard let target = env["MACUTILS_UPDATE_TARGET"], let current = Updater.current else { print("update selftests ok: version compare"); return }
     var result: Result<String, Error>?

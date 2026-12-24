@@ -132,7 +132,6 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
     private var lastTitle: NSAttributedString?
     private var usagePause = PauseReasons()  // screens asleep or session locked: nobody can see the numbers
     var usage: [Usage] = []
-    var notificationsAllowed = false
     var settingsWindow: NSWindow?
     var lastFetch = Date.distantPast
     var fetching = false
@@ -202,9 +201,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
             if now != shownSources { shownSources = now; self.fetchUsage() }
         }
         // Start polling only once permission is known, so launch-time alerts use real notifications.
-        center.requestAuthorization(options: [.alert, .sound]) { ok, _ in
+        center.requestAuthorization(options: [.alert, .sound]) { _, _ in
             DispatchQueue.main.async {
-                self.notificationsAllowed = ok
                 self.refresh()
                 self.fetchUsage()
                 // sessions: follow AgentHub's changes (it reads them every 2 s) instead of polling it
@@ -425,8 +423,15 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
     }
 
     func post(title: String, pid: pid_t) {
-        NSLog("%@", "notify: \(title) [system notifications: \(notificationsAllowed)]")
-        guard notificationsAllowed else {
+        // asked each time: it can be turned on or off in System Settings while we run
+        UNUserNotificationCenter.current().getNotificationSettings { s in
+            let ok = s.authorizationStatus == .authorized || s.authorizationStatus == .provisional
+            DispatchQueue.main.async { self.post(title: title, pid: pid, allowed: ok) }
+        }
+    }
+    private func post(title: String, pid: pid_t, allowed: Bool) {
+        NSLog("%@", "notify: \(title) [system notifications: \(allowed)]")
+        guard allowed else {
             // ponytail: unsigned builds can be refused by UNUserNotificationCenter; osascript always works
             let esc = { (s: String) in s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") }
             let p = Process()
