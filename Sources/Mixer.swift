@@ -282,6 +282,7 @@ final class Mixer: ObservableObject {
             guard let self else { return }
             if self.visible { self.refresh() } else { self.poll?.invalidate(); self.poll = nil }
         }
+        poll?.tolerance = 0.3
     }
 
     func refresh() {
@@ -300,8 +301,9 @@ final class Mixer: ObservableObject {
         lastOut = d.first { $0.id == o }
         systemOutput = defaultDevice(kAudioHardwarePropertyDefaultSystemOutputDevice)
         input = defaultDevice(kAudioHardwarePropertyDefaultInputDevice)
-        outVolume = deviceVolume(output) ?? 0
-        inVolume = deviceVolume(input, input: true) ?? 0
+        let ov = deviceVolume(output) ?? 0, iv = deviceVolume(input, input: true) ?? 0
+        if ov != outVolume { outVolume = ov }  // every @Published set redraws its views, even with an equal value
+        if iv != inVolume { inVolume = iv }
         let a = audioApps()
         if a != apps { apps = a }
         reconcile()
@@ -327,8 +329,7 @@ final class Mixer: ObservableObject {
     func reconcile() {
         let defaultUID = devices.first { $0.id == output }?.uid
         var keep = Set<String>()
-        var wanted = false
-        error = nil
+        var wanted = false, failed: String?
         for a in apps {
             let g = Mixer.gain(a.bundleID), route = Mixer.route(a.bundleID).flatMap { r in devices.contains { $0.uid == r } ? r : nil }
             guard g < 0.999 || route != nil, let uid = route ?? defaultUID else { continue }
@@ -341,15 +342,29 @@ final class Mixer: ObservableObject {
             engines.removeValue(forKey: a.bundleID)?.stop()
             do { engines[a.bundleID] = try TapEngine(objects: a.objects, deviceUID: uid, gain: g) }
             catch {
-                self.error = "Couldn't control \(a.name)'s audio (\(error)). Allow System Audio Recording for Mac Utils in Privacy & Security."
+                failed = "Couldn't control \(a.name)'s audio (\(error)). Allow System Audio Recording for Mac Utils in Privacy & Security."
                 NSLog("mixer: \(a.name): \(error)")
             }
         }
         for (bid, e) in engines where !keep.contains(bid) { e.stop(); engines.removeValue(forKey: bid) }
+        if failed != error { error = failed }
         // Process-list events don't fire on play/pause, so poll IsRunningOutput while any app has a setting.
+        // Only IsRunningOutput is read each second (one HAL call per process object); the full refresh, which
+        // re-enumerates every device and process, runs only when an app starts or stops playing.
         if wanted, activityPoll == nil {
-            activityPoll = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.refresh() }
+            let t = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.checkActivity() }
+            t.tolerance = 0.2
+            activityPoll = t
         } else if !wanted { activityPoll?.invalidate(); activityPoll = nil }
+    }
+
+    private func checkActivity() {
+        let flipped = apps.contains { a in
+            a.active != a.objects.contains { (caGet($0, caAddr(kAudioProcessPropertyIsRunningOutput), UInt32(0)) ?? 0) != 0 }
+        }
+        // Live taps: note who is still playing and release after the grace. Failed ones: retry (permission may be on now).
+        // Works from the cached lists, so nothing is re-enumerated.
+        if flipped { refresh() } else if !engines.isEmpty || error != nil { reconcile() }
     }
 
     var activeEngines: Int { engines.count }
@@ -368,19 +383,50 @@ final class Mixer: ObservableObject {
     }
 
     private var soundTimer: Timer?
+    private var iconDevice = AudioObjectID(0), iconListener: AudioObjectPropertyListenerBlock?, defaultListener: AudioObjectPropertyListenerBlock?
+    private let iconAddrs = [caAddr(kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioObjectPropertyScopeOutput),
+                             caAddr(kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput)]
     func registerMenuBar() {
-        MenuBar.shared.register(.sound, remove: { [weak self] in self?.soundTimer?.invalidate(); self?.soundTimer = nil }) { [weak self] it in
+        MenuBar.shared.register(.sound, remove: { [weak self] in self?.unwatchIcon() }) { [weak self] it in
             guard let self else { return }
             it.button?.target = self
             it.button?.action = #selector(self.clickSound)
-            // ponytail: poll the default output's volume (1 s) instead of re-adding listeners on every device switch
-            self.soundTimer?.invalidate()
-            let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.updateSoundIcon() }
+            // volume/mute listeners on the default output (moved when it changes); a slow poll backs up devices that
+            // don't notify
+            self.unwatchIcon()
+            var a = caAddr(kAudioHardwarePropertyDefaultOutputDevice)
+            let l: AudioObjectPropertyListenerBlock = { [weak self] _, _ in self?.watchIconDevice(); self?.updateSoundIcon() }
+            AudioObjectAddPropertyListenerBlock(systemObject, &a, .main, l)
+            self.defaultListener = l
+            self.watchIconDevice()
+            let t = Timer(timeInterval: 10, repeats: true) { [weak self] _ in self?.updateSoundIcon() }
+            t.tolerance = 2
             RunLoop.main.add(t, forMode: .common)
             self.soundTimer = t
             self.lastSymbol = ""  // fresh item has no image yet
             self.updateSoundIcon()
         }
+    }
+    private func watchIconDevice() {
+        let d = defaultDevice(kAudioHardwarePropertyDefaultOutputDevice)
+        guard d != iconDevice else { return }
+        removeIconListener()
+        guard d != 0 else { return }
+        let l: AudioObjectPropertyListenerBlock = { [weak self] _, _ in self?.updateSoundIcon() }
+        for addr in iconAddrs { var a = addr; AudioObjectAddPropertyListenerBlock(d, &a, .main, l) }
+        iconDevice = d
+        iconListener = l
+    }
+    private func removeIconListener() {
+        if let l = iconListener, iconDevice != 0 { for addr in iconAddrs { var a = addr; AudioObjectRemovePropertyListenerBlock(iconDevice, &a, .main, l) } }
+        iconDevice = 0
+        iconListener = nil
+    }
+    private func unwatchIcon() {
+        soundTimer?.invalidate(); soundTimer = nil
+        removeIconListener()
+        if let l = defaultListener { var a = caAddr(kAudioHardwarePropertyDefaultOutputDevice); AudioObjectRemovePropertyListenerBlock(systemObject, &a, .main, l) }
+        defaultListener = nil
     }
     @objc private func clickSound() { togglePanel(below: anchorRect(MenuBar.shared[.sound])) }
     private var lastSymbol = ""

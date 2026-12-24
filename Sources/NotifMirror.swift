@@ -12,11 +12,46 @@ final class NotifMirror: ObservableObject {
     @Published private(set) var blocked = false
     private var lastID: Int64?
     private var timer: Timer?
+    private var source: DispatchSourceFileSystemObject?
+    private var pending = false
 
+    /// usernoted appends each notification to the database's write-ahead log, so a watcher on db-wal reads new ones as
+    /// they land instead of opening the database every second. A 30 s poll covers missed events, a replaced log, no
+    /// Full Disk Access (the watcher can't open the file then) and turning the mirror on.
     func start() {
         guard timer == nil else { return }
-        // ponytail: 1 s poll of new rec_ids; switch to a DispatchSource on db-wal if latency matters
-        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.poll() }
+        timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in self?.watch(); self?.poll() }
+        timer?.tolerance = 5
+        NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in self?.watch() }
+        watch()
+    }
+
+    /// Arms the watcher while the mirror is on (and the island exists), tears it down otherwise. Idempotent.
+    private func watch() {
+        guard Self.enabled, Island.enabled else {
+            source?.cancel(); source = nil; lastID = nil  // re-arm on return: no backlog flood
+            return
+        }
+        guard source == nil else { return }
+        let fd = open(Self.dbPath + "-wal", O_EVTONLY)
+        guard fd >= 0 else { return poll() }  // no access (or no log yet): the 30 s poll keeps trying and shows the status
+        let s = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write, .extend, .delete, .rename, .revoke], queue: .main)
+        s.setEventHandler { [weak self, weak s] in
+            guard let self, let s else { return }
+            if !s.data.isDisjoint(with: [.delete, .rename, .revoke]) { s.cancel(); self.source = nil; self.watch() }  // log replaced
+            self.soon()
+        }
+        s.setCancelHandler { close(fd) }
+        source = s
+        s.resume()
+        poll()
+    }
+
+    /// One read per burst of log writes.
+    private func soon() {
+        guard !pending else { return }
+        pending = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in self?.pending = false; self?.poll() }
     }
 
     func poll() {

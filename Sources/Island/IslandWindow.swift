@@ -82,15 +82,22 @@ final class IslandState: ObservableObject {
     @Published private(set) var activity: IslandActivity?
     @Published private(set) var banner: IslandBanner?
     private var bannerTimer: DispatchWorkItem?
-    private var lastPlaying = Date.distantPast
-    private var timer: Timer?
+    private var lastPlaying = Date.distantPast, wasPlaying = false
+    private var inputs: AnyCancellable?, linger: DispatchWorkItem?
 
     func start() {
-        guard timer == nil else { return }
+        guard inputs == nil else { return }
         NowPlaying.shared.start()
         ClaudeStore.shared.start()
         NotifMirror.shared.start()
-        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.update() }
+        // recompute when an input changes instead of every 0.5 s (dictation calls update() itself); @Published fires
+        // before the value lands, so read it on the next main-queue turn
+        inputs = Publishers.MergeMany(
+            NowPlaying.shared.$track.map { _ in () }.eraseToAnyPublisher(),
+            ClaudeStore.shared.$sessions.map { _ in () }.eraseToAnyPublisher(),
+            KeepAwake.shared.$chip.map { _ in () }.eraseToAnyPublisher(),
+            NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).map { _ in () }.eraseToAnyPublisher()
+        ).receive(on: DispatchQueue.main).sink { [weak self] in self?.update() }
         update()
     }
 
@@ -121,7 +128,14 @@ final class IslandState: ObservableObject {
 
     func update() {
         let np = NowPlaying.shared.track, now = Date()
-        if np?.playing == true { lastPlaying = now }
+        // music stays up 3 s after playback stops: note when it stopped, and check once more when that runs out
+        if np?.playing == true { lastPlaying = now; wasPlaying = true; linger?.cancel() } else if wasPlaying {
+            wasPlaying = false
+            lastPlaying = now
+            let w = DispatchWorkItem { [weak self] in self?.update() }
+            linger = w
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3.1, execute: w)
+        }
         let d = Prefs.d
         let a = Dictation.shared.activity ?? islandActivity(  // dictating outranks everything
                                hasTrack: np != nil, lastPlaying: lastPlaying, now: now,
@@ -315,9 +329,17 @@ final class Island {
     func track(_ p: NSPoint) {
         guard !presentingPanel else { return }
         for (panel, vm) in islands {
+            // most moves are nowhere near a notch: a closed, unhovered island skips the hit test (it reads settings)
+            // unless the pointer is in the band at the top-middle of its screen
+            let f = vm.screenFrame
+            if !vm.hovering, !vm.open, !panel.isKeyWindow,
+               p.y < f.maxY - 160 || p.y > f.maxY + 1 || abs(p.x - f.midX) > 520 {
+                if !panel.ignoresMouseEvents { panel.ignoresMouseEvents = true }
+                continue
+            }
             let dragging = NSEvent.pressedMouseButtons & 1 != 0
             let inside = vm.hitRect.contains(p)
-            panel.ignoresMouseEvents = !inside
+            if panel.ignoresMouseEvents == inside { panel.ignoresMouseEvents = !inside }
             // dragging images/PDFs onto the island opens it straight into Files; dropping anywhere there adds them
             if inside, dragging, !vm.filesMode, Feature.fileTools.on, FileDropWheel.shared.dragHasFiles() {
                 pending[ObjectIdentifier(vm)]?.cancel()

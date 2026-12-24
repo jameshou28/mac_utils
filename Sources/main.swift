@@ -1,5 +1,6 @@
 import AppKit
 import Carbon
+import Combine
 import SwiftUI
 import UserNotifications
 
@@ -110,11 +111,26 @@ func hostApp(_ pid: pid_t) -> NSRunningApplication? {
 
 // MARK: - App
 
+/// Paused while any reason holds. Lock and display sleep overlap, so one flag isn't enough.
+struct PauseReasons {
+    private var why = Set<String>()
+    var paused: Bool { !why.isEmpty }
+    /// True when this cleared the last reason (time to resume).
+    mutating func set(_ reason: String, _ on: Bool) -> Bool {
+        let was = paused
+        if on { why.insert(reason) } else { why.remove(reason) }
+        return was && !paused
+    }
+}
+
 final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotificationCenterDelegate {
     var item: NSStatusItem? { MenuBar.shared[.claude] }  // see MenuBar.swift
     let menu = NSMenu()
     var lastStatus: [String: String] = [:]
     var sessions: [Session] = []
+    private var hubSub: AnyCancellable?
+    private var lastTitle: NSAttributedString?
+    private var usagePause = PauseReasons()  // screens asleep or session locked: nobody can see the numbers
     var usage: [Usage] = []
     var notificationsAllowed = false
     var settingsWindow: NSWindow?
@@ -138,7 +154,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         // stats views that are on screen decide what gets sampled (see Stats.visiblePage)
         Stats.shared.visiblePage = { [weak self] in
             guard self?.settingsWindow?.isVisible == true else { return nil }
-            return SettingsPage(rawValue: Prefs.d.string(forKey: "settingsPage") ?? "")?.metric
+            let m = SettingsPage(rawValue: Prefs.d.string(forKey: "settingsPage") ?? "")?.metric
+            return m?.enabled == true ? m : nil  // not tracked: the page only shows its toggle
         }
         Mixer.shared.viewers.append { [weak self] in
             self?.settingsWindow?.isVisible == true && Prefs.d.string(forKey: "settingsPage") == SettingsPage.mixer.rawValue
@@ -180,7 +197,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         var shownSources = Prefs.sources.filter(Prefs.shows)
         NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { _ in
             self.updateTitle()
-            // a provider was just turned on: fetch it now instead of waiting for the next 3-minute round
+            // a provider was just turned on: fetch it now instead of waiting for the next 5-minute round
             let now = Prefs.sources.filter(Prefs.shows)
             if now != shownSources { shownSources = now; self.fetchUsage() }
         }
@@ -190,8 +207,20 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
                 self.notificationsAllowed = ok
                 self.refresh()
                 self.fetchUsage()
-                Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { _ in self.refresh() }
-                Timer.scheduledTimer(withTimeInterval: 180, repeats: true) { _ in self.fetchUsage() }
+                // sessions: follow AgentHub's changes (it reads them every 2 s) instead of polling it
+                self.hubSub = AgentHub.shared.objectWillChange.debounce(for: .milliseconds(100), scheduler: DispatchQueue.main)
+                    .sink { [weak self] _ in self?.refresh() }
+                // usage: every 5 min, paused while the screens sleep or the session is locked, refreshed on return
+                let usage = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { _ in if !self.usagePause.paused { self.fetchUsage() } }
+                usage.tolerance = 30
+                let pause = { (why: String, on: Bool) in
+                    { (_: Notification) in if self.usagePause.set(why, on) { self.fetchUsage() } }
+                }
+                let ws = NSWorkspace.shared.notificationCenter, dn = DistributedNotificationCenter.default()
+                ws.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main, using: pause("asleep", true))
+                ws.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main, using: pause("asleep", false))
+                dn.addObserver(forName: .init("com.apple.screenIsLocked"), object: nil, queue: .main, using: pause("locked", true))
+                dn.addObserver(forName: .init("com.apple.screenIsUnlocked"), object: nil, queue: .main, using: pause("locked", false))
             }
         }
     }
@@ -246,6 +275,9 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
     func updateTitle() {
         guard let item else { return }
         let title = menuTitle()
+        // every change re-snapshots the item for the menu bar on all displays: skip identical titles
+        if let lastTitle, lastTitle.isEqual(to: title), item.button?.attributedTitle.isEqual(to: title) == true { return }
+        lastTitle = title
         item.button?.attributedTitle = title
         // ponytail: variableLength pads a text title ~11.5pt per side; fix the width to the text
         item.length = ceil(title.size().width) + 0
@@ -644,6 +676,12 @@ func selftest() {
     ka.stop()
     assert(!held() && !ka.active, "assertion released on stop")
 
+    // Usage pause: waking to the lock screen stays paused, unlocking resumes once
+    var pr = PauseReasons()
+    assert(!pr.set("locked", true) && !pr.set("asleep", true) && pr.paused)
+    assert(!pr.set("asleep", false) && pr.paused, "still locked")
+    assert(pr.set("locked", false) && !pr.paused && !pr.set("locked", false), "resumes once")
+
     // System stats: pure helpers
     let u = cpuUsage(prev: [[100, 50, 800, 0], [UInt32.max - 9, 0, 0, 0]], cur: [[160, 70, 900, 20], [10, 0, 0, 0]])
     assert(u[0].user == 40 && u[0].sys == 10, "50% busy core: \(u[0])")
@@ -664,6 +702,24 @@ func selftest() {
     assert(snap.root.map { $0.total > $0.free && $0.free > 0 } == true, "root volume \(String(describing: snap.root))")
     assert(!snap.gpuName.isEmpty && (0...100).contains(snap.gpuUtil), "gpu \(snap.gpuName) \(snap.gpuUtil)")
     assert(smp.read >= 0 && smp.write >= 0)
+    // a hidden metric isn't read: it must leave a gap in its chart, not a 0
+    let cpuOnly = sm.sample(procs: false, metrics: [.cpu]).1
+    _ = sm.sample(procs: false, metrics: [.memory])
+    assert(!sm.sample(procs: false, metrics: [.cpu]).1.on.contains(.cpu), "CPU's first read after being hidden has no baseline")
+    // disk and network rates need a baseline too: none on first display, after being hidden, or after sampling stopped
+    let rates: Set<Metric> = [.disk, .network], rs = Sampler()
+    func rated() -> Set<Metric> { Thread.sleep(forTimeInterval: 0.05); return rs.sample(procs: false, metrics: rates).1.on }
+    assert(rated().isEmpty && rated() == rates, "first display")
+    _ = rs.sample(procs: false, metrics: [.memory])
+    assert(rated().isEmpty && rated() == rates, "hidden, then shown")
+    rs.forget()
+    assert(rated().isEmpty && rated() == rates, "stopped, then started")
+    // the chart breaks its line where the metric wasn't read, or nothing was sampled for a while
+    func at(_ ago: Double, _ on: Set<Metric>) -> Sample { Sample(t: Date().addingTimeInterval(-ago), on: on, cpuUser: 0, cpuSys: 0, gpu: 0, mem: 50, read: 0, write: 0, netIn: 0, netOut: 0) }
+    let runs = StatsChart(metric: .memory, samples: [at(200, [.memory]), at(198, [.memory]), at(196, [.cpu]), at(194, [.memory]), at(100, [.memory]), at(98, [.memory])], range: 300).points.map(\.run)
+    assert(runs == [1, 1, 2, 3, 3], "chart runs \(runs)")
+    func pts(_ m: Metric) -> Int { StatsChart(metric: m, samples: [smp, cpuOnly], range: 120).points.count }
+    assert(pts(.memory) == 1 && pts(.gpu) == 1 && pts(.cpu) == 4, "chart points \(pts(.memory)) \(pts(.gpu)) \(pts(.cpu))")
     let procs = ps ?? []
     assert(procs.count > 50 && procs.contains { $0.name == "WindowServer" }, "processes \(procs.count)")
     for m in Metric.allCases {

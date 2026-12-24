@@ -118,6 +118,7 @@ final class BatteryMonitor: ObservableObject {
     func start() {
         guard timer == nil else { return refresh() }
         let t = Timer(timeInterval: 60, repeats: true) { [weak self] _ in self?.refresh() }
+        t.tolerance = 10
         RunLoop.main.add(t, forMode: .common)
         timer = t
         // power source changes (plug/unplug) arrive immediately
@@ -140,8 +141,9 @@ final class BatteryMonitor: ObservableObject {
               let r = props?.takeRetainedValue() as? [String: Any] else { return }
         info = batteryInfo(r)
         if info.present {
-            history = appendHistory(history, t: Date().timeIntervalSince1970, pct: Double(info.pct))
-            Prefs.d.set(history, forKey: "battery.history")
+            // appendHistory adds a point every 5 min; writing defaults on every refresh woke all settings observers
+            let h = appendHistory(history, t: Date().timeIntervalSince1970, pct: Double(info.pct))
+            if h != history { history = h; Prefs.d.set(history, forKey: "battery.history") }
         }
         updateIcon()
     }
@@ -171,9 +173,16 @@ final class BatteryMonitor: ObservableObject {
         }
     }
 
+    private var iconKey = ""
     private func updateIcon() {
         guard let it = MenuBar.shared[.battery], let btn = it.button else { return }
         let b = info
+        btn.toolTip = "\(b.pct)% · \(batteryStatus(b))"
+        // a new image or title re-snapshots the item for every display's menu bar: only when what it shows changes
+        let title = BatteryMonitor.showPercent && b.present ? "\(b.pct)%" : ""
+        let key = "\(batterySymbol(b))|\(!b.charging && !b.plugged && b.pct <= 20)|\(title)"
+        if key == iconKey, btn.image != nil { return }
+        iconKey = key
         var img = NSImage(systemSymbolName: batterySymbol(b), accessibilityDescription: "Battery")
         if !b.charging, !b.plugged, b.pct <= 20, let i = img {
             img = i.withSymbolConfiguration(.init(paletteColors: [.systemRed, .labelColor]))
@@ -181,9 +190,8 @@ final class BatteryMonitor: ObservableObject {
         }
         btn.image = img
         btn.imagePosition = .imageRight
-        btn.title = BatteryMonitor.showPercent && b.present ? "\(b.pct)%" : ""
+        btn.title = title
         btn.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
-        btn.toolTip = "\(b.pct)% · \(batteryStatus(b))"
     }
 }
 

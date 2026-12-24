@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import IOKit.pwr_mgt
 import SwiftUI
 
@@ -94,8 +95,9 @@ final class KeepAwake: ObservableObject {
     private var assertion: IOPMAssertionID = 0
     private var heldDisplay: Bool?  // assertion held: true = display stays on, false = system only, nil = none
     private var lidOn = Prefs.d.bool(forKey: "awake.lidApplied")
-    private var tick: Timer?
+    private var tick: Timer?, endTimer: Timer?, endTimerAt: Date?
     private var lastJiggle = Date.distantPast
+    private var hub: AnyCancellable?
 
     init() {
         // disablesleep survives a crash or reboot; undo it if we left it on.
@@ -139,12 +141,33 @@ final class KeepAwake: ObservableObject {
             }
         }
         if (active && Awake.lid) != lidOn { setLid(!lidOn) }
-        if active && tick == nil {
-            tick = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.onTick() }
-        } else if !active {
+        // timers only for what needs checking: a timed session ends on a one-shot timer; Claude mode and jiggle check
+        // every 5 s ("∞" with neither needs nothing)
+        let ends = active ? endsAt : nil
+        if ends != endTimerAt {
+            endTimer?.invalidate(); endTimer = nil; endTimerAt = ends
+            if let ends {
+                let t = Timer(fire: ends, interval: 0, repeats: false) { [weak self] _ in self?.stop() }
+                RunLoop.main.add(t, forMode: .common)
+                endTimer = t
+            }
+        }
+        let claudeMode = active && chip == Awake.claudeChip
+        if active && (claudeMode || Awake.jiggle) {
+            if tick == nil {
+                let t = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.onTick() }
+                t.tolerance = 1
+                tick = t
+            }
+        } else {
             tick?.invalidate()
             tick = nil
         }
+        // Claude mode follows session changes as they happen; the 5 s tick only runs out the idle grace period
+        if claudeMode, hub == nil {
+            hub = AgentHub.shared.objectWillChange.receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in if self?.chip == Awake.claudeChip { self?.checkClaude() } }
+        } else if !claudeMode { hub = nil }
         onChange()
     }
 
@@ -244,8 +267,14 @@ final class KeepAwakeItem: NSObject, NSMenuDelegate {
         openSettings()
     }
 
+    private var iconKey = ""
     func updateIcon() {
         let a = KeepAwake.shared
+        item?.button?.toolTip = a.status() + "\nRight-click: " + (a.active ? "stop" : Awake.rightClickClaude ? "sync to agent sessions" : "start \(Awake.defaultChip.label)")
+        // runs on every settings change: rebuild the image (which re-snapshots the menu bar item) only when it differs
+        let key = "\(Awake.icon)|\(a.active)|\(Awake.colorHex)"
+        if key == iconKey, item?.button?.image != nil { return }
+        iconKey = key
         var img = NSImage(systemSymbolName: Awake.icon + (a.active ? ".fill" : ""), accessibilityDescription: "Keep Awake")
         if a.active, let c = NSColor(hex: Awake.colorHex) {
             img = img?.withSymbolConfiguration(.init(paletteColors: [c]))
@@ -254,7 +283,6 @@ final class KeepAwakeItem: NSObject, NSMenuDelegate {
             img?.isTemplate = true
         }
         item?.button?.image = img
-        item?.button?.toolTip = a.status() + "\nRight-click: " + (a.active ? "stop" : Awake.rightClickClaude ? "sync to agent sessions" : "start \(Awake.defaultChip.label)")
     }
 }
 

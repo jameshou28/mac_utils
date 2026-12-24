@@ -64,6 +64,16 @@ struct WidgetView: View {
 
 // MARK: - Clock
 
+/// DateFormatters are costly to build; the clock reuses one per format.
+private var clockFormatters: [String: DateFormatter] = [:]
+func clockFormatter(_ format: String) -> DateFormatter {
+    if let f = clockFormatters[format] { return f }
+    let f = DateFormatter()
+    f.dateFormat = format
+    clockFormatters[format] = f
+    return f
+}
+
 struct ClockWidget: View {
     let size: WSize
     @AppStorage("clock.24h") private var h24 = false
@@ -73,7 +83,7 @@ struct ClockWidget: View {
         // per-second redraws only when seconds are on screen (analog second hand, or the seconds setting); else on the minute
         let everySecond = seconds || size == .large
         let minute = Calendar.current.dateInterval(of: .minute, for: .now)?.start ?? .now
-        TimelineView(.periodic(from: everySecond ? .now : minute, by: everySecond ? 1 : 60)) { ctx in
+        DeskTimeline(from: everySecond ? .now : minute, every: everySecond ? 1 : 60) { ctx in
             let d = ctx.date
             switch size {
             case .large:
@@ -108,8 +118,7 @@ struct ClockWidget: View {
     }
 
     func digital(_ d: Date, points: CGFloat) -> some View {
-        let f = DateFormatter()
-        f.dateFormat = (h24 ? "HH:mm" : "h:mm") + (seconds ? ":ss" : "")
+        let f = clockFormatter((h24 ? "HH:mm" : "h:mm") + (seconds ? ":ss" : ""))
         return HStack(alignment: .firstTextBaseline, spacing: 3) {
             Text(f.string(from: d)).font(.system(size: points, weight: .medium, design: .rounded)).monospacedDigit()
             if !h24 {
@@ -177,7 +186,9 @@ final class Events: ObservableObject {
                 guard ok else { return }
                 self.reload()
                 NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: self.store, queue: .main) { _ in self.reload() }
-                Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { _ in self.reload() }
+                // the list is today's: reload at midnight (and after clock changes) instead of every 5 min
+                NotificationCenter.default.addObserver(forName: .NSCalendarDayChanged, object: nil, queue: .main) { _ in self.reload() }
+                NotificationCenter.default.addObserver(forName: NSNotification.Name.NSSystemClockDidChange, object: nil, queue: .main) { _ in self.reload() }
             }
         }
     }
@@ -212,7 +223,7 @@ struct CalendarWidget: View {
     }
 
     var body: some View {
-        TimelineView(.everyMinute) { ctx in
+        DeskTimeline(from: Calendar.current.dateInterval(of: .minute, for: .now)?.start ?? .now, every: 60) { ctx in
             switch size {
             case .small: small(ctx.date)
             case .medium:

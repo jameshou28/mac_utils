@@ -13,6 +13,42 @@ func sizeOf(_ k: Kind) -> WSize {
     WSize(rawValue: defaults.string(forKey: "size.\(k.rawValue)") ?? "") ?? (k == .clock || k == .weather ? .small : .medium)
 }
 
+/// Whether one widget window is on screen: not covered by other windows, not on another Space, display awake.
+final class DeskWindowState: ObservableObject {
+    @Published var visible = true
+    static let always = DeskWindowState()  // previews and snapshots outside a widget window
+}
+private struct DeskWindowKey: EnvironmentKey { static let defaultValue = DeskWindowState.always }
+extension EnvironmentValues {
+    var deskWindow: DeskWindowState {
+        get { self[DeskWindowKey.self] }
+        set { self[DeskWindowKey.self] = newValue }
+    }
+}
+
+/// What DeskTimeline hands its content (`ctx.date`, like TimelineView's context).
+struct DeskTick { let date: Date }
+
+/// TimelineView that ticks every `every` seconds only while its widget window is visible; nil = only redraw on data
+/// changes. Widgets usually sit under app windows, so this is most of their idle cost.
+struct DeskTimeline<Content: View>: View {
+    @Environment(\.deskWindow) private var win
+    var from: Date = .now
+    let every: TimeInterval?
+    @ViewBuilder let content: (DeskTick) -> Content
+    var body: some View { Ticker(win: win, from: from, every: every, content: content) }
+
+    private struct Ticker: View {
+        @ObservedObject var win: DeskWindowState
+        let from: Date, every: TimeInterval?
+        let content: (DeskTick) -> Content
+        var body: some View {
+            // one TimelineView whose schedule changes (not two branches), so the content keeps its identity and state
+            TimelineView(.periodic(from: from, by: win.visible ? every ?? 86400 : 86400)) { content(DeskTick(date: $0.date)) }
+        }
+    }
+}
+
 /// Borderless windows can't take keyboard focus by default; the Notes widget needs it.
 final class KeyWindow: NSWindow {
     override var canBecomeKey: Bool { true }
@@ -104,6 +140,8 @@ func resolveOverlaps(_ slots: [Slot], moved: String, cols: Int, rows: Int) -> [S
 final class Desk: NSObject, NSMenuDelegate {
     /// One window per widget per screen ("clock@69733382"): every widget is mirrored on every monitor at the same grid cell.
     var windows: [String: NSWindow] = [:]
+    /// On-screen state per window (same keys), read by DeskTimeline and the widgets' data sources.
+    var states: [String: DeskWindowState] = [:]
     var shown: Set<Kind>?  // visible widgets as of the last layout, to catch ones just turned back on
     var editing = false
     /// Opens Mac Utils' Settings on a page (set by App).
@@ -138,7 +176,7 @@ final class Desk: NSObject, NSMenuDelegate {
         let screens = NSScreen.screens, live = Set(screens.map(screenID))
         for (key, w) in windows where !live.contains(String(key.split(separator: "@").last ?? "")) {
             w.orderOut(nil)
-            windows[key] = nil
+            windows[key] = nil; states[key] = nil
         }
         for k in Kind.allCases {
             if cell(k) == nil { setCell(k, startingCell(k)) }
@@ -153,7 +191,8 @@ final class Desk: NSObject, NSMenuDelegate {
         let c = cell(k)!, f = gridFrame(col: c.col, row: c.row, size: sizeOf(k).size, in: screen.visibleFrame)
         let w = windows[key] ?? makeWindow(k, key: key, frame: f)
         let glass = w.contentView as! NSGlassEffectView
-        (glass.contentView as! DragHost).rootView = AnyView(WidgetView(kind: k, size: sizeOf(k), editing: editing))
+        (glass.contentView as! DragHost).rootView = AnyView(WidgetView(kind: k, size: sizeOf(k), editing: editing)
+            .environment(\.deskWindow, states[key] ?? .always))
         glass.style = glassStyle == "clear" ? .clear : .regular
         if w.frame != f { w.setFrame(f, display: true, animate: animate) }
         styleForEditing(w)
@@ -183,7 +222,22 @@ final class Desk: NSObject, NSMenuDelegate {
         glass.contentView = host
         w.contentView = glass
         windows[key] = w
+        states[key] = DeskWindowState()
+        // covered, on another Space, or the display asleep: its timelines stop and data sources can pause
+        NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: w, queue: .main) { [weak self, weak w] _ in
+            guard let self, let w else { return }
+            let on = w.isVisible && w.occlusionState.contains(.visible)
+            if self.states[key]?.visible != on { self.states[key]?.visible = on }
+            self.visibilityChanged()
+        }
         return w
+    }
+
+    /// Kinds with at least one window on screen; data sources that only feed a widget run while theirs is visible.
+    func visibilityChanged() {
+        let on = Set(windows.compactMap { key, _ in states[key]?.visible == true ? Kind(rawValue: String(key.split(separator: "@")[0])) : nil })
+        DeskStats.shared.setVisible(on.contains(.stats))
+        Bluetooth.shared.setWidgetVisible(on.contains(.bluetooth))
     }
 
     /// Dragged on any screen: that grid cell becomes the widget's cell everywhere.

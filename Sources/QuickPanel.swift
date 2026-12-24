@@ -75,7 +75,7 @@ final class QuickPanel: NSObject, ObservableObject {
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self?.touchOK = startMultitouch() }
         }
         apply()
-        Prefs.d.set("touch \(touchOK) tap \(tapOK)", forKey: "quick.status")  // readable with `defaults read`
+        writeStatus()
         // ask once for Accessibility (needed to catch the click); the 5 s retry below picks it up when granted
         if QuickPanel.enabled, touchOK, !accessibilityTrusted(), !Prefs.d.bool(forKey: "quick.askedAX") {
             Prefs.d.set(true, forKey: "quick.askedAX")
@@ -83,11 +83,19 @@ final class QuickPanel: NSObject, ObservableObject {
         }
         NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in self?.apply() }
         // Accessibility can be granted later: retry the tap now and then until it works
-        Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+        let retry = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             guard let self, self.tap == nil else { return }
             self.apply()
-            Prefs.d.set("touch \(self.touchOK) tap \(self.tapOK)", forKey: "quick.status")
+            self.writeStatus()
         }
+        retry.tolerance = 1
+    }
+
+    /// `defaults read … quick.status` diagnostics, written only when they change: every defaults write wakes all of
+    /// the app's settings observers (and redraws menu bar icons).
+    private func writeStatus() {
+        let s = "touch \(touchOK) tap \(tapOK)"
+        if Prefs.d.string(forKey: "quick.status") != s { Prefs.d.set(s, forKey: "quick.status") }
     }
 
     func apply() {
@@ -114,10 +122,6 @@ final class QuickPanel: NSObject, ObservableObject {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
             return Unmanaged.passUnretained(e)
-        }
-        if type == .leftMouseDown || type == .rightMouseDown {
-            let f = mtFingers, age = ProcessInfo.processInfo.systemUptime - mtLastFrame
-            DispatchQueue.main.async { Prefs.d.set("fingers \(f) frame age \(String(format: "%.2f", age))s", forKey: "quick.lastClick") }
         }
         if type == .leftMouseUp || type == .rightMouseUp, swallowUp { swallowUp = false; return nil }
         // three fingers down can register as a right click when "click with two fingers" is on, so catch both

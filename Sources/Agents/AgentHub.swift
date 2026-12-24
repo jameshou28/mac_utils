@@ -42,11 +42,15 @@ final class AgentHub: ObservableObject {
     func tick() {
         guard !frozen else { return }
         guard Feature.claude.on else {
-            records = []; requests = []; nativeSessions = []; terminalSessions = []
+            // assign only when non-empty: every @Published set wakes all subscribers, even with an equal value
+            if !records.isEmpty { records = [] }
+            if !requests.isEmpty { requests = [] }
+            if !nativeSessions.isEmpty { nativeSessions = [] }
+            if !terminalSessions.isEmpty { terminalSessions = [] }
             try? FileManager.default.removeItem(at: AgentBridge.root.appendingPathComponent("listener.json"))
             return
         }
-        if Date().timeIntervalSince(lastDiscovery) >= 30 { discoverTerminals() }  // spawns ps; Refresh scans right away
+        if Date().timeIntervalSince(lastDiscovery) >= 60 { discoverTerminals() }  // spawns ps; Refresh scans right away
         do {
             if hooksConnected {
                 try AgentBridge.write(JSONSerialization.data(withJSONObject: ["pid": Int(getpid()), "time": Date().timeIntervalSince1970]), to: AgentBridge.root.appendingPathComponent("listener.json"))
